@@ -117,6 +117,15 @@ spoilers:                      # optional; ordered levels checklist entries can 
     - {id: ch1, name: Chapter 1}   # names are shown while a level is still hidden,
     - {id: ch2, name: Chapter 2}   # so keep them spoiler-free
 
+spoiler_areas:                 # optional; map regions whose pins are hidden behind a level
+  - map: world                 # a map id from game.yaml
+    spoiler: ep1               # a level id from spoilers
+    polygon:                   # [lat, lng] points in map units, at least 3 (edges included)
+      - [-141, 0]
+      - [-96, 0]
+      - [-96, 93]
+      - [-141, 93]
+
 categories:
   - id: dinosaur_bones
     name: Dinosaur bones
@@ -220,6 +229,8 @@ Each profile has a **reveal level** per mode, which starts at the first level. S
 - Marking an entry done raises the reveal level to that entry's level, since the player has reached it. It never lowers it.
 - The player can raise or lower it from the sidebar. Raising it asks for confirmation first.
 - Hiding happens in the UI. The API returns every name, so this is protection against accidental spoilers, not secrecy.
+
+**Pins in `spoiler_areas`.** A marker on the area's map whose position is inside its polygon (edges included) gets that spoiler level when the pack loads, and likewise when it is added or moved in the app; where areas overlap, the later one wins. A pin past the reveal level is left out of the map, search, "Left near here" and the nearest-unfound jump, and History and the CSV export call it "Hidden entry". A pin already marked found stays visible. Counts include hidden pins, as they include hidden checklist entries. Marker files do not store the level, so pack upgrades and edits never lose it.
 
 ## Sync sources (Steam)
 

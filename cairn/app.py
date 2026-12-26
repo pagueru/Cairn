@@ -664,7 +664,8 @@ def create_app(
         tracked = mode.tracked_keys()
         for marker in sorted(mode.markers.values(), key=lambda m: (m.category, m.name, m.id)):
             if marker.key in tracked:
-                w.writerow(row(marker.key, "marker", mode.categories[marker.category].name, marker.name, None))
+                w.writerow(row(marker.key, "marker", mode.categories[marker.category].name, marker.name,
+                               marker.spoiler))
         name = f"cairn-{mode.game.id}-{mode.id}.csv"
         return Response(out.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})

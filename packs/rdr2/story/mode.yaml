@@ -17,6 +17,19 @@ spoilers:
     - {id: ep1, name: Epilogue part 1}
     - {id: ep2, name: Epilogue part 2}
 
+# Map regions whose pins belong to a part of the story that opens later. A pin inside one
+# inherits its spoiler level on load and when added or moved in the app, so no marker file
+# changes. New Austin cannot be explored before the epilogue (Red Dead Wiki, "New Austin").
+# The polygon covers the south-west corner of the map: lat -141 to -96, lng 0 to 93.
+spoiler_areas:
+  - map: world
+    spoiler: ep1
+    polygon:
+      - [-141, 0]
+      - [-96, 0]
+      - [-96, 93]
+      - [-141, 93]
+
 # Totals match the imported data (docs/research/rdr2-story-collectibles.md)
 # unless marked "verify".
 categories:

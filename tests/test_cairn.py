@@ -195,6 +195,94 @@ def test_checklist_items_inherit_their_section_spoiler_level(packs):
     assert mode.spoiler_ids() == ["y1", "y2", "y3"]
 
 
+SPOILER_AREAS = [
+    {"map": "farm", "spoiler": "y2", "polygon": [[-200, 0], [-200, 100], [0, 100], [0, 0]]},
+    {"map": "farm", "spoiler": "y3", "polygon": [[-100, 0], [-100, 20], [0, 20], [0, 0]]},
+    {"map": "town", "spoiler": "y3", "polygon": [[-100, 200], [-100, 400], [0, 400], [0, 200]]},
+]
+
+
+def test_markers_inside_a_spoiler_area_inherit_its_level(tmp_path):
+    mode = {**MODE, "spoiler_areas": SPOILER_AREAS}
+    loaded = load_game(write_game(tmp_path / "areas", modes={"main": (mode, MARKERS)})).modes["main"]
+    # leek is in both farm areas (the later level wins); house is on the first area's edge;
+    # note-1 is in the first farm area only; daffodil is on town, outside its area.
+    assert {k: m.spoiler for k, m in loaded.markers.items()} == {
+        "marker:landmarks/house": "y2", "marker:forage/leek": "y3",
+        "marker:forage/daffodil": None, "marker:notes/note-1": "y2",
+    }
+    api = {m["key"]: m for m in loaded.to_api()["markers"]}
+    assert api["marker:forage/leek"]["spoiler"] == "y3" and api["marker:forage/daffodil"]["spoiler"] is None
+
+    # A pack without spoiler_areas loads the same markers, with no level.
+    plain = load_game(write_game(tmp_path / "plain", modes={"main": (MODE, MARKERS)})).modes["main"]
+    assert plain.spoiler_areas == [] and set(plain.markers) == set(loaded.markers)
+    assert all(m.spoiler is None for m in plain.markers.values())
+
+
+@pytest.mark.parametrize("area, msg", [
+    ({"map": "farm", "spoiler": "y9", "polygon": [[0, 0], [0, 10], [-10, 10]]}, "unknown spoiler level 'y9'"),
+    ({"map": "mines", "spoiler": "y2", "polygon": [[0, 0], [0, 10], [-10, 10]]}, "unknown map 'mines'"),
+    ({"map": "farm", "spoiler": "y2", "polygon": [[0, 0], [0, 10]]}, "at least 3"),
+    ({"map": "farm", "spoiler": "y2", "polygon": [[0, 0], [0, "x"], [-10, 10]]}, "numbers"),
+])
+def test_spoiler_area_problems_are_reported(tmp_path, area, msg):
+    mode = {**MODE, "spoiler_areas": [area]}
+    with pytest.raises(PackError, match=re.escape(msg)):
+        load_game(write_game(tmp_path, modes={"main": (mode, MARKERS)}))
+
+
+def test_markers_added_or_moved_follow_spoiler_areas(tmp_path):
+    root = tmp_path / "packs"
+    mode = {**MODE, "spoiler_areas": SPOILER_AREAS[:1]}
+    d = write_game(root, modes={"main": (mode, MARKERS)})
+    (d / "assets" / "maps").mkdir(parents=True)
+    (d / "assets" / "maps" / "farm.png").write_bytes(b"\x89PNG fake")
+    c = TestClient(create_app(root, tmp_path / "cairn.db", editing=True))
+    base = "/api/games/valley/modes/main"
+    body = {"category": "notes", "name": "Hidden note", "map": "farm", "lat": -50, "lng": 50}
+    r = c.post(base + "/markers", json=body)
+    assert r.status_code == 201 and r.json()["spoiler"] == "y2"
+    mid = r.json()["id"]
+    # The marker file carries no spoiler key: the level is worked out from the position.
+    assert "spoiler" not in yaml.safe_load((d / "main" / "markers" / "notes.yaml").read_text())[-1]
+    # Counts include hidden pins, as they include hidden checklist entries.
+    assert c.get(base + "/progress").json()["summary"]["categories"]["notes"]["total"] == 2
+    csv = c.get(base + "/export.csv").text
+    assert "Hidden note" not in csv and csv.count("Hidden entry") == 3  # leek, note-1 and the added pin
+    c.put(base + "/settings", json={"reveal": "y2"})
+    csv = c.get(base + "/export.csv").text
+    assert "Hidden note" in csv and csv.count("Hidden entry") == 0  # all revealed now
+    r = c.patch(base + f"/markers/notes/{mid}", json={"lat": -250, "lng": 300})
+    assert r.status_code == 200 and r.json()["spoiler"] is None
+    r = c.patch(base + f"/markers/notes/{mid}", json={"lat": -50, "lng": 50})
+    assert r.json()["spoiler"] == "y2"
+    assert load_game(d).modes["main"].markers[f"marker:notes/{mid}"].spoiler == "y2"
+
+
+def test_rdr2_new_austin_is_a_spoiler_area():
+    mode = load_game(REPO_PACKS / "rdr2").modes["story"]
+    assert [(a["map"], a["spoiler"]) for a in mode.spoiler_areas] == [("world", "ep1")]
+    states = ("New Austin", "West Elizabeth", "New Hanover", "Lemoyne", "Ambarino")
+    # A species note names the species' best-known habitat, not each spawn pin: the 30 Sparrow's
+    # Egg Orchid pins share one note naming Roanoke Ridge, New Hanover, yet five are spawn spots
+    # in Rio Bravo, New Austin. Every other pin whose notes name a state is inside the polygon
+    # exactly when the note names New Austin; pins naming another state (or two) stay outside.
+    orchid_note = next(m.notes for m in mode.markers.values() if "Sparrow's Egg Orchid" in m.notes)
+    inside = outside = 0
+    for m in mode.markers.values():
+        named = [s for s in states if re.search(rf"\b{re.escape(s)}\b", m.notes)]
+        if not named or m.notes == orchid_note:
+            continue
+        assert (m.spoiler == "ep1") == (named == ["New Austin"]), m.key
+        if named == ["New Austin"]:
+            inside += 1
+        else:
+            outside += 1
+    assert (inside, outside) == (15, 331)  # the 25 other Sparrow's Egg pins are outside and skipped
+    assert len([m for m in mode.markers.values() if m.notes == orchid_note and m.spoiler == "ep1"]) == 5
+
+
 def test_checklist_problems_are_reported(tmp_path):
     bad = {"sections": [
         {"id": "a", "spoiler": "y9", "items": [{"id": "x"}, {"id": "Bad"}]},

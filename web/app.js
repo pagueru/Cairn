@@ -269,7 +269,7 @@ function nearbyMarkers() {
   const centre = map.getCenter();
   const out = [];
   for (const marker of state.pack.markers) {
-    if (marker.map !== state.mapId || !canBeFound(marker) || state.found.has(doneKey(marker))) continue;
+    if (marker.map !== state.mapId || isSpoilerHidden(marker) || !canBeFound(marker) || state.found.has(doneKey(marker))) continue;
     if (state.variant && marker.variant !== null && marker.variant !== state.variant) continue;
     const dLat = marker.lat - centre.lat, dLng = marker.lng - centre.lng;
     out.push({ marker, dLat, dLng, d: Math.hypot(dLat, dLng) });
@@ -595,6 +595,7 @@ function onMapMoved() {
 
 // Go to a marker and open it.
 function openMarker(marker) {
+  if (isSpoilerHidden(marker)) return;
   map.closePopup();
   map.setView([marker.lat, marker.lng], Math.max(map.getZoom(), map.getMaxZoom() - 2));
   const layer = layerFor(marker);
@@ -603,6 +604,7 @@ function openMarker(marker) {
 
 function isShown(marker) {
   if (marker.map !== state.mapId) return false;
+  if (isSpoilerHidden(marker)) return false;
   if (!state.visible.has(marker.category)) return false;
   if (state.variant && marker.variant !== null && marker.variant !== state.variant) return false;
   if (state.hideFound && state.found.has(doneKey(marker))) return false;
@@ -1014,8 +1016,27 @@ function levelName(id) {
 }
 
 // An item or section is hidden when its spoiler level is past the reveal level.
+// null or undefined (a pack without spoiler_areas) is never hidden.
 function isHidden(spoiler) {
-  return spoiler !== null && levelIndex(spoiler) > levelIndex(state.reveal);
+  return spoiler != null && levelIndex(spoiler) > levelIndex(state.reveal);
+}
+
+// A pin in a region that opens later stays out of sight unless it is already marked found.
+function isSpoilerHidden(marker) {
+  return isHidden(marker.spoiler) && !state.found.has(doneKey(marker));
+}
+
+// Redraw any open search results after the reveal level changed.
+function refreshSearchResults() {
+  const input = $("#search");
+  if (input.value && !$("#search-results").hidden) input.dispatchEvent(new Event("input"));
+}
+
+// Redraw everything the reveal level can show or hide: map pins, "Left near here" (redrawn by
+// renderMarkers) and any search results on screen.
+function refreshSpoilerViews() {
+  renderMarkers();
+  refreshSearchResults();
 }
 
 function setView(view) {
@@ -1204,6 +1225,7 @@ function searchIndex() {
   const maps = new Map(state.pack.maps.map((m) => [m.id, m.name]));
   for (const m of state.pack.markers) {
     if (ownerOf(m.category)) continue;  // its checklist entry is listed already
+    if (isHidden(m.spoiler)) continue;
     const cat = state.categories.get(m.category);
     const where = (cat ? cat.name : m.category) + (maps.size > 1 ? ` · ${maps.get(m.map) || m.map}` : "");
     out.push({ name: m.name, where, key: m.key, open: () => showMarker(m) });
@@ -1276,6 +1298,7 @@ async function setReveal(levelId) {
   }
   $("#spoiler-select").value = state.reveal;
   renderChecklists();
+  refreshSpoilerViews();
 }
 
 async function toggleItem(item, done) {
@@ -1292,7 +1315,8 @@ async function toggleItem(item, done) {
   else state.found.delete(item.key);
   applyNeeds();
   delete state.sources[item.key];
-  if (map) renderMarkers();  // pins of a category this checklist owns
+  if (map) renderMarkers();  // pins of a category this checklist owns, and revealed areas
+  refreshSearchResults();
   if (state.pack.spoilers) $("#spoiler-select").value = state.reveal;
   renderProgress();
   renderChecklists();
@@ -1409,6 +1433,7 @@ async function refreshAfterImport() {
   renderSidebar();
   renderProgress();
   renderMarkers();
+  refreshSearchResults();
   if (state.view === "checklist") renderChecklists();
   if (state.view === "history") renderHistory();
   renderSave();
@@ -1581,7 +1606,8 @@ function tickedList(keys) {
     } else if (markers.has(key)) {
       const m = markers.get(key);
       const cat = state.categories.get(m.category);
-      add(cat ? cat.name : m.category, el("li", {}, el("button", { type: "button", class: "link", onclick: () => showMarker(m) }, m.name)));
+      const name = isHidden(m.spoiler) ? "Hidden entry" : m.name;
+      add(cat ? cat.name : m.category, el("li", {}, el("button", { type: "button", class: "link", onclick: () => showMarker(m) }, name)));
     }
   }
   if (!groups.size) return null;
@@ -1609,7 +1635,9 @@ function describeKey(key) {
   const m = state.pack.markers.find((mk) => mk.key === key);
   if (!m) return null;
   const cat = state.categories.get(m.category);
-  return { name: m.name, where: cat ? cat.name : m.category, open: () => showMarker(m) };
+  const hidden = isHidden(m.spoiler);
+  return { name: hidden ? "Hidden entry" : m.name, where: cat ? cat.name : m.category,
+           open: () => showMarker(m) };
 }
 
 // ---------- progress over time ----------
@@ -1750,6 +1778,7 @@ async function renderHistory() {
 }
 
 function showMarker(marker) {
+  if (isSpoilerHidden(marker)) return;  // not revealed yet
   if (state.view !== "map") setView("map");
   if (!state.visible.has(marker.category)) toggleCategory(marker.category);
   if (marker.map !== state.mapId) {
@@ -1786,6 +1815,7 @@ function setupBackup() {
       renderSidebar();
       renderProgress();
       renderMarkers();
+      refreshSearchResults();
       if (state.view === "checklist") renderChecklists();
       if (state.view === "history") renderHistory();
     } catch (err) {
@@ -1830,6 +1860,7 @@ function renderSteam() {
       renderSidebar();
       renderProgress();
       renderMarkers();
+      refreshSearchResults();
       if (state.view === "checklist") renderChecklists();
       if (state.view === "history") renderHistory();
       renderSteam();
@@ -1985,6 +2016,7 @@ async function init() {
     renderSidebar();
     renderProgress();
     renderMarkers();
+    refreshSearchResults();
     if (state.view === "checklist") renderChecklists();
     if (state.view === "history") renderHistory();
   });
