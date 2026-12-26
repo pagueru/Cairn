@@ -299,6 +299,7 @@ class Mode:
             "categories": [asdict(c) for c in self.categories.values()],
             "markers": [m.to_api() for m in self.markers.values()],
             "spoilers": self.spoilers,
+            "spoiler_areas": self.spoiler_areas,
             "checklists": [c.to_api() for c in self.checklists.values()],
         }
 
@@ -616,11 +617,14 @@ def _in_polygon(lat: float, lng: float, polygon: list[list[float]]) -> bool:
     return inside
 
 
-def _spoiler_at(areas: list[dict[str, Any]], map_id: str, lat: float, lng: float) -> str | None:
-    """The spoiler level of a position: the last area of that map holding it, else None."""
+def _spoiler_at(areas: list[dict[str, Any]], map_id: str, lat: float, lng: float,
+                levels: list[str]) -> str | None:
+    """The latest spoiler level (highest in `levels`) of the areas holding a position, or None."""
     level = None
     for area in areas:
-        if area["map"] == map_id and _in_polygon(lat, lng, area["polygon"]):
+        if area["map"] != map_id or not _in_polygon(lat, lng, area["polygon"]):
+            continue
+        if level is None or levels.index(area["spoiler"]) > levels.index(level):
             level = area["spoiler"]
     return level
 
@@ -883,7 +887,7 @@ def _load_mode(game: Game, path: Path, problems: list[str]) -> Mode | None:
                 variant=var,
                 save=str(raw["save"]) if raw.get("save") else None,
                 item=str(raw["item"]) if raw.get("item") else None,
-                spoiler=_spoiler_at(spoiler_areas, map_id, float(pos[0]), float(pos[1])),
+                spoiler=_spoiler_at(spoiler_areas, map_id, float(pos[0]), float(pos[1]), spoiler_ids),
             )
             if marker.key in mode.markers:
                 errors.append(f"{where}: duplicate id {mid!r}")
@@ -1289,7 +1293,8 @@ class PackStore:
                         )
                     except (KeyError, TypeError, ValueError, IndexError):
                         continue
-                    marker.spoiler = _spoiler_at(mode.spoiler_areas, marker.map, marker.lat, marker.lng)
+                    marker.spoiler = _spoiler_at(mode.spoiler_areas, marker.map, marker.lat, marker.lng,
+                                                 mode.spoiler_ids())
                     if marker.key not in mode.markers:
                         mode.markers[marker.key] = marker
                         changed.add(marker.category)
@@ -1349,7 +1354,7 @@ class PackStore:
             while f"marker:{category}/{mid}" in mode.markers:
                 mid, n = f"{base}-{n}", n + 1
             marker = Marker(mid, category, map_id, name, lat, lng, notes, links or [], variant,
-                            spoiler=_spoiler_at(mode.spoiler_areas, map_id, lat, lng))
+                            spoiler=_spoiler_at(mode.spoiler_areas, map_id, lat, lng, mode.spoiler_ids()))
             mode.markers[marker.key] = marker
             self._write_category(mode, category)
             return marker
@@ -1369,7 +1374,8 @@ class PackStore:
                     setattr(marker, name, changes[name])
             if "variant" in changes:
                 marker.variant = changes["variant"]
-            marker.spoiler = _spoiler_at(mode.spoiler_areas, marker.map, marker.lat, marker.lng)
+            marker.spoiler = _spoiler_at(mode.spoiler_areas, marker.map, marker.lat, marker.lng,
+                                         mode.spoiler_ids())
             self._write_category(mode, marker.category)
             return marker
 

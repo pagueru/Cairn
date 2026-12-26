@@ -205,7 +205,7 @@ SPOILER_AREAS = [
 def test_markers_inside_a_spoiler_area_inherit_its_level(tmp_path):
     mode = {**MODE, "spoiler_areas": SPOILER_AREAS}
     loaded = load_game(write_game(tmp_path / "areas", modes={"main": (mode, MARKERS)})).modes["main"]
-    # leek is in both farm areas (the later level wins); house is on the first area's edge;
+    # leek is in both farm areas (the latest level wins); house is on the first area's edge;
     # note-1 is in the first farm area only; daffodil is on town, outside its area.
     assert {k: m.spoiler for k, m in loaded.markers.items()} == {
         "marker:landmarks/house": "y2", "marker:forage/leek": "y3",
@@ -213,6 +213,12 @@ def test_markers_inside_a_spoiler_area_inherit_its_level(tmp_path):
     }
     api = {m["key"]: m for m in loaded.to_api()["markers"]}
     assert api["marker:forage/leek"]["spoiler"] == "y3" and api["marker:forage/daffodil"]["spoiler"] is None
+    assert len(loaded.to_api()["spoiler_areas"]) == 3
+
+    # Overlapping areas: the latest level in spoilers wins even when listed first.
+    flipped = {**MODE, "spoiler_areas": [SPOILER_AREAS[1], SPOILER_AREAS[0], SPOILER_AREAS[2]]}
+    reordered = load_game(write_game(tmp_path / "flipped", modes={"main": (flipped, MARKERS)})).modes["main"]
+    assert reordered.markers["marker:forage/leek"].spoiler == "y3"
 
     # A pack without spoiler_areas loads the same markers, with no level.
     plain = load_game(write_game(tmp_path / "plain", modes={"main": (MODE, MARKERS)})).modes["main"]

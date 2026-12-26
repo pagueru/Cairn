@@ -849,7 +849,8 @@ function renderSidebar() {
   $("#hide-found").checked = state.hideFound;
 
   const spoilers = state.pack.spoilers;
-  $("#spoiler-wrap").hidden = !spoilers || !lists.length;
+  const hasAreas = (state.pack.spoiler_areas || []).length > 0;
+  $("#spoiler-wrap").hidden = !spoilers || (!lists.length && !hasAreas);
   if (spoilers) {
     $("#spoiler-label").textContent = `Revealed up to (${spoilers.label.toLowerCase()})`;
     const sel = $("#spoiler-select");
@@ -1225,7 +1226,7 @@ function searchIndex() {
   const maps = new Map(state.pack.maps.map((m) => [m.id, m.name]));
   for (const m of state.pack.markers) {
     if (ownerOf(m.category)) continue;  // its checklist entry is listed already
-    if (isHidden(m.spoiler)) continue;
+    if (isSpoilerHidden(m)) continue;
     const cat = state.categories.get(m.category);
     const where = (cat ? cat.name : m.category) + (maps.size > 1 ? ` · ${maps.get(m.map) || m.map}` : "");
     out.push({ name: m.name, where, key: m.key, open: () => showMarker(m) });
@@ -1299,6 +1300,8 @@ async function setReveal(levelId) {
   $("#spoiler-select").value = state.reveal;
   renderChecklists();
   refreshSpoilerViews();
+  renderSave();  // its ticked list may show pin names again
+  if (state.view === "history") renderHistory();
 }
 
 async function toggleItem(item, done) {
@@ -1606,7 +1609,7 @@ function tickedList(keys) {
     } else if (markers.has(key)) {
       const m = markers.get(key);
       const cat = state.categories.get(m.category);
-      const name = isHidden(m.spoiler) ? "Hidden entry" : m.name;
+      const name = isSpoilerHidden(m) ? "Hidden entry" : m.name;
       add(cat ? cat.name : m.category, el("li", {}, el("button", { type: "button", class: "link", onclick: () => showMarker(m) }, name)));
     }
   }
@@ -1635,7 +1638,7 @@ function describeKey(key) {
   const m = state.pack.markers.find((mk) => mk.key === key);
   if (!m) return null;
   const cat = state.categories.get(m.category);
-  const hidden = isHidden(m.spoiler);
+  const hidden = isSpoilerHidden(m);
   return { name: hidden ? "Hidden entry" : m.name, where: cat ? cat.name : m.category,
            open: () => showMarker(m) };
 }
