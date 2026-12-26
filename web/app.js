@@ -683,6 +683,7 @@ function popupFor(marker) {
 async function toggleFound(marker) {
   const key = doneKey(marker);
   const nowFound = !state.found.has(key);
+  const before = state.reveal;
   try {
     const r = await api("PUT", `${modeUrl()}/progress`, { item: key, done: nowFound });
     state.summary = r;
@@ -695,7 +696,13 @@ async function toggleFound(marker) {
   else state.found.delete(key);
   applyNeeds();
   map.closePopup();
-  refreshMarker(marker);
+  if (state.reveal !== before) {
+    // Ticking a pin a checklist owns can reveal a level: show every pin it uncovers.
+    if (state.pack.spoilers) $("#spoiler-select").value = state.reveal;
+    renderMarkers();
+  } else {
+    refreshMarker(marker);
+  }
   renderProgress();
   renderNearby();
 }
@@ -1033,13 +1040,6 @@ function refreshSearchResults() {
   if (input.value && !$("#search-results").hidden) input.dispatchEvent(new Event("input"));
 }
 
-// Redraw everything the reveal level can show or hide: map pins, "Left near here" (redrawn by
-// renderMarkers) and any search results on screen.
-function refreshSpoilerViews() {
-  renderMarkers();
-  refreshSearchResults();
-}
-
 function setView(view) {
   state.view = view;
   saveView();
@@ -1299,8 +1299,8 @@ async function setReveal(levelId) {
   }
   $("#spoiler-select").value = state.reveal;
   renderChecklists();
-  refreshSpoilerViews();
-  renderSave();  // its ticked list may show pin names again
+  renderMarkers();  // pins and "Left near here"
+  refreshSearchResults();
   if (state.view === "history") renderHistory();
 }
 
@@ -1319,7 +1319,6 @@ async function toggleItem(item, done) {
   applyNeeds();
   delete state.sources[item.key];
   if (map) renderMarkers();  // pins of a category this checklist owns, and revealed areas
-  refreshSearchResults();
   if (state.pack.spoilers) $("#spoiler-select").value = state.reveal;
   renderProgress();
   renderChecklists();
@@ -1436,7 +1435,6 @@ async function refreshAfterImport() {
   renderSidebar();
   renderProgress();
   renderMarkers();
-  refreshSearchResults();
   if (state.view === "checklist") renderChecklists();
   if (state.view === "history") renderHistory();
   renderSave();
@@ -1609,8 +1607,7 @@ function tickedList(keys) {
     } else if (markers.has(key)) {
       const m = markers.get(key);
       const cat = state.categories.get(m.category);
-      const name = isSpoilerHidden(m) ? "Hidden entry" : m.name;
-      add(cat ? cat.name : m.category, el("li", {}, el("button", { type: "button", class: "link", onclick: () => showMarker(m) }, name)));
+      add(cat ? cat.name : m.category, el("li", {}, el("button", { type: "button", class: "link", onclick: () => showMarker(m) }, m.name)));
     }
   }
   if (!groups.size) return null;
@@ -1638,9 +1635,7 @@ function describeKey(key) {
   const m = state.pack.markers.find((mk) => mk.key === key);
   if (!m) return null;
   const cat = state.categories.get(m.category);
-  const hidden = isSpoilerHidden(m);
-  return { name: hidden ? "Hidden entry" : m.name, where: cat ? cat.name : m.category,
-           open: () => showMarker(m) };
+  return { name: m.name, where: cat ? cat.name : m.category, open: () => showMarker(m) };
 }
 
 // ---------- progress over time ----------
@@ -1818,7 +1813,6 @@ function setupBackup() {
       renderSidebar();
       renderProgress();
       renderMarkers();
-      refreshSearchResults();
       if (state.view === "checklist") renderChecklists();
       if (state.view === "history") renderHistory();
     } catch (err) {
@@ -1863,7 +1857,6 @@ function renderSteam() {
       renderSidebar();
       renderProgress();
       renderMarkers();
-      refreshSearchResults();
       if (state.view === "checklist") renderChecklists();
       if (state.view === "history") renderHistory();
       renderSteam();
@@ -2019,7 +2012,6 @@ async function init() {
     renderSidebar();
     renderProgress();
     renderMarkers();
-    refreshSearchResults();
     if (state.view === "checklist") renderChecklists();
     if (state.view === "history") renderHistory();
   });

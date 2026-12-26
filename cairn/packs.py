@@ -253,6 +253,17 @@ class Mode:
     def spoiler_ids(self) -> list[str]:
         return [lv["id"] for lv in self.spoilers["levels"]] if self.spoilers else []
 
+    def spoiler_at(self, map_id: str, lat: float, lng: float) -> str | None:
+        """The latest spoiler level (highest in spoiler_ids()) of the areas holding a position."""
+        level = None
+        ids = self.spoiler_ids()
+        for area in self.spoiler_areas:
+            if area["map"] != map_id or not _in_polygon(lat, lng, area["polygon"]):
+                continue
+            if level is None or ids.index(area["spoiler"]) > ids.index(level):
+                level = area["spoiler"]
+        return level
+
     def checklist_items(self) -> dict[str, ChecklistItem]:
         return {i.key: i for c in self.checklists.values() for i in c.items()}
 
@@ -617,18 +628,6 @@ def _in_polygon(lat: float, lng: float, polygon: list[list[float]]) -> bool:
     return inside
 
 
-def _spoiler_at(areas: list[dict[str, Any]], map_id: str, lat: float, lng: float,
-                levels: list[str]) -> str | None:
-    """The latest spoiler level (highest in `levels`) of the areas holding a position, or None."""
-    level = None
-    for area in areas:
-        if area["map"] != map_id or not _in_polygon(lat, lng, area["polygon"]):
-            continue
-        if level is None or levels.index(area["spoiler"]) > levels.index(level):
-            level = area["spoiler"]
-    return level
-
-
 def _load_checklist(path: Path, spoiler_ids: list[str], errors: list[str]) -> Checklist | None:
     where = f"checklists/{path.name}"
     list_id = path.stem
@@ -790,8 +789,9 @@ def _load_mode(game: Game, path: Path, problems: list[str]) -> Mode | None:
 
     categories = _load_categories(meta.get("categories"), errors)
     spoilers = _load_spoilers(meta.get("spoilers"), errors)
-    spoiler_ids = [lv["id"] for lv in spoilers["levels"]] if spoilers else []
-    spoiler_areas = _load_spoiler_areas(meta.get("spoiler_areas"), map_ids, spoiler_ids, errors)
+    spoiler_areas = _load_spoiler_areas(
+        meta.get("spoiler_areas"), map_ids, [lv["id"] for lv in spoilers["levels"]] if spoilers else [], errors
+    )
 
     mode = Mode(
         game=game,
@@ -887,7 +887,7 @@ def _load_mode(game: Game, path: Path, problems: list[str]) -> Mode | None:
                 variant=var,
                 save=str(raw["save"]) if raw.get("save") else None,
                 item=str(raw["item"]) if raw.get("item") else None,
-                spoiler=_spoiler_at(spoiler_areas, map_id, float(pos[0]), float(pos[1]), spoiler_ids),
+                spoiler=mode.spoiler_at(map_id, float(pos[0]), float(pos[1])),
             )
             if marker.key in mode.markers:
                 errors.append(f"{where}: duplicate id {mid!r}")
@@ -1293,8 +1293,7 @@ class PackStore:
                         )
                     except (KeyError, TypeError, ValueError, IndexError):
                         continue
-                    marker.spoiler = _spoiler_at(mode.spoiler_areas, marker.map, marker.lat, marker.lng,
-                                                 mode.spoiler_ids())
+                    marker.spoiler = mode.spoiler_at(marker.map, marker.lat, marker.lng)
                     if marker.key not in mode.markers:
                         mode.markers[marker.key] = marker
                         changed.add(marker.category)
@@ -1354,7 +1353,7 @@ class PackStore:
             while f"marker:{category}/{mid}" in mode.markers:
                 mid, n = f"{base}-{n}", n + 1
             marker = Marker(mid, category, map_id, name, lat, lng, notes, links or [], variant,
-                            spoiler=_spoiler_at(mode.spoiler_areas, map_id, lat, lng, mode.spoiler_ids()))
+                            spoiler=mode.spoiler_at(map_id, lat, lng))
             mode.markers[marker.key] = marker
             self._write_category(mode, category)
             return marker
@@ -1374,8 +1373,7 @@ class PackStore:
                     setattr(marker, name, changes[name])
             if "variant" in changes:
                 marker.variant = changes["variant"]
-            marker.spoiler = _spoiler_at(mode.spoiler_areas, marker.map, marker.lat, marker.lng,
-                                         mode.spoiler_ids())
+            marker.spoiler = mode.spoiler_at(marker.map, marker.lat, marker.lng)
             self._write_category(mode, marker.category)
             return marker
 
