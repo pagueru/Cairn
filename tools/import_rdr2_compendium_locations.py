@@ -1,15 +1,16 @@
-"""Where to find RDR2 compendium animals, wild horses and plants, from RDOMap.
+"""Where to find RDR2 compendium animals, wild horses, plants and common fish, from RDOMap.
 
 Usage:
     git clone https://github.com/jeanropke/RDOMap.git /tmp/rdomap
     uv run python tools/import_rdr2_compendium_locations.py /tmp/rdomap packs
 
-Writes packs/rdr2/story/checklists/{animals,horses,plants}.locations.json:
+Writes packs/rdr2/story/checklists/{animals,horses,plants,fish}.locations.json:
 {item id: [[lat, lng], ...]}, which the checklist's "Show on map" draws.
 
 Source: jeanropke/RDOMap (Unlicense): data/animal_spawns.json (static spawn points
-per spawn group, "x" = lat, "y" = lng, the same map units as Cairn's RDR2 map) and
-data/plants.json. These are Red Dead Online's spawns: the same world as Story mode
+per spawn group, "x" = lat, "y" = lng, the same map units as Cairn's RDR2 map),
+data/plants.json and data/hm.json (its "fish" group, "lat"/"lng" in the same map
+units). These are Red Dead Online's spawns: the same world as Story mode
 and mostly the same places, but not exactly (no Guarma, for one). Points closer
 than GRID map units are merged, which keeps the files small (0.25 units is about
 23 pixels at the closest zoom).
@@ -18,6 +19,7 @@ A spawn group is a kind of spawn point, not a compendium species: ANIMALS_DUCKS
 spawns mallards and Pekin ducks alike. SPAWN_GROUPS below says which entries each
 group can produce; groups for poisoned, rabid, spirit or generic animals are left
 out on purpose, and so are the legendary animals, which have their own map markers.
+The legendary fish have no points in hm.json; they keep their own pins.
 """
 
 from __future__ import annotations
@@ -150,6 +152,24 @@ SPAWN_GROUPS = {
 HORSE_PREFIX = "ANIMAL_HORSE_WILD_"
 # data/plants.json keys that differ from the compendium plant ids (checklists/plants.yaml).
 PLANT_IDS = {"black_berry": "blackberry", "black_currant": "blackcurrant", "wild_carrots": "wild-carrot"}
+# data/hm.json "fish" keys -> compendium fish item ids (checklists/fish.yaml).
+FISH = {
+    "fish_bluegill": ["bluegill"],
+    "fish_bullheadcat_brown": ["bullhead-catfish"],
+    "fish_chainpickerel": ["chain-pickerel"],
+    "fish_channelcatfish": ["channel-catfish"],
+    "fish_lake_sturgeon": ["lake-sturgeon"],
+    "fish_largemouthbass": ["largemouth-bass"],
+    "fish_longnosegar": ["longnose-gar"],
+    "fish_muskie_clear": ["muskie"],
+    "fish_northernpike": ["northern-pike"],
+    "fish_perch": ["perch"],
+    "fish_redfinpickerel": ["redfin-pickerel"],
+    "fish_rockbass": ["rock-bass"],
+    "fish_smallmouthbass": ["smallmouth-bass"],
+    "fish_salmon_sockeye": ["sockeye-salmon"],
+    "fish_steelheadtrout": ["steelhead-trout"],
+}
 
 
 def thin(points: list[tuple[float, float]]) -> list[list[float]]:
@@ -207,6 +227,20 @@ def main(rdomap: Path, packs: Path) -> None:
         else:
             print(f"  plant {plant['key']!r} isn't in the story compendium; skipped")
     write(out / "plants.locations.json", plants, plant_ids)
+
+    hm = json.loads((rdomap / "data" / "hm.json").read_text(encoding="utf-8"))
+    fish_groups = next((g["data"] for g in hm if g["key"] == "fish"), [])
+    missing = sorted(set(FISH) - {e["key"] for e in fish_groups})
+    if missing:
+        print(f"  fish keys no longer in RDOMap: {missing}")
+    unknown = sorted({e["key"] for e in fish_groups} - set(FISH))
+    if unknown:
+        sys.exit(f"hm.json: fish keys not in FISH: {unknown}")
+    fish: dict[str, list] = {}
+    for entry in fish_groups:
+        for item in FISH[entry["key"]]:
+            fish.setdefault(item, []).extend((p["lat"], p["lng"]) for p in entry["data"])
+    write(out / "fish.locations.json", fish, checklist_ids(out / "fish.yaml"))
 
 
 if __name__ == "__main__":

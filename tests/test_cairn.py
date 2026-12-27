@@ -2951,8 +2951,20 @@ def test_checklist_locations_are_checked_and_served(tmp_path):
 def test_rdr2_compendium_locations():
     mode = load_game(REPO_PACKS / "rdr2").modes["story"]
     located = {c.id: set(c.located) for c in mode.checklists.values() if c.located}
-    assert set(located) == {"animals", "horses", "plants"}
+    assert set(located) == {"animals", "horses", "plants", "fish"}
     assert {"nine-banded-armadillo", "grizzly-bear"} <= located["animals"] and "mustang" in located["horses"]
+
+
+def test_rdr2_common_fish_locations():
+    fish = load_game(REPO_PACKS / "rdr2").modes["story"].checklists["fish"]
+    common = {i.id for i in fish.items() if not i.id.startswith("legendary-")}
+    assert len(common) == 15 and set(fish.located) == common  # legendary fish keep their pins
+    where = json.loads(fish.locations_file.read_text(encoding="utf-8"))
+    points = [p for pts in where.values() for p in pts]
+    assert len(points) == 2482
+    assert all(-144 <= lat <= 0 and 0 <= lng <= 176 for lat, lng in points)
+    # The legendary muskie pin sits in water the common muskie also spawns in.
+    assert any(math.dist(p, [-57.1132, 159.1351]) < 1 for p in where["muskie"])
 
 
 def test_game_theme_is_checked_and_served(tmp_path):
