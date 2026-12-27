@@ -1277,7 +1277,11 @@ def test_ui_assets_get_versioned_urls(client):
     css = _re.search(r'href="style\.css\?v=([0-9a-f]{12})"', html)
     assert js and css and js.group(1) == css.group(1)
     web = Path(__file__).resolve().parent.parent / "web"
-    expected = hashlib.sha256((web / "app.js").read_bytes() + (web / "style.css").read_bytes()).hexdigest()[:12]
+    i18n = _re.search(r'src="i18n\.js\?v=([0-9a-f]{12})"', html)
+    assert i18n and i18n.group(1) == js.group(1)
+    expected = hashlib.sha256(
+        (web / "app.js").read_bytes() + (web / "i18n.js").read_bytes() + (web / "style.css").read_bytes()
+    ).hexdigest()[:12]
     assert js.group(1) == expected
     assert client.get(f"/app.js?v={js.group(1)}").status_code == 200
     assert client.get("/").headers["cache-control"] == "no-cache"
