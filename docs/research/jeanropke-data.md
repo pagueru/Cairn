@@ -69,7 +69,7 @@ trappers, which the Story scripts name by region instead (see Trappers above). P
 
 ## Compendium spawn locations (used)
 
-`tools/import_rdr2_compendium_locations.py` reads three more RDOMap files (Unlicense, commit
+`tools/import_rdr2_compendium_locations.py` reads four more RDOMap files (Unlicense, commit
 `edae49df`, 2026-11-14) into `packs/rdr2/story/checklists/{animals,horses,plants,fish}.locations.json`:
 
 - `data/animal_spawns.json`: 152 spawn groups, about 71,000 static spawn points (`x` = lat,
@@ -78,6 +78,8 @@ trappers, which the Story scripts name by region instead (see Trappers above). P
   each group to the compendium entries it can produce. Groups for poisoned, rabid, spirit and
   generic animals are left out, and so are legendary animals, which have their own markers.
   146 of 178 animals and 10 of 19 horse breeds (the `ANIMAL_HORSE_WILD_*` groups) get points.
+- `data/singleplayer.json`: its 17 `sp_crayfish_holes` are the red swamp crayfish's points, the
+  147th animal. This is the one Story mode list here.
 - `data/plants.json`: 31 plants, about 6,300 points; 30 match the story compendium (the
   Online-only one is skipped). Orchids are not in it; they have their own markers.
 - `data/hm.json`: its `"fish"` group holds 15 common fish, 2,488 points as `lat`/`lng`.
@@ -88,7 +90,7 @@ trappers, which the Story scripts name by region instead (see Trappers above). P
   the 15 keys to compendium fish ids; all 15 are common fish in `fish.yaml`. Legendary fish
   have no points there and keep their pins. After merging, 2,482 points.
 
-These are **Red Dead Online** spawns. The world is the same as Story mode and most spawns
+Apart from the crayfish holes, these are **Red Dead Online** spawns. The world is the same as Story mode and most spawns
 match, but not all (Online has no Guarma). Points within 0.25 map units of one another are
 merged (about 23 pixels at the closest zoom), which leaves about 75,000 animal points and
 2,482 fish points.

@@ -2410,6 +2410,13 @@ def test_rdr2_common_fish_locations():
     assert any(math.dist(p, [-57.1132, 159.1351]) < 1 for p in where["muskie"])
 
 
+def test_rdr2_crayfish_holes():
+    animals = load_game(REPO_PACKS / "rdr2").modes["story"].checklists["animals"]
+    assert "red-swamp-crayfish" in animals.located
+    holes = json.loads(animals.locations_file.read_text(encoding="utf-8"))["red-swamp-crayfish"]
+    assert len(holes) == 17 and [-92.87, 142.99] in holes
+
+
 def test_game_theme_is_checked_and_served(tmp_path):
     write_game(tmp_path / "packs", game={**GAME, "theme": {"bg": "#101010", "accent": "#E05A4E"}})
     c = TestClient(create_app(tmp_path / "packs", tmp_path / "db.sqlite"))
