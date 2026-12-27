@@ -266,7 +266,7 @@ def test_translation_drops_unencodable_text_and_deep_json(client, packs, caplog)
     with caplog.at_level("WARNING"):
         r = client.get(f"{BASE}/i18n/pt-BR")
     assert r.status_code == 200 and r.json() == {"marker:forage/leek": {"name": "Alho"}}
-    (d / "pt-BR.json").write_text("[" * 5000 + "]" * 5000, encoding="utf-8")
+    (d / "pt-BR.json").write_text("[" * 200000 + "]" * 200000, encoding="utf-8")
     with caplog.at_level("WARNING"):
         r = client.get(f"{BASE}/i18n/pt-BR")
     assert r.status_code == 200 and r.json() == {}
