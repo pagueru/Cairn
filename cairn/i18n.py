@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -24,9 +25,16 @@ log = logging.getLogger("cairn")
 
 FIELDS = ("name", "notes", "description", "label")
 
+# Tags the browser's Intl functions accept: language, optional four-letter script,
+# optional region of two letters or three digits (pt-BR, es, zh-Hant, es-419).
+LANGUAGE_TAG = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z]{4})?(-([A-Za-z]{2}|[0-9]{3}))?$")
+
 
 def languages(mode_dir: Path) -> list[str]:
-    """Languages with a public or local translation file for this mode, sorted."""
+    """Languages with a public or local translation file for this mode, sorted.
+
+    File names must be valid language tags; anything else is ignored with a warning.
+    """
     folder = mode_dir / "i18n"
     if not folder.is_dir():
         return []
@@ -35,8 +43,10 @@ def languages(mode_dir: Path) -> list[str]:
         if not path.is_file() or not path.name.endswith(".json"):
             continue
         lang = path.name.removesuffix(".json").removesuffix(".local")
-        if lang:
-            found.add(lang)
+        if not LANGUAGE_TAG.fullmatch(lang):
+            log.warning("%s: not a valid language tag; ignored", path)
+            continue
+        found.add(lang)
     return sorted(found)
 
 
