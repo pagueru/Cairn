@@ -2039,6 +2039,40 @@ def test_rdr2_legendary_fish_pins_tick_from_the_compendium():
     assert all(items[i].name.lower() == names[pin].lower() for i, pin in tool.LEGENDARY_FISH_MARKERS.items())
 
 
+def test_rdr2_completion_names_match_the_missions_they_count():
+    """The collectible in the name is the one the Stranger mission asks for; the ids stay put."""
+    mode = load_game(REPO_PACKS / "rdr2").modes["story"]
+    items = mode.checklist_items()
+    test = items["check:completion/dreamcatchers"]
+    assert test.name == 'Complete "A Test of Faith" (dinosaur bones)'
+    assert test.needs[0] == ["check:strangers/a-test-of-faith-i", "check:strangers/a-test-of-faith-ii"]
+    better = items["check:completion/dinosaur-bones"]
+    assert better.name == 'Complete "A Better World, A New Friend" (hunting requests)'
+    assert better.needs[0] == ["check:strangers/a-better-world-a-new-friend-i",
+                               "check:strangers/a-better-world-a-new-friend-ii"]
+
+
+def test_rdr2_story_notes_tables_end_at_the_table():
+    """A wiki table's last row stops at |}. The Dreamcatchers page has achievement text after
+    its table, and "Desc = Attain 100% Completion." had become dreamcatcher 14's clue."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("import_rdr2_story_notes",
+                                                  REPO_PACKS.parent / "tools" / "import_rdr2_story_notes.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    page = ('==Locations==\n{| class="wikitable"\n|-\n'
+            '|20||New Hanover - Emerald Ranch||North of the "B" of [[Bluewater Marsh]]\n'
+            '|}</table-progress-tracking>\n\n{{Achievement\n|Title  = Best in the West\n'
+            '|Desc   = Attain 100% Completion.\n}}\n')
+    assert mod.table_rows(page[page.index("==Locations=="):]) == [
+        ["20", "New Hanover - Emerald Ranch", 'North of the "B" of [[Bluewater Marsh]]']]
+    mode = load_game(REPO_PACKS / "rdr2").modes["story"]
+    note = mode.markers["marker:dreamcatchers/dreamcatcher-14"].notes
+    assert note == ('New Hanover - Emerald Ranch: At the border between Lemoyne and New Hanover, '
+                    'north of the "B" of Bluewater Marsh')
+
+
 def test_rdr2_objects_near_tool_finds_objects_around_a_pin():
     import importlib.util
     spec = importlib.util.spec_from_file_location("rdr2_objects_near",

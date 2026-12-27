@@ -44,7 +44,7 @@ sections:
     notes: Hand in a whole set of 12 to finish it.
     links: ['https://reddead.fandom.com/wiki/Cigarette_Cards']
   - id: dreamcatchers
-    name: Complete "A Test of Faith" (dreamcatchers)
+    name: Complete "A Test of Faith" (dinosaur bones)
     needs: {of: ['check:strangers/a-test-of-faith-i', 'check:strangers/a-test-of-faith-ii']}
   - id: fish
     name: Complete "A Fisher of Fish" (legendary fish)
@@ -59,7 +59,7 @@ sections:
     name: Complete "Geology for Beginners" (rock carvings)
     needs: {of: ['check:strangers/geology-for-beginners-i', 'check:strangers/geology-for-beginners-ii']}
   - id: dinosaur-bones
-    name: Complete "A Better World, A New Friend" (dinosaur bones)
+    name: Complete "A Better World, A New Friend" (hunting requests)
     needs: {of: ['check:strangers/a-better-world-a-new-friend-i', 'check:strangers/a-better-world-a-new-friend-ii']}
   - id: treasure
     name: Complete a treasure hunt
