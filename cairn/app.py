@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.routing import get_route_path
 from pydantic import BaseModel, Field
 
+from .i18n import catalogue, languages
 from .packs import Mode, PackStore, seed_packs, set_aside_legacy_packs
 from .progress import BACKUP_FORMAT, NOTE_MAX, BackupError, ProgressStore, check_backup, summarise, with_needs
 from .auth import (
@@ -578,7 +579,15 @@ def create_app(
 
     @app.get(base)
     def mode_detail(game_id: str, mode_id: str) -> dict:
-        return get_mode(game_id, mode_id).to_api()
+        mode = get_mode(game_id, mode_id)
+        return {**mode.to_api(), "languages": languages(mode.path)}
+
+    @app.get(base + "/i18n/{lang}")
+    def mode_i18n(game_id: str, mode_id: str, lang: str) -> dict:
+        mode = get_mode(game_id, mode_id)
+        if lang not in languages(mode.path):
+            raise HTTPException(404, f"no {lang!r} translation for {game_id}/{mode_id}")
+        return catalogue(mode.path, lang)
 
     @app.get(base + "/progress")
     def get_progress(game_id: str, mode_id: str, user: User = Depends(current_user)) -> dict:

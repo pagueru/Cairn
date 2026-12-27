@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from cairn.app import create_app
 from cairn.auth import AuthStore
+from cairn.i18n import known_fields
 from cairn.packs import PackError, PackStore, load_game, seed_packs
 
 REPO_PACKS = Path(__file__).resolve().parent.parent / "packs"
@@ -224,6 +225,123 @@ def test_ids_must_match_directories(tmp_path):
     d = write_game(tmp_path, modes={"main": ({**MODE, "id": "other"}, {})})
     with pytest.raises(PackError, match="must match its directory"):
         load_game(d)
+
+
+# ---- translations ----
+
+def test_translation_local_file_wins_field_by_field(client, packs):
+    d = packs / "valley" / "main" / "i18n"; d.mkdir()
+    (d / "pt-BR.json").write_text('{"marker:forage/leek": {"name": "Alho", "notes": "Perto"}}', encoding="utf-8")
+    (d / "pt-BR.local.json").write_text('{"marker:forage/leek": {"name": "Alho-poró", "notes": " "}}', encoding="utf-8")
+    assert client.get(BASE).json()["languages"] == ["pt-BR"]
+    assert client.get(f"{BASE}/i18n/pt-BR").json() == {"marker:forage/leek": {"name": "Alho-poró", "notes": "Perto"}}
+
+
+def test_translation_broken_file_is_ignored(client, packs, caplog):
+    d = packs / "valley" / "main" / "i18n"; d.mkdir()
+    (d / "pt-BR.json").write_text("{not json", encoding="utf-8")
+    assert client.get(BASE).json()["languages"] == ["pt-BR"]
+    with caplog.at_level("WARNING"):
+        r = client.get(f"{BASE}/i18n/pt-BR")
+    assert r.status_code == 200 and r.json() == {}
+    assert any("pt-BR.json" in m for m in caplog.messages)
+    # A broken local file is skipped too: the public file still counts.
+    (d / "pt-BR.json").write_text('{"marker:forage/leek": {"name": "Alho"}}', encoding="utf-8")
+    (d / "pt-BR.local.json").write_text("[1, 2", encoding="utf-8")
+    assert client.get(f"{BASE}/i18n/pt-BR").json() == {"marker:forage/leek": {"name": "Alho"}}
+
+
+def test_translation_ignores_bad_entries_and_fields(client, packs):
+    d = packs / "valley" / "main" / "i18n"; d.mkdir()
+    (d / "pt-BR.json").write_text(json.dumps({
+        "marker:forage/leek": {"name": "Alho", "notes": 3, "links": ["https://x"], "colour": "red"},
+        "marker:forage/daffodil": "not an object",
+        "category:forage": {"name": "  "},
+        "empty": {},
+    }), encoding="utf-8")
+    (d / "pt-BR.local.json").write_text("[]", encoding="utf-8")
+    (d / "en.json").write_text("{}", encoding="utf-8")
+    (d / "es.local.json").write_text('{"mode": {"name": "Principal"}}', encoding="utf-8")
+    assert client.get(BASE).json()["languages"] == ["en", "es", "pt-BR"]
+    assert client.get(f"{BASE}/i18n/pt-BR").json() == {"marker:forage/leek": {"name": "Alho"}}
+    assert client.get(f"{BASE}/i18n/es").json() == {"mode": {"name": "Principal"}}
+
+
+def test_translation_unknown_language_is_404(client, packs):
+    d = packs / "valley" / "main" / "i18n"; d.mkdir()
+    (d / "pt-BR.json").write_text("{}", encoding="utf-8")
+    assert client.get(f"{BASE}/i18n/fr").status_code == 404
+    assert client.get(f"{BASE}/i18n/..%2Fmode").status_code == 404
+    assert client.get(f"{BASE}/i18n/pt-BR.local").status_code == 404
+
+
+def test_pack_without_translations_lists_none(client):
+    assert client.get(BASE).json()["languages"] == []
+    assert client.get(f"{BASE}/i18n/pt-BR").status_code == 404
+
+
+def test_translation_does_not_change_the_pack(client, packs):
+    before = {k: v for k, v in client.get(BASE).json().items() if k != "languages"}
+    keys_before = load_game(packs / "valley").modes["main"].tracked_keys()
+    d = packs / "valley" / "main" / "i18n"; d.mkdir()
+    (d / "pt-BR.json").write_text(json.dumps({
+        "mode": {"name": "Principal"},
+        "category:forage": {"name": "Coleta"},
+        "marker:forage/leek": {"name": "Alho"},
+        "check:story/move-in": {"name": "Entrar"},
+    }), encoding="utf-8")
+    after = client.get(BASE).json()
+    assert after["languages"] == ["pt-BR"]
+    assert {k: v for k, v in after.items() if k != "languages"} == before
+    assert load_game(packs / "valley").modes["main"].tracked_keys() == keys_before
+
+
+def test_known_fields_tell_a_pin_from_a_list_entry():
+    mode = load_game(REPO_PACKS / "rdr2").modes["story"]
+    fields = known_fields(mode)
+    treasure = sorted(m.id for m in mode.markers.values() if m.category == "treasure")
+    assert len(treasure) == 21
+    for mid in treasure:
+        assert fields[f"marker:treasure/{mid}"] == {"name", "notes"}
+        assert fields[f"check:treasure/{mid}"] == {"name", "notes"}
+
+
+def test_known_fields_cover_every_key_type(packs):
+    fields = known_fields(load_game(packs / "valley").modes["main"])
+    assert fields == {
+        "mode": {"name"},
+        "spoilers": {"label"},
+        "variant": {"label"},
+        "spoiler:y1": {"name"}, "spoiler:y2": {"name"}, "spoiler:y3": {"name"},
+        "group:Other": {"name"}, "group:Story": {"name"},
+        "category:landmarks": {"name"}, "category:forage": {"name"}, "category:notes": {"name"},
+        "checklist:story": {"name"},
+        "section:story/intro": {"name"}, "section:story/year-2": {"name"},
+        "check:story/move-in": {"name"}, "check:story/twist": {"name"},
+        "check:story/finale": {"name", "notes"},
+        "marker:landmarks/house": {"name"}, "marker:forage/leek": {"name"},
+        "marker:forage/daffodil": {"name"}, "marker:notes/note-1": {"name"},
+    }
+
+
+def test_seeding_keeps_the_local_translation(tmp_path):
+    seed, target = tmp_path / "seed", tmp_path / "data" / "packs"
+    write_game(seed)
+    seed_packs(target, seed)
+    d = target / "valley/main/i18n"
+    d.mkdir()
+    local = d / "pt-BR.local.json"
+    original = '{"marker:forage/leek": {"name": "Alho-poró"}}'
+    local.write_text(original, encoding="utf-8")
+    # The next bundle brings its own public translation; the local file stays.
+    (seed / "valley/main/i18n").mkdir()
+    (seed / "valley/main/i18n" / "pt-BR.json").write_text(
+        '{"marker:forage/leek": {"name": "Alho"}}', encoding="utf-8"
+    )
+    report = seed_packs(target, seed)
+    assert "valley/main/i18n/pt-BR.json" in report["installed"]
+    assert local.read_text(encoding="utf-8") == original
+    assert not any("local" in p for paths in report.values() for p in paths)
 
 
 # ---- progress ----
@@ -884,6 +1002,7 @@ def test_sign_in_is_required_when_enabled(signin):
     assert c.get("/api/config").json()["auth"] == "steam"
     assert c.get("/api/games").status_code == 401
     assert c.get(BASE + "/progress").status_code == 401
+    assert c.get(BASE + "/i18n/pt-BR").status_code == 401
     assert c.get("/auth/me").json() == {"auth": "steam", "signed_in": False}
     r = c.get("/auth/steam/login", follow_redirects=False)
     assert r.headers["location"].startswith("https://steamcommunity.com/openid/login?")
