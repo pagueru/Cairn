@@ -222,6 +222,53 @@ object of item id to a list of `[lat, lng]` points on the mode's default map:
 Each entry with points gets a "Show where to find it on the map" link that draws them (served one
 entry at a time by `GET .../locations/<checklist>/<item>`). Unknown item ids are a pack error.
 
+## Translations
+
+A mode can ship its text in other languages, in an `i18n/` folder next to `mode.yaml`. English stays the source of truth: the pack files are never translated in place, and anything without a translation shows in English.
+
+```
+<mode-id>/
+  i18n/
+    pt-BR.json          shipped with the pack
+    pt-BR.local.json    only on a server's data volume; wins over the public file, field by field
+```
+
+A translation file is a JSON object keyed by the pack's keys, each with the fields that have text:
+
+```json
+{
+  "mode": {"name": "…"},
+  "variant": {"label": "…"},
+  "spoilers": {"label": "…"},
+  "spoiler:act-2": {"name": "…"},
+  "group:Collectibles": {"name": "…"},
+  "category:relics": {"name": "…", "description": "…"},
+  "checklist:quests": {"name": "…"},
+  "section:quests/act-1": {"name": "…"},
+  "check:quests/first-step": {"name": "…", "notes": "…"},
+  "marker:relics/sun-coin": {"name": "…", "notes": "…"}
+}
+```
+
+| Key | Fields | Where it comes from |
+|-----|--------|---------------------|
+| `mode` | `name` | `mode.yaml` `name` |
+| `variant` | `label` | `mode.yaml` `variant.label` |
+| `spoilers` | `label` | `mode.yaml` `spoilers.label` |
+| `spoiler:<level-id>` | `name` | `mode.yaml` `spoilers.levels[].name` |
+| `group:<group>` | `name` | `group` of a category or checklist |
+| `category:<category-id>` | `name`, `description` | `mode.yaml` categories |
+| `checklist:<checklist-id>` | `name` | `checklists/<id>.yaml` `name` |
+| `section:<checklist-id>/<section-id>` | `name` | a section's `name` |
+| `check:<checklist-id>/<item-id>` | `name`, `notes` | checklist entry `name`, `notes` |
+| `marker:<category-id>/<marker-id>` | `name`, `notes` | marker `name`, `notes` |
+
+Only these fields are read; other keys are ignored. A field that is missing, not a string, or blank is ignored too, so the public file's text, then the English text, shows instead. In `pt-BR.local.json` each field wins over the public `pt-BR.json` field by field. Translation text is plain text, never HTML.
+
+Translations never change the pack or progress: item keys, save facts and marker files stay as they are. Game names, map names, credits, licences and links stay in English. A broken translation file is logged and ignored, and the page falls back to English.
+
+The mode route (`GET /api/games/<game-id>/modes/<mode-id>`) lists the mode's `languages`, and `GET /api/games/<game-id>/modes/<mode-id>/i18n/<lang>` serves one language's catalogue (404 for a language the mode does not have). Never commit a `.local.json` file: `.gitignore` covers `packs/*/*/i18n/*.local.json`, and pack updates never ship or replace one.
+
 ## Spoiler hiding
 
 Each profile has a **reveal level** per mode, which starts at the first level. Sections and entries whose level comes after it are hidden in the UI: a hidden section shows only its level name and entry count, and a hidden entry shows only "Hidden until <level>".
