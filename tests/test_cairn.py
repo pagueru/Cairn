@@ -639,6 +639,13 @@ def test_i18n_js_checks_pass():
     assert done.returncode == 0, done.stdout + done.stderr
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_where_js_checks_pass():
+    script = Path(__file__).resolve().parent / "where_check.mjs"
+    done = subprocess.run(["node", str(script)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
 # ---- progress ----
 
 def test_progress_rolls_up_tracked_categories_only(client):
@@ -1550,8 +1557,11 @@ def test_ui_assets_get_versioned_urls(client):
     web = Path(__file__).resolve().parent.parent / "web"
     i18n = _re.search(r'src="i18n\.js\?v=([0-9a-f]{12})"', html)
     assert i18n and i18n.group(1) == js.group(1)
+    where = _re.search(r'src="where\.js\?v=([0-9a-f]{12})"', html)
+    assert where and where.group(1) == js.group(1)
     expected = hashlib.sha256(
-        (web / "app.js").read_bytes() + (web / "i18n.js").read_bytes() + (web / "style.css").read_bytes()
+        (web / "app.js").read_bytes() + (web / "i18n.js").read_bytes() + (web / "where.js").read_bytes()
+        + (web / "style.css").read_bytes()
     ).hexdigest()[:12]
     assert js.group(1) == expected
     assert client.get(f"/app.js?v={js.group(1)}").status_code == 200
