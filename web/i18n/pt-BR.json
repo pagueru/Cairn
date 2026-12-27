@@ -56,7 +56,6 @@
   "Couldn't load where to find {item}: {error}": "Não foi possível carregar onde encontrar {item}: {error}",
   "{item}: {n} spot where it can turn up": "{item}: {n} local onde pode aparecer",
   "{item}: {n} spots where it can turn up": "{item}: {n} locais onde pode aparecer",
-  "Clear": "Limpar",
   "Edit note": "Editar nota",
   "Add a note": "Adicionar nota",
   "Your note": "Sua nota",
@@ -267,5 +266,13 @@
   "no such game": "não existe esse jogo",
   "no such asset": "não existe esse arquivo",
   "no {lang} translation for {game}/{mode}": "não existe tradução {lang} para {game}/{mode}",
-  "no locations for that entry": "não há locais para essa entrada"
+  "no locations for that entry": "não há locais para essa entrada",
+  "Where to find": "Onde encontrar",
+  "Clear all": "Limpar tudo",
+  "Turn off": "Desligar",
+  "Turn off {name}": "Desligar {name}",
+  "Loading…": "Carregando…",
+  "Done": "Feito",
+  "{n} entry with points": "{n} entrada com pontos",
+  "{n} entries with points": "{n} entradas com pontos"
 }

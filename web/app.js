@@ -25,12 +25,17 @@ const state = {
   editMode: false,
   moving: null, // marker key being relocated
   layers: new Map(), // marker key -> Leaflet layer
+  where: [], // checklist entries shown on the map, oldest first
 };
 
 let map = null;
 let baseLayer = null;
 let markerLayer = null;
 let hintEl = null;
+let wherePopup = null; // popup open on a clicked spot
+let whereToken = 0; // each fetch gets one, so a late answer never draws
+let whereLoadSeq = 0; // bumped when a mode is left
+let whereQuery = ""; // the block's search, in memory only
 
 // ---------- helpers ----------
 
@@ -119,7 +124,7 @@ function safeUrl(url) {
 function setupMap() {
   const cfg = currentMap();
   if (map) {
-    clearLocations();
+    detachWhereLayers();
     map.remove();
     map = null;
     baseLayer = null;
@@ -156,6 +161,7 @@ function setupMap() {
   map.on("moveend", renderNearby);
   map.on("zoomend moveend", onMapMoved);
   if (nearbyOpen()) openNearby();
+  drawWhereLayers();
 }
 
 // ---------- Nearest unfound ----------
@@ -696,6 +702,8 @@ async function toggleFound(marker) {
   applyNeeds();
   map.closePopup();
   refreshMarker(marker);
+  pruneWhere();
+  renderWhereBlock();
   renderProgress();
   renderNearby();
 }
@@ -864,6 +872,7 @@ function renderSidebar() {
     const name = `${s.name}${s.licence ? ` (${s.licence})` : ""}`;
     return [i ? "; " : "", url ? el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, name) : name];
   }));
+  renderWhereBlock();
 }
 
 function toggleCategory(id) {
@@ -888,16 +897,20 @@ function setHint(text) {
 }
 
 function onMapClick(e) {
-  if (!state.editMode) return;
-  if (state.moving) {
-    finishMove(e.latlng);
+  if (state.editMode) {
+    if (state.moving) {
+      finishMove(e.latlng);
+      return;
+    }
+    const marker = { lat: e.latlng.lat, lng: e.latlng.lng };
+    L.popup({ maxWidth: 320 })
+      .setLatLng(e.latlng)
+      .setContent(markerForm(marker, true))
+      .openOn(map);
     return;
   }
-  const marker = { lat: e.latlng.lat, lng: e.latlng.lng };
-  L.popup({ maxWidth: 320 })
-    .setLatLng(e.latlng)
-    .setContent(markerForm(marker, true))
-    .openOn(map);
+  if (e.layer || e.propagatedFrom) return;  // a real pin's own popup takes the click
+  openWhereAt(e);
 }
 
 function markerForm(marker, isNew, container) {
@@ -1096,46 +1109,373 @@ function openChecklist(id, itemKey = null) {
   document.body.classList.remove("sidebar-open");
 }
 
-// ---------- where to find an entry ----------
+// ---------- where to find entries on the map ----------
 
-let locationLayer = null;
-let locationBanner = null;
+// The block above the categories lists every checklist entry with points; up to three can be
+// on the map at once, each in its own colour. The same layers serve the checklist's link.
 
-function clearLocations() {
-  if (locationLayer && map) map.removeLayer(locationLayer);
-  locationLayer = null;
-  if (locationBanner) locationBanner.remove();
-  locationBanner = null;
+function whereStorageKey() {
+  return `cairn:${modeRef()}:where`;
 }
 
-// Draws the spots a checklist entry can be found (its checklist's locations file) on the map.
-async function showLocations(list, item) {
+function savedWhere() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(whereStorageKey()) || "[]");
+    return Array.isArray(raw)
+      ? raw.filter((e) => e && typeof e.list === "string" && typeof e.item === "string")
+      : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveWhere() {
+  try {
+    localStorage.setItem(whereStorageKey(), JSON.stringify(state.where.map((r) => ({
+      list: r.listId, item: r.itemId, colour: r.colour,
+    }))));
+  } catch (_) { /* storage unavailable */ }
+}
+
+// Checklist entries with points that the reader can see now, sorted by their shown name.
+function whereLists() {
+  const out = [];
+  for (const list of state.pack.checklists) {
+    const located = new Set(list.located || []);
+    if (!located.size) continue;
+    const items = [];
+    for (const section of list.sections) {
+      if (isHidden(section.spoiler)) continue;
+      for (const item of section.items) {
+        if (!located.has(item.id) || isHidden(item.spoiler)) continue;
+        if (item.secret && !state.found.has(item.key)) continue;
+        items.push(item);
+      }
+    }
+    if (!items.length) continue;
+    items.sort((a, b) => a.name.localeCompare(b.name, pageLocale()));
+    out.push({ list, items });
+  }
+  return out;
+}
+
+function whereEntry(listId, itemId) {
+  for (const { list, items } of whereLists()) {
+    if (list.id !== listId) continue;
+    const item = items.find((i) => i.id === itemId);
+    if (item) return { list, item };
+  }
+  return null;
+}
+
+function whereTitle(rec) {
+  if (!rec.points) return t("Loading…");
+  return rec.points.length === 1
+    ? t("{item}: {n} spot where it can turn up", { item: rec.name, n: rec.points.length })
+    : t("{item}: {n} spots where it can turn up", { item: rec.name, n: rec.points.length });
+}
+
+function removeWhereLayer(rec) {
+  if (rec.layer && map) map.removeLayer(rec.layer);
+  rec.layer = null;
+}
+
+function detachWhereLayers() {
+  for (const rec of state.where) removeWhereLayer(rec);
+}
+
+function drawWhereLayer(rec) {
+  if (!map || rec.layer || !rec.points || !rec.points.length || rec.map !== state.mapId) return;
+  rec.layer = L.layerGroup(rec.points.map((p) => L.circleMarker(p, {
+    // White with the entry's colour as a ring, so they don't pass for the map's own markers.
+    radius: 4, weight: 2, color: rec.colour, opacity: 0.9, fillColor: "#fff", fillOpacity: 0.85, interactive: false,
+  }))).addTo(map);
+}
+
+function drawWhereLayers() {
+  if (!map) return;
+  for (const rec of state.where) {
+    if (rec.points && rec.map === state.mapId) drawWhereLayer(rec);
+    else if (rec.layer) removeWhereLayer(rec);
+  }
+}
+
+function closeWherePopup() {
+  if (!wherePopup) return;
+  const popup = wherePopup;
+  wherePopup = null;
+  if (map) map.closePopup(popup);
+}
+
+function switchWhereMap(mapId) {
+  if (!mapId || mapId === state.mapId || !state.pack.maps.some((m) => m.id === mapId)) return;
+  const select = $("#map-select");
+  select.value = mapId;
+  select.dispatchEvent(new Event("change"));
+}
+
+function fitWhere(rec) {
+  if (!map || rec.map !== state.mapId || !rec.points || !rec.points.length) return;
+  map.fitBounds(L.latLngBounds(rec.points), { padding: [40, 40], maxZoom: map.getMaxZoom() - 2 });
+}
+
+function wherePointInView(rec) {
+  if (!map || rec.map !== state.mapId || !rec.points) return false;
+  const bounds = map.getBounds();
+  return rec.points.some((p) => bounds.contains(p));
+}
+
+// Drops active entries that no longer exist or are hidden now (story level, progress reset).
+function pruneWhere() {
+  const keys = new Set();
+  for (const { items } of whereLists()) for (const item of items) keys.add(item.key);
+  const kept = state.where.filter((rec) => keys.has(rec.key));
+  if (kept.length === state.where.length) return;
+  for (const rec of state.where) if (!kept.includes(rec)) removeWhereLayer(rec);
+  state.where = kept;
+  closeWherePopup();
+  saveWhere();
+}
+
+// Draws the spots of one active entry; an answer that arrives after it was turned off or after
+// the mode was left is dropped.
+async function loadWherePoints(rec) {
+  const token = rec.token;
+  const seq = whereLoadSeq;
   let data;
   try {
-    data = await api("GET", `${modeUrl()}/locations/${encodeURIComponent(list.id)}/${encodeURIComponent(item.id)}`);
+    data = await api("GET", `${modeUrl()}/locations/${encodeURIComponent(rec.listId)}/${encodeURIComponent(rec.itemId)}`);
   } catch (err) {
-    alert(t("Couldn't load where to find {item}: {error}", { item: item.name, error: tMessage(err.message) }));
+    if (seq !== whereLoadSeq || rec.token !== token || !state.where.includes(rec)) return;
+    state.where = removeWhere(state.where, rec.key);
+    saveWhere();
+    renderWhereBlock();
+    alert(t("Couldn't load where to find {item}: {error}", { item: rec.name, error: tMessage(err.message) }));
     return;
   }
-  if (state.view !== "map") setView("map");
-  if (data.map && data.map !== state.mapId) {
-    $("#map-select").value = data.map;
-    $("#map-select").dispatchEvent(new Event("change"));
+  if (seq !== whereLoadSeq || rec.token !== token || !state.where.includes(rec)) return;
+  rec.points = data.points || [];
+  rec.map = data.map || state.mapId;
+  rec.loading = false;
+  switchWhereMap(rec.map);
+  drawWhereLayer(rec);
+  const chip = document.querySelector(`.where-chip[data-chip-key="${CSS.escape(rec.key)}"]`);
+  if (chip) chip.title = whereTitle(rec);
+  if (rec.fitOnLoad || !wherePointInView(rec)) fitWhere(rec);
+  rec.fitOnLoad = false;
+}
+
+function turnOnWhere(list, item, { fit = false } = {}) {
+  const existing = state.where.find((r) => r.key === item.key);
+  if (existing) {
+    if (fit) {
+      existing.fitOnLoad = true;
+      if (existing.points) {
+        switchWhereMap(existing.map);
+        drawWhereLayer(existing);
+        fitWhere(existing);
+        existing.fitOnLoad = false;
+      }
+    }
+    return;
   }
+  const { active, dropped } = addWhere(state.where, {
+    listId: list.id, itemId: item.id, key: item.key, name: item.name, listName: list.name,
+    token: ++whereToken, loading: true, points: null, map: null, layer: null, fitOnLoad: fit,
+  }, WHERE_COLOURS, WHERE_LIMIT);
+  if (dropped.length) closeWherePopup();
+  for (const old of dropped) removeWhereLayer(old);
+  state.where = active;
+  saveWhere();
+  renderWhereBlock();
+  loadWherePoints(active[active.length - 1]);
+}
+
+function turnOffWhere(key) {
+  const rec = state.where.find((r) => r.key === key);
+  if (!rec) return;
+  closeWherePopup();
+  removeWhereLayer(rec);
+  state.where = removeWhere(state.where, key);
+  saveWhere();
+  renderWhereBlock();
+}
+
+function toggleWhere(list, item) {
+  if (state.where.some((r) => r.key === item.key)) turnOffWhere(item.key);
+  else turnOnWhere(list, item);
+  const button = document.querySelector(`#where .where-entry[data-where-key="${CSS.escape(item.key)}"]`);
+  if (button) button.focus();
+}
+
+function clearWhere() {
+  closeWherePopup();
+  for (const rec of state.where) removeWhereLayer(rec);
+  state.where = [];
+  saveWhere();
+  renderWhereBlock();
+  const next = document.querySelector("#where .where-search");
+  if (next) next.focus();
+}
+
+// The checklist's "Show where to find it on the map" link: turns the entry on, switches to the
+// map and fits its spots.
+function showLocations(list, item) {
+  if (state.view !== "map") setView("map");
   document.body.classList.remove("sidebar-open");
-  clearLocations();
-  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#c8a45a";
-  locationLayer = L.layerGroup(data.points.map((p) => L.circleMarker(p, {
-    // White with an accent ring, so they don't pass for the map's own collectable markers.
-    radius: 4, weight: 2, color: accent, opacity: 0.9, fillColor: "#fff", fillOpacity: 0.85, interactive: false,
-  }))).addTo(map);
-  if (data.points.length) map.fitBounds(L.latLngBounds(data.points), { padding: [40, 40], maxZoom: map.getMaxZoom() - 2 });
-  locationBanner = el("div", { class: "map-hint where-banner" },
-    el("span", {}, data.points.length === 1
-      ? t("{item}: {n} spot where it can turn up", { item: item.name, n: data.points.length })
-      : t("{item}: {n} spots where it can turn up", { item: item.name, n: data.points.length })),
-    el("button", { type: "button", onclick: clearLocations }, t("Clear")));
-  $("#map").append(locationBanner);
+  turnOnWhere(list, item, { fit: true });
+}
+
+function restoreWhere() {
+  if (!state.pack.maps.length) {
+    state.where = [];
+    return;
+  }
+  state.where = [];
+  for (const saved of savedWhere()) {
+    if (state.where.length >= WHERE_LIMIT) break;
+    const found = whereEntry(saved.list, saved.item);
+    if (!found) continue;
+    state.where = addWhere(state.where, {
+      listId: found.list.id, itemId: found.item.id, key: found.item.key, name: found.item.name,
+      listName: found.list.name, colour: saved.colour || null,
+      token: ++whereToken, loading: true, points: null, map: null, layer: null, fitOnLoad: false,
+    }, WHERE_COLOURS, WHERE_LIMIT).active;
+  }
+  saveWhere();
+  for (const rec of state.where) loadWherePoints(rec);
+}
+
+// A click on the map near an active point: every active entry with a point there, and its
+// "Turn off". One handler, so 15,000 points stay as one non-interactive layer.
+function openWhereAt(e) {
+  if (!map || !state.where.length) return;
+  const layers = state.where.filter((rec) => rec.points && rec.points.length && rec.map === state.mapId);
+  if (!layers.length) return;
+  const at = e.containerPoint;
+  const distance = (point) => map.latLngToContainerPoint(point).distanceTo(at);
+  const hits = [];
+  for (const rec of layers) {
+    const hit = nearestWherePoint([rec], at, distance, 10);
+    if (hit) hits.push(hit);
+  }
+  if (!hits.length) return;
+  hits.sort((a, b) => a.distance - b.distance);
+  const content = el("div", { class: "popup where-popup" }, hits.map(({ layer: rec }) =>
+    el("div", { class: "where-popup-row" },
+      el("span", { class: "dot", style: `background:${rec.colour}` }),
+      el("span", { class: "where-popup-name" }, rec.name),
+      el("button", {
+        type: "button",
+        "aria-label": t("Turn off {name}", { name: rec.name }),
+        onclick: () => { closeWherePopup(); turnOffWhere(rec.key); },
+      }, t("Turn off")))));
+  const popup = L.popup({ maxWidth: 280 }).setLatLng(hits[0].point).setContent(content);
+  wherePopup = popup;
+  popup.on("remove", () => { if (wherePopup === popup) wherePopup = null; });
+  map.openPopup(popup);
+}
+
+function whereEntryButton(list, item) {
+  const rec = state.where.find((r) => r.key === item.key);
+  const done = state.found.has(item.key);
+  return el("button", {
+    type: "button",
+    class: `where-entry${rec ? " on" : ""}${done ? " done" : ""}`,
+    "aria-pressed": String(Boolean(rec)),
+    "data-where-key": item.key,
+    onclick: () => toggleWhere(list, item),
+  },
+    el("span", { class: "dot", style: rec ? `background:${rec.colour}` : undefined }),
+    el("span", { class: "where-name" }, item.name),
+    done ? el("span", { class: "where-done", title: t("Done") }, "✓") : null);
+}
+
+function renderWhereLists() {
+  const host = document.querySelector("#where .where-lists");
+  if (!host) return;
+  const words = fold(whereQuery).split(/\s+/).filter(Boolean);
+  const searching = words.length > 0;
+  const collapsed = collapsedGroups();
+  const nodes = [];
+  let matches = 0;
+  for (const { list, items } of whereLists()) {
+    let shown = items;
+    if (searching) {
+      shown = items.filter((item) => searchRank({ names: searchTexts(item.name, english(item, "name")) }, words) !== null);
+      if (!shown.length) continue;
+      matches += shown.length;
+    }
+    // Closed until opened by hand; the same per-mode set remembers which were opened.
+    const open = searching || collapsed.has(`where-open:${list.id}`);
+    const details = el("details", { class: "where-list", "data-list": list.id, open },
+      el("summary", { title: items.length === 1 ? t("{n} entry with points", { n: items.length }) : t("{n} entries with points", { n: items.length }) },
+        el("span", { class: "where-list-name" }, list.name),
+        el("span", { class: "count" }, String(items.length))),
+      el("div", { class: "where-items" }, shown.map((item) => whereEntryButton(list, item))));
+    details.addEventListener("toggle", () => {
+      if (whereQuery.trim()) {  // search forces lists open; clearing restores the folding
+        if (!details.open) details.open = true;
+        return;
+      }
+      const set = collapsedGroups();
+      const key = `where-open:${list.id}`;
+      if (details.open) set.add(key); else set.delete(key);
+      try { localStorage.setItem(collapsedKey(), JSON.stringify([...set])); } catch (_) { /* storage unavailable */ }
+    });
+    nodes.push(details);
+  }
+  if (searching && !matches) nodes.push(el("p", { class: "hint where-empty" }, t("Nothing found")));
+  host.replaceChildren(...nodes);
+}
+
+function renderWhereBlock() {
+  const root = $("#where");
+  const lists = state.pack && state.view === "map" && state.pack.maps.length ? whereLists() : [];
+  const show = lists.length > 0;
+  root.hidden = !show;
+  if (!show) {
+    root.replaceChildren();
+    return;
+  }
+  root.setAttribute("aria-label", t("Where to find"));
+  root.replaceChildren();
+  const body = sidebarGroup(root, "where", t("Where to find"));
+
+  const chips = el("div", { class: "where-chips" });
+  for (const rec of state.where) {
+    chips.append(el("span", { class: "where-chip", "data-chip-key": rec.key, title: whereTitle(rec) },
+      el("span", { class: "dot", style: `background:${rec.colour}` }),
+      el("span", { class: "where-chip-name" }, rec.name),
+      el("button", {
+        type: "button", class: "where-chip-x", "aria-label": t("Turn off {name}", { name: rec.name }),
+        onclick: () => {
+          turnOffWhere(rec.key);
+          const next = document.querySelector("#where .where-chip-x") || document.querySelector("#where .where-search");
+          if (next) next.focus();
+        },
+      }, "×")));
+  }
+  if (state.where.length > 1) {
+    chips.append(el("button", { type: "button", class: "link where-clear-all", onclick: () => clearWhere() }, t("Clear all")));
+  }
+
+  const search = el("input", {
+    type: "search", class: "where-search", placeholder: t("Search"), "aria-label": t("Search"), autocomplete: "off",
+  });
+  search.value = whereQuery;
+  search.addEventListener("input", () => { whereQuery = search.value; renderWhereLists(); });
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && whereQuery) {
+      e.stopPropagation();
+      whereQuery = "";
+      search.value = "";
+      renderWhereLists();
+    }
+  });
+
+  body.append(chips, search, el("div", { class: "where-lists" }));
+  renderWhereLists();
 }
 
 // ---------- the player's own notes ----------
@@ -1293,7 +1633,9 @@ async function setReveal(levelId) {
     return;
   }
   $("#spoiler-select").value = state.reveal;
+  pruneWhere();
   renderChecklists();
+  renderWhereBlock();
 }
 
 async function toggleItem(item, done) {
@@ -1312,8 +1654,10 @@ async function toggleItem(item, done) {
   delete state.sources[item.key];
   if (map) renderMarkers();  // pins of a category this checklist owns
   if (state.pack.spoilers) $("#spoiler-select").value = state.reveal;
+  pruneWhere();
   renderProgress();
   renderChecklists();
+  renderWhereBlock();
 }
 
 // Entries with needs ("any 50 animals") are done while enough of what they count is,
@@ -1428,6 +1772,7 @@ function renderSave() {
 async function refreshAfterImport() {
   await reloadProgress();
   if (state.pack.spoilers) $("#spoiler-select").value = state.reveal;
+  pruneWhere();
   renderSidebar();
   renderProgress();
   renderMarkers();
@@ -2018,6 +2363,7 @@ function showLanguage(pack, language) {
 
 async function loadPack(ref) {
   const load = ++loadSeq;
+  whereLoadSeq++;  // late where answers from the mode being left must not draw
   const [gameId, modeId] = ref.split("/");
   const pack = await api("GET", `/api/games/${encodeURIComponent(gameId)}/modes/${encodeURIComponent(modeId)}`);
   const { language, catalogue, text } = await loadTranslation(pack);
@@ -2050,7 +2396,12 @@ async function loadPack(ref) {
   await reloadProgress();
   // A later switch that failed leaves this pack on screen; still finish drawing it.
   if (state.pack !== pack) return;
+  whereLoadSeq++;
+  closeWherePopup();
+  state.where = [];
+  whereQuery = "";
   setupMap();
+  restoreWhere();
   applyView();
   renderSidebar();
   renderProgress();
@@ -2163,6 +2514,7 @@ async function init() {
     state.reveal = state.summary.reveal;
     state.found = new Set();
     state.sources = {};
+    pruneWhere();
     renderSidebar();
     renderProgress();
     renderMarkers();
