@@ -1386,24 +1386,28 @@ function openWhereAt(e) {
   }
   if (!hits.length) return;
   hits.sort((a, b) => a.distance - b.distance);
-  const content = el("div", { class: "popup where-popup" }, hits.map(({ layer: rec, kind }) => [
-    el("div", { class: "where-popup-row" },
-      el("span", { class: "dot", style: `background:${rec.colour}` }),
-      el("span", { class: "where-popup-name" }, rec.name),
-      el("button", {
-        type: "button",
-        "aria-label": t("Turn off {name}", { name: rec.name }),
-        onclick: () => { closeWherePopup(); turnOffWhere(rec.key); },
-      }, t("Turn off"))),
-    // The habitat text is shown only when the click landed on an area, not on a point.
-    kind === "area"
-      ? el("div", { class: "where-popup-habitat" },
-          el("div", { class: "meta" }, rec.areasLabel
-            ? t("Habitat area: {group} in general", { group: rec.areasLabel })
-            : t("Habitat area")),
-          rec.areasSource ? el("div", { class: "meta" }, t("Source: {source}", { source: rec.areasSource })) : null)
-      : null,
-  ]));
+  const content = el("div", { class: "popup where-popup" }, hits.flatMap((hit) => {
+    const rec = hit.layer;
+    const habitat = wherePopupHabitat(hit);
+    return [
+      el("div", { class: "where-popup-row" },
+        el("span", { class: "dot", style: `background:${rec.colour}` }),
+        el("span", { class: "where-popup-name" }, rec.name),
+        el("button", {
+          type: "button",
+          "aria-label": t("Turn off {name}", { name: rec.name }),
+          onclick: () => { closeWherePopup(); turnOffWhere(rec.key); },
+        }, t("Turn off"))),
+      // The habitat text is shown only when the click landed on an area, not on a point.
+      habitat
+        ? el("div", { class: "where-popup-habitat" },
+            el("div", { class: "meta" }, habitat.label
+              ? t("Habitat area: {group} in general", { group: habitat.label })
+              : t("Habitat area")),
+            habitat.source ? el("div", { class: "meta" }, t("Source: {source}", { source: habitat.source })) : null)
+        : null,
+    ];
+  }));
   const popup = L.popup({ maxWidth: 280 }).setLatLng(hits[0].point).setContent(content);
   wherePopup = popup;
   popup.on("remove", () => { if (wherePopup === popup) wherePopup = null; });

@@ -9,9 +9,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const file = path.join(here, "..", "web", "where.js");
 const context = vm.createContext({});
 vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: "web/where.js" });
-const { WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots } =
+const { WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots,
+  wherePopupHabitat } =
   vm.runInContext(
-    "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots })",
+    "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots, wherePopupHabitat })",
     context,
   );
 
@@ -117,5 +118,112 @@ assert.equal(nearestWherePoint([{ key: "a", points: [], areas: [[14, 0]] }], [0,
 const mixed = nearestWherePoint([{ key: "a", points: [[11, 0]], areas: [[13, 0]] }], [0, 0], distance, reach);
 assert.equal(mixed.kind, "area");
 assert.equal(mixed.distance, 13);
+
+// What the popup adds for a hit: nothing on a point; label and source on an area, when known.
+assert.equal(wherePopupHabitat({ kind: "point", layer: { areasLabel: "Forest", areasSource: "Notes" } }), null);
+assert.equal(wherePopupHabitat({ layer: { areasLabel: "Forest" } }), null);
+assert.equal(wherePopupHabitat(null), null);
+assert.deepEqual(plain(wherePopupHabitat({ kind: "area", layer: { areasLabel: "Forest", areasSource: "Local notes" } })),
+  { label: "Forest", source: "Local notes" });
+assert.deepEqual(plain(wherePopupHabitat({ kind: "area", layer: { areasLabel: null, areasSource: null } })),
+  { label: null, source: null });
+assert.deepEqual(plain(wherePopupHabitat({ kind: "area", layer: {} })), { label: null, source: null });
+assert.deepEqual(plain(wherePopupHabitat({ kind: "area", layer: { areasLabel: "Forest" } })),
+  { label: "Forest", source: null });
+
+// Popup regression: run the real el() and openWhereAt() from web/app.js against a tiny fake DOM,
+// so a nested array passed to el() cannot turn into "[object HTMLDivElement]" text.
+const appSource = fs.readFileSync(path.join(here, "..", "web", "app.js"), "utf8");
+function functionSource(source, name) {
+  const start = source.indexOf(`function ${name}(`);
+  assert.notEqual(start, -1, `${name} not found in web/app.js`);
+  const body = source.indexOf(") {", start);
+  assert.notEqual(body, -1, `body of ${name} not found`);
+  let depth = 0;
+  let quote = null;
+  for (let i = body + 2; i < source.length; i++) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === "\\") { i++; continue; }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "\"" || ch === "'" || ch === "`") { quote = ch; continue; }
+    if (ch === "{") depth++;
+    else if (ch === "}" && --depth === 0) return source.slice(start, i + 1);
+  }
+  throw new Error(`could not find the end of ${name}`);
+}
+
+class FakeNode {
+  constructor(tag) { this.tag = tag; this.className = ""; this.attrs = {}; this.children = []; }
+  append(child) { this.children.push(child); }
+  setAttribute(key, value) { this.attrs[key] = value; }
+  addEventListener() {}
+}
+
+context.Node = FakeNode;
+context.document = {
+  createElement: (tag) => new FakeNode(tag),
+  createTextNode: (text) => ({ text }),
+};
+vm.runInContext(
+  `${functionSource(appSource, "el")}\n${functionSource(appSource, "openWhereAt")}`,
+  context,
+  { filename: "web/app.js (el and openWhereAt)" },
+);
+
+const popups = [];
+context.map = {
+  latLngToContainerPoint: (p) => ({ distanceTo: (at) => Math.hypot(p[0] - at[0], p[1] - at[1]) }),
+  openPopup: (popup) => { popups.push(popup); },
+};
+context.L = {
+  popup: () => {
+    const popup = {};
+    popup.setLatLng = (latlng) => { popup.latlng = latlng; return popup; };
+    popup.setContent = (content) => { popup.content = content; return popup; };
+    popup.on = () => popup;
+    return popup;
+  },
+};
+context.t = (english, values) => english.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name) =>
+  (values && Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : whole));
+context.closeWherePopup = () => {};
+context.turnOffWhere = () => {};
+context.wherePopup = null;
+context.state = {
+  mapId: "m1",
+  where: [
+    { key: "point", name: "Point entry", colour: "#111", points: [[0, 5]], areas: [], areasLabel: null, areasSource: null, map: "m1" },
+    { key: "area", name: "Area entry", colour: "#222", points: [], areas: [[13, 0]], areasLabel: "Forest", areasSource: "Local notes", map: "m1" },
+    { key: "bare", name: "Bare area", colour: "#333", points: [], areas: [[-12, 0]], areasLabel: null, areasSource: null, map: "m1" },
+  ],
+};
+vm.runInContext("openWhereAt({ containerPoint: [0, 0] })", context);
+
+const nodeText = (node) => (typeof node.text === "string"
+  ? node.text
+  : (node.children || []).map(nodeText).join(""));
+assert.equal(popups.length, 1);
+const popupNode = popups[0].content;
+assert.equal(popupNode.tag, "div");
+assert.equal(popupNode.className, "popup where-popup");
+assert.ok(popupNode.children.every((child) => child instanceof FakeNode),
+  `popup children must be nodes, got: ${JSON.stringify(popupNode.children.map(nodeText))}`);
+assert.ok(!nodeText(popupNode).includes("[object"), nodeText(popupNode));
+assert.deepEqual(popupNode.children.map((child) => child.className),
+  ["where-popup-row", "where-popup-row", "where-popup-habitat", "where-popup-row", "where-popup-habitat"]);
+// The point entry gets today's row only: no habitat text.
+assert.equal(nodeText(popupNode.children[0]), "Point entryTurn off");
+// An area without label or source: the plain line, no Source line.
+assert.equal(nodeText(popupNode.children[1]), "Bare areaTurn off");
+assert.equal(popupNode.children[2].children.length, 1);
+assert.equal(nodeText(popupNode.children[2]), "Habitat area");
+// An area with label and source: both lines, in order.
+assert.equal(nodeText(popupNode.children[3]), "Area entryTurn off");
+assert.equal(popupNode.children[4].children.length, 2);
+assert.deepEqual(popupNode.children[4].children.map(nodeText),
+  ["Habitat area: Forest in general", "Source: Local notes"]);
 
 console.log("where checks passed");

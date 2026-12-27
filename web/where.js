@@ -65,3 +65,13 @@ function nearestWherePoint(layers, at, distance, maxDistance) {
   }
   return best;
 }
+
+// What the popup adds for a hit: null on a point; on an area, its label and source when known.
+function wherePopupHabitat(hit) {
+  if (!hit || hit.kind !== "area") return null;
+  const layer = hit.layer || {};
+  return {
+    label: layer.areasLabel || null,
+    source: layer.areasSource || null,
+  };
+}
