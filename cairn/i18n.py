@@ -25,8 +25,9 @@ log = logging.getLogger("cairn")
 
 FIELDS = ("name", "notes", "description", "label")
 
-# BCP 47-shaped tags the browser's Intl functions accept: pt-BR, es, zh-Hant.
-LANGUAGE_TAG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
+# Tags the browser's Intl functions accept: language, optional four-letter script,
+# optional region of two letters or three digits (pt-BR, es, zh-Hant, es-419).
+LANGUAGE_TAG = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z]{4})?(-([A-Za-z]{2}|[0-9]{3}))?$")
 
 
 def languages(mode_dir: Path) -> list[str]:

@@ -306,27 +306,96 @@ def test_pack_without_translations_lists_none(client):
 def test_translation_ignores_invalid_language_tags(client, packs, caplog):
     d = packs / "valley" / "main" / "i18n"; d.mkdir()
     (d / "pt-BR.json").write_text("{}", encoding="utf-8")
-    (d / "pt_BR.json").write_text("{}", encoding="utf-8")
+    (d / "es-419.json").write_text("{}", encoding="utf-8")
     (d / "es.local.json").write_text("{}", encoding="utf-8")
-    (d / "x.json").write_text("{}", encoding="utf-8")
+    bad = ("pt_BR.json", "x.json", "pt-BR-old.json", "pt-12.json", "en-US-copy.json")
+    for name in bad:
+        (d / name).write_text("{}", encoding="utf-8")
     with caplog.at_level("WARNING"):
-        assert client.get(BASE).json()["languages"] == ["es", "pt-BR"]
-    assert any("pt_BR.json" in m and "language tag" in m for m in caplog.messages)
-    assert any("x.json" in m and "language tag" in m for m in caplog.messages)
-    assert client.get(f"{BASE}/i18n/pt_BR").status_code == 404
+        assert client.get(BASE).json()["languages"] == ["es", "es-419", "pt-BR"]
+    for name in bad:
+        assert any(name in m and "language tag" in m for m in caplog.messages)
+    assert client.get(f"{BASE}/i18n/pt-BR-old").status_code == 404
+
+
+_JS_LITERAL_PATTERN = r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\''
+
+
+def _js_literal_value(token: str) -> str:
+    import ast
+
+    return ast.literal_eval(token)
+
+
+def _js_string_literals(source: str) -> set[str]:
+    """Quoted string literals in a JS file, unescaped."""
+    import re
+
+    out = set()
+    for match in re.finditer(_JS_LITERAL_PATTERN, source):
+        try:
+            out.add(_js_literal_value(match.group(0)))
+        except (SyntaxError, ValueError):
+            continue
+    return out
+
+
+def _html_static_text(source: str) -> set[str]:
+    """Text nodes and title, placeholder and aria-label values the page's walker translates."""
+    from html.parser import HTMLParser
+
+    class Parser(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.values: set[str] = set()
+
+        def handle_starttag(self, _tag, attrs):
+            for name, value in attrs:
+                if name in ("title", "placeholder", "aria-label") and value:
+                    self.values.add(value.strip())
+
+        def handle_data(self, data):
+            if data.strip():
+                self.values.add(data.strip())
+
+    parser = Parser()
+    parser.feed(source)
+    return parser.values
 
 
 def test_interface_translation_has_no_stale_phrases():
-    import re as _re
+    import re
+
     web = Path(__file__).resolve().parent.parent / "web"
     table = json.loads((web / "i18n" / "pt-BR.json").read_text(encoding="utf-8"))
-    source = (web / "app.js").read_text(encoding="utf-8") + (web / "index.html").read_text(encoding="utf-8")
     assert table and all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in table.items())
-    stale = [key for key in table if key not in source]
+    literals = _js_string_literals((web / "app.js").read_text(encoding="utf-8"))
+    literals |= _js_string_literals((web / "i18n.js").read_text(encoding="utf-8"))
+    html_values = _html_static_text((web / "index.html").read_text(encoding="utf-8"))
+    stale = [key for key in table if key not in literals and key not in html_values]
     assert stale == []
-    holes = _re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+    holes = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
     mismatched = [key for key, value in table.items() if set(holes.findall(key)) != set(holes.findall(value))]
     assert mismatched == []
+    # The other way round: every t("...") in app.js must have a key in the file.
+    source = (web / "app.js").read_text(encoding="utf-8")
+    calls = re.findall(r"\bt\(\s*(" + _JS_LITERAL_PATTERN + r")\s*[,)]", source)
+    missing = sorted({_js_literal_value(call) for call in calls} - set(table))
+    assert missing == []
+
+
+def test_app_js_binds_no_local_named_t():
+    import re
+
+    source = (Path(__file__).resolve().parent.parent / "web" / "app.js").read_text(encoding="utf-8")
+    patterns = [
+        r"\b(?:const|let|var)\s+t\b",
+        r"\(\s*t\s*(?:[,)=])",
+        r",\s*t\s*[,)]",
+        r"\bfunction\s+t\b",
+    ]
+    hits = [match.group(0) for pattern in patterns for match in re.finditer(pattern, source)]
+    assert hits == []
 
 
 def test_translation_does_not_change_the_pack(client, packs, tmp_path):

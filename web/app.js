@@ -1687,12 +1687,12 @@ function progressChart(entries) {
   }
   // Points: (time, done count after it), one per distinct time.
   const pts = [];
-  times.forEach((t, i) => { if (pts.length && pts[pts.length - 1].t === t) pts[pts.length - 1].n = i + 1; else pts.push({ t, n: i + 1 }); });
+  times.forEach((time, i) => { if (pts.length && pts[pts.length - 1].t === time) pts[pts.length - 1].n = i + 1; else pts.push({ t: time, n: i + 1 }); });
   const W = 720, H = 220, L = 44, R = 14, T = 12, B = 28;
   const t0 = pts[0].t, t1 = Math.max(Date.now(), pts[pts.length - 1].t + 3600e3);
   const nice = (v) => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 2.5, 5, 10].map((m) => m * p).find((x) => x >= v); };
   const yMax = nice(Math.max(pts[pts.length - 1].n, 4));
-  const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+  const x = (time) => L + ((time - t0) / (t1 - t0)) * (W - L - R);
   const y = (n) => T + (1 - n / yMax) * (H - T - B);
   let d = `M${x(t0)},${y(0)}`;
   for (const p of pts) d += `H${x(p.t).toFixed(1)}V${y(p.n).toFixed(1)}`;
@@ -1703,7 +1703,7 @@ function progressChart(entries) {
     grid.push(svg("line", { x1: L, x2: W - R, y1: y(n), y2: y(n), class: i ? "grid" : "axis" }),
       svg("text", { x: L - 6, y: y(n) + 4, "text-anchor": "end", class: "tick" }, String(Math.round(n))));
   }
-  const fmt = (t, opts) => new Date(t).toLocaleDateString(pageLocale(), opts);
+  const fmt = (time, opts) => new Date(time).toLocaleDateString(pageLocale(), opts);
   const span = t1 - t0 > 300 * 86400e3 ? { year: "numeric", month: "short" } : { day: "numeric", month: "short" };
   const xTicks = [t0, (t0 + t1) / 2, t1].map((time, i) =>
     svg("text", { x: x(time), y: H - 8, "text-anchor": ["start", "middle", "end"][i], class: "tick" }, i === 2 ? t("Now") : fmt(time, span)));
@@ -1720,8 +1720,8 @@ function progressChart(entries) {
   const tip = el("div", { class: "chart-tip", hidden: true });
   const show = (clientX) => {
     const box = chart.getBoundingClientRect();
-    const t = t0 + ((clientX - box.left) / box.width * W - L) / (W - L - R) * (t1 - t0);
-    let i = pts.findIndex((p) => p.t > t) - 1;
+    const time = t0 + ((clientX - box.left) / box.width * W - L) / (W - L - R) * (t1 - t0);
+    let i = pts.findIndex((p) => p.t > time) - 1;
     if (i === -2) i = pts.length - 1;
     if (i < 0) { hide(); return; }
     const p = pts[i];
@@ -1774,8 +1774,8 @@ async function renderHistory() {
     data.total
       ? [
         data.total === 1
-          ? t("When the {total} done entry was ticked, newest first.", { total: data.total })
-          : t("When each of the {total} done entries was ticked, newest first.", { total: data.total }),
+          ? t("When each of the 1 done entry was ticked, newest first.")
+          : t("When each of the {total} done entries were ticked, newest first.", { total: data.total }),
         data.total > LISTED ? t("Showing the latest {n}.", { n: LISTED }) : "",
         t("Unticking an entry removes it from here."),
       ].filter(Boolean).join(" ")
