@@ -104,3 +104,29 @@ function localiseMarker(marker, catalogue) {
   delete marker.en;
   applyTranslation(marker, translation(catalogue, marker.key), ["name", "notes"]);
 }
+
+
+// ---------- the page's own interface text ----------
+
+// The interface text for the language the pack is shown in: a flat
+// {English phrase: translated} object, or null in English. Set by setInterface().
+let interfaceText = null;
+
+function setInterface(table) {
+  interfaceText = table && typeof table === "object" && !Array.isArray(table) ? table : null;
+}
+
+// The interface phrase in the page's language. The key is the English phrase itself;
+// a missing or empty translation stays English. {name} placeholders are filled from
+// values as plain text, and a missing value stays visible.
+function t(english, values) {
+  let text = english;
+  if (interfaceText && Object.prototype.hasOwnProperty.call(interfaceText, english)) {
+    const translated = interfaceText[english];
+    if (typeof translated === "string" && translated.trim()) text = translated;
+  }
+  if (!values) return text;
+  return text.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name) =>
+    (Object.prototype.hasOwnProperty.call(values, name) && values[name] !== undefined && values[name] !== null
+      ? String(values[name]) : whole));
+}

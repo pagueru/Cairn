@@ -9,8 +9,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const file = path.join(here, "..", "web", "i18n.js");
 const context = vm.createContext({});
 vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: "web/i18n.js" });
-const { pickLanguage, localise, localiseMarker, english, fold, searchRank } = vm.runInContext(
-  "({ pickLanguage, localise, localiseMarker, english, fold, searchRank })",
+const { pickLanguage, localise, localiseMarker, english, fold, searchRank, t, setInterface } = vm.runInContext(
+  "({ pickLanguage, localise, localiseMarker, english, fold, searchRank, t, setInterface })",
   context,
 );
 
@@ -140,5 +140,25 @@ assert.equal(searchRank(leekEntry, query("alho leek")), 2);
 assert.equal(searchRank({ names: ["Daffodil"], where: ["Coleta"], note: "Na fazenda" }, query("fazenda")), 2);
 assert.equal(searchRank({ names: ["Daffodil"], where: ["Coleta"], note: "" }, query("fazenda")), null);
 assert.equal(searchRank({ names: ["Daffodil"], where: ["Coleta"], note: "" }, query("coleta")), 2);
+
+// Interface text: the key is the English phrase; a missing or empty translation stays English.
+assert.equal(t("Save"), "Save");
+setInterface({
+  "Save": "Salvar",
+  "{n} more: keep typing to narrow it down": "{n} a mais: continue digitando para filtrar",
+  "Empty": "  ",
+  "{a} and {b}": "{a} e {b}",
+});
+assert.equal(t("Save"), "Salvar");
+assert.equal(t("Missing"), "Missing");
+assert.equal(t("Empty"), "Empty");
+assert.equal(t("{n} more: keep typing to narrow it down", { n: 3 }), "3 a mais: continue digitando para filtrar");
+assert.equal(t("{a} and {b}", { a: "x", b: 2 }), "x e 2");
+// Values are inserted as text, and a missing value stays visible.
+assert.equal(t("{a} and {b}", { a: "<b>" }), "<b> e {b}");
+setInterface(null);
+assert.equal(t("Save"), "Save");
+setInterface("not an object");
+assert.equal(t("Save"), "Save");
 
 console.log("i18n checks passed");

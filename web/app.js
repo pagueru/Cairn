@@ -56,7 +56,7 @@ async function api(method, path, body) {
   });
   if (res.status === 401) {
     showSignIn();
-    throw new Error("Please sign in.");
+    throw new Error(t("Please sign in."));
   }
   if (!res.ok) {
     let detail = res.statusText;
@@ -64,7 +64,7 @@ async function api(method, path, body) {
       const j = await res.json();
       detail = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail);
     } catch (_) { /* not JSON: a proxy's error page, say */ }
-    throw new Error(detail || `the server answered ${res.status}`);
+    throw new Error(detail || t("the server answered {status}", { status: res.status }));
   }
   return res.status === 204 ? null : res.json();
 }
@@ -192,7 +192,7 @@ function goToNearestUnfound() {
     marker = nearestUnfound();
   }
   if (!marker) {
-    setHint("Nothing left to find among the markers shown.");
+    setHint(t("Nothing left to find among the markers shown."));
     const shown = hintEl;
     setTimeout(() => { if (hintEl === shown) setHint(null); }, 3000);
     return;
@@ -206,13 +206,13 @@ function nearestControl() {
   control.onAdd = () => {
     const bar = L.DomUtil.create("div", "leaflet-bar nearest-control");
     const button = el("a", {
-      href: "#", role: "button", title: "Nearest unfound marker to the middle of the map (press again for the next; with only landmarks shown, the nearest landmark)",
-      "aria-label": "Nearest unfound marker",
+      href: "#", role: "button", title: t("Nearest unfound marker to the middle of the map (press again for the next; with only landmarks shown, the nearest landmark)"),
+      "aria-label": t("Nearest unfound marker"),
       onclick: (e) => { e.preventDefault(); goToNearestUnfound(); },
     }, "⌖");
     const list = el("a", {
-      href: "#", role: "button", title: "What's left near the middle of the map, of every kind",
-      "aria-label": "What's left near here",
+      href: "#", role: "button", title: t("What's left near the middle of the map, of every kind"),
+      "aria-label": t("What's left near here"),
       onclick: (e) => { e.preventDefault(); if (nearbyPanel) closeNearby(); else openNearby(); },
     }, "☰");
     bar.append(button, list);
@@ -264,7 +264,7 @@ function nearbyDistance(units) {
 // Compass direction from the middle of the map (north is up; lat grows northwards).
 function nearbyBearing(dLat, dLng) {
   const deg = (Math.atan2(dLng, dLat) * 180 / Math.PI + 360) % 360;
-  return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(deg / 45) % 8];
+  return t(["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(deg / 45) % 8]);
 }
 
 function nearbyMarkers() {
@@ -283,22 +283,22 @@ function nearbyMarkers() {
 function renderNearby() {
   if (!nearbyPanel || !map) return;
   const box = nearbyPanel.getContainer();
-  const head = el("div", { class: "nearby-head" }, el("strong", {}, "Left near here"),
-    el("button", { type: "button", class: "link", "aria-label": "Close", onclick: closeNearby }, "×"));
+  const head = el("div", { class: "nearby-head" }, el("strong", {}, t("Left near here")),
+    el("button", { type: "button", class: "link", "aria-label": t("Close"), onclick: closeNearby }, "×"));
   const rows = nearbyMarkers();
   if (!rows.length) {
-    box.replaceChildren(head, el("p", { class: "nearby-empty" }, "Nothing left to find on this map."));
+    box.replaceChildren(head, el("p", { class: "nearby-empty" }, t("Nothing left to find on this map.")));
     return;
   }
   box.replaceChildren(head, el("ol", {}, ...rows.map(({ marker, dLat, dLng, d }) => {
     const cat = state.categories.get(marker.category);
-    const where = d < 1e-6 ? "here" : [nearbyDistance(d), nearbyBearing(dLat, dLng)].filter(Boolean).join(" ");
+    const where = d < 1e-6 ? t("here") : [nearbyDistance(d), nearbyBearing(dLat, dLng)].filter(Boolean).join(" ");
     // After the click is done: the list is redrawn, and Leaflet would take a click on a button no
     // longer in the panel for a click on the map, which closes the marker's popup.
     return el("li", {}, el("button", { type: "button", onclick: () => setTimeout(() => goToNearby(marker)) },
       el("span", { class: "dot", style: `background:${cat.colour}` }),
       el("span", { class: "nearby-name" }, marker.name,
-        el("span", { class: "nearby-cat" }, cat.name + (state.visible.has(cat.id) ? "" : " (hidden)"))),
+        el("span", { class: "nearby-cat" }, state.visible.has(cat.id) ? cat.name : t("{name} (hidden)", { name: cat.name }))),
       el("span", { class: "nearby-where" }, where)));
   })));
 }
@@ -507,7 +507,7 @@ function renderStylePicker() {
   if (!styles.length) return;
   const sel = $("#style-select");
   // On an image map the first choice is the image alone.
-  sel.replaceChildren(el("option", { value: "default" }, cfg.kind === "image" ? "Image" : "Default"), ...styles.map((s) => el("option", { value: s.id }, s.name)));
+  sel.replaceChildren(el("option", { value: "default" }, cfg.kind === "image" ? t("Image") : t("Default")), ...styles.map((s) => el("option", { value: s.id }, s.name)));
   const style = currentStyle(cfg);
   sel.value = style ? style.id : "default";
 }
@@ -644,7 +644,7 @@ function refreshMarker(marker) {
 function popupFor(marker) {
   const cat = state.categories.get(marker.category);
   const found = state.found.has(doneKey(marker));
-  const variantLabel = state.pack.variant ? state.pack.variant.label : "Variant";
+  const variantLabel = state.pack.variant ? state.pack.variant.label : t("Variant");
   const links = marker.links.map(safeUrl).filter(Boolean);
 
   const actions = el("div", { class: "actions" });
@@ -653,13 +653,13 @@ function popupFor(marker) {
       type: "button",
       class: found ? "" : "primary",
       onclick: () => toggleFound(marker),
-    }, found ? "Mark not found" : "Mark found"));
+    }, found ? t("Mark not found") : t("Mark found")));
   }
   if (state.editMode) {
     actions.append(
-      el("button", { type: "button", onclick: (e) => showEditForm(marker, e.target.closest(".popup")) }, "Edit"),
-      el("button", { type: "button", onclick: () => startMove(marker) }, "Move"),
-      el("button", { type: "button", class: "danger", onclick: () => deleteMarker(marker) }, "Delete"),
+      el("button", { type: "button", onclick: (e) => showEditForm(marker, e.target.closest(".popup")) }, t("Edit")),
+      el("button", { type: "button", onclick: () => startMove(marker) }, t("Move")),
+      el("button", { type: "button", class: "danger", onclick: () => deleteMarker(marker) }, t("Delete")),
     );
   }
 
@@ -667,12 +667,12 @@ function popupFor(marker) {
     el("h3", {}, marker.name),
     el("div", { class: "meta" },
       cat.name,
-      marker.variant !== null ? ` · ${variantLabel} ${marker.variant}` : "",
-      found ? " · Found" : ""),
+      marker.variant !== null ? ` · ${t("{label} {value}", { label: variantLabel, value: marker.variant })}` : "",
+      found ? ` · ${t("Found")}` : ""),
     marker.notes ? el("p", {}, marker.notes) : null,
     cat.description ? el("p", { class: "meta" }, cat.description) : null,
     links.length ? el("p", {}, links.map((u, i) =>
-      el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, links.length > 1 ? `Link ${i + 1} ` : "Video / link"))) : null,
+      el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, links.length > 1 ? `${t("Link {n}", { n: i + 1 })} ` : t("Video / link")))) : null,
     noteBox(doneKey(marker)),
     actions,
   );
@@ -688,7 +688,7 @@ async function toggleFound(marker) {
     state.summary = r;
     if (r.reveal) state.reveal = r.reveal;
   } catch (err) {
-    alert(`Could not save: ${err.message}`);
+    alert(t("Could not save: {error}", { error: err.message }));
     return;
   }
   if (nowFound) state.found.add(key);
@@ -702,7 +702,7 @@ async function toggleFound(marker) {
 
 function renderProgress() {
   const s = state.summary;
-  $("#overall-text").textContent = `${s.done} / ${s.total} done`;
+  $("#overall-text").textContent = t("{done} / {total} done", { done: s.done, total: s.total });
   $("#overall-pct").textContent = `${s.percent}%`;
   $("#overall-bar").style.width = `${s.percent}%`;
   for (const [id, c] of Object.entries(s.categories)) {
@@ -710,7 +710,7 @@ function renderProgress() {
     if (!row) continue;
     row.querySelector(".count").textContent = `${c.done} / ${c.total}`;
     row.querySelector(".bar > div").style.width = c.total ? `${(100 * c.done) / c.total}%` : "0";
-    row.title = c.placed < c.total ? `${c.placed} of ${c.total} placed on the map` : "";
+    row.title = c.placed < c.total ? t("{placed} of {total} placed on the map", { placed: c.placed, total: c.total }) : "";
   }
   for (const [id, c] of Object.entries(s.checklists || {})) {
     const row = document.querySelector(`.cat[data-list="${CSS.escape(id)}"]`);
@@ -794,7 +794,7 @@ function renderSidebar() {
           role: "checkbox",
           tabindex: "0",
           "aria-checked": String(state.visible.has(cat.id)),
-          title: "Show or hide the pins; the Checklist tab lists every step",
+          title: t("Show or hide the pins; the Checklist tab lists every step"),
           onclick: () => toggleCategory(cat.id),
           onkeydown: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggleCategory(cat.id); } },
         },
@@ -844,7 +844,7 @@ function renderSidebar() {
   if (variant) {
     $("#variant-label").textContent = variant.label;
     const sel = $("#variant-select");
-    sel.replaceChildren(el("option", { value: "" }, "All"), ...variant.values.map((v) => el("option", { value: v }, v)));
+    sel.replaceChildren(el("option", { value: "" }, t("All")), ...variant.values.map((v) => el("option", { value: v }, v)));
     sel.value = state.variant;
   }
   $("#hide-found").checked = state.hideFound;
@@ -852,14 +852,14 @@ function renderSidebar() {
   const spoilers = state.pack.spoilers;
   $("#spoiler-wrap").hidden = !spoilers || !lists.length;
   if (spoilers) {
-    $("#spoiler-label").textContent = `Revealed up to (${spoilers.label.toLowerCase()})`;
+    $("#spoiler-label").textContent = t("Revealed up to ({label})", { label: spoilers.label.toLowerCase() });
     const sel = $("#spoiler-select");
     sel.replaceChildren(...spoilers.levels.map((lv) => el("option", { value: lv.id }, lv.name)));
     sel.value = state.reveal;
   }
 
   const sources = state.pack.sources || [];
-  $("#sources").replaceChildren(...(sources.length ? ["Data: "] : []), ...sources.flatMap((s, i) => {
+  $("#sources").replaceChildren(...(sources.length ? [t("Data:"), " "] : []), ...sources.flatMap((s, i) => {
     const url = safeUrl(s.url);
     const name = `${s.name}${s.licence ? ` (${s.licence})` : ""}`;
     return [i ? "; " : "", url ? el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, name) : name];
@@ -907,20 +907,20 @@ function markerForm(marker, isNew, container) {
   const error = el("div", { class: "error" });
 
   const form = el("form", {},
-    isNew ? el("label", {}, "Category",
+    isNew ? el("label", {}, t("Category"),
       el("select", { name: "category" }, cats.map((c) => el("option", { value: c.id, selected: c.id === lastCat }, `${c.group} – ${c.name}`)))) : null,
-    el("label", {}, "Name", el("input", { name: "name", required: true, maxlength: "200", value: english(marker, "name") || "" })),
-    el("label", {}, "Notes", el("textarea", { name: "notes", rows: "3", maxlength: "4000" }, english(marker, "notes") || "")),
-    el("label", {}, "Links (one per line)", el("textarea", { name: "links", rows: "2" }, (marker.links || []).join("\n"))),
+    el("label", {}, t("Name"), el("input", { name: "name", required: true, maxlength: "200", value: english(marker, "name") || "" })),
+    el("label", {}, t("Notes"), el("textarea", { name: "notes", rows: "3", maxlength: "4000" }, english(marker, "notes") || "")),
+    el("label", {}, t("Links (one per line)"), el("textarea", { name: "links", rows: "2" }, (marker.links || []).join("\n"))),
     variant ? el("label", {}, variant.label,
       el("select", { name: "variant" },
-        el("option", { value: "" }, "None"),
+        el("option", { value: "" }, t("None")),
         variant.values.map((v) => el("option", { value: v, selected: v === (marker.variant ?? state.variant) }, v)))) : null,
-    el("div", { class: "meta" }, `Position ${marker.lat.toFixed(4)}, ${marker.lng.toFixed(4)}`),
+    el("div", { class: "meta" }, t("Position {lat}, {lng}", { lat: marker.lat.toFixed(4), lng: marker.lng.toFixed(4) })),
     error,
     el("div", { class: "actions" },
-      el("button", { type: "submit", class: "primary" }, isNew ? "Add marker" : "Save"),
-      el("button", { type: "button", onclick: () => map.closePopup() }, "Cancel")),
+      el("button", { type: "submit", class: "primary" }, isNew ? t("Add marker") : t("Save")),
+      el("button", { type: "button", onclick: () => map.closePopup() }, t("Cancel"))),
   );
 
   form.addEventListener("submit", async (e) => {
@@ -973,7 +973,7 @@ function showEditForm(marker, container) {
 function startMove(marker) {
   state.moving = marker;
   map.closePopup();
-  setHint(`Click the new position for "${marker.name}" (Esc to cancel)`);
+  setHint(t('Click the new position for "{name}" (Esc to cancel)', { name: marker.name }));
 }
 
 async function finishMove(latlng) {
@@ -985,18 +985,18 @@ async function finishMove(latlng) {
     Object.assign(marker, updated);
     localiseMarker(marker, state.catalogue);
   } catch (err) {
-    alert(`Could not move: ${err.message}`);
+    alert(t("Could not move: {error}", { error: err.message }));
     return;
   }
   renderMarkers();
 }
 
 async function deleteMarker(marker) {
-  if (!confirm(`Delete "${marker.name}" from the pack?`)) return;
+  if (!confirm(t('Delete "{name}" from the pack?', { name: marker.name }))) return;
   try {
     await api("DELETE", markerUrl(marker));
   } catch (err) {
-    alert(`Could not delete: ${err.message}`);
+    alert(t("Could not delete: {error}", { error: err.message }));
     return;
   }
   state.pack.markers = state.pack.markers.filter((m) => m.key !== marker.key);
@@ -1059,7 +1059,7 @@ function setupSidebarToggle() {
       ? document.body.classList.contains("sidebar-open")
       : !document.body.classList.contains("sidebar-collapsed");
     button.setAttribute("aria-expanded", String(open));
-    button.title = open ? "Hide the sidebar" : "Show the sidebar";
+    button.title = open ? t("Hide the sidebar") : t("Show the sidebar");
     $("#sidebar-hide").setAttribute("aria-expanded", String(open));
     if (map) setTimeout(() => map.invalidateSize(), 0);
   };
@@ -1076,6 +1076,7 @@ function setupSidebarToggle() {
   button.addEventListener("click", toggle);
   $("#sidebar-hide").addEventListener("click", () => { toggle(); button.focus(); });
   narrow.addEventListener("change", update);
+  sidebarToggleUpdate = update;
   update();
 }
 
@@ -1113,7 +1114,7 @@ async function showLocations(list, item) {
   try {
     data = await api("GET", `${modeUrl()}/locations/${encodeURIComponent(list.id)}/${encodeURIComponent(item.id)}`);
   } catch (err) {
-    alert(`Couldn't load where to find ${item.name}: ${err.message}`);
+    alert(t("Couldn't load where to find {item}: {error}", { item: item.name, error: err.message }));
     return;
   }
   if (state.view !== "map") setView("map");
@@ -1130,8 +1131,10 @@ async function showLocations(list, item) {
   }))).addTo(map);
   if (data.points.length) map.fitBounds(L.latLngBounds(data.points), { padding: [40, 40], maxZoom: map.getMaxZoom() - 2 });
   locationBanner = el("div", { class: "map-hint where-banner" },
-    el("span", {}, `${item.name}: ${data.points.length} ${data.points.length === 1 ? "spot" : "spots"} where it can turn up`),
-    el("button", { type: "button", onclick: clearLocations }, "Clear"));
+    el("span", {}, data.points.length === 1
+      ? t("{item}: {n} spot where it can turn up", { item: item.name, n: data.points.length })
+      : t("{item}: {n} spots where it can turn up", { item: item.name, n: data.points.length })),
+    el("button", { type: "button", onclick: clearLocations }, t("Clear")));
   $("#map").append(locationBanner);
 }
 
@@ -1144,20 +1147,20 @@ function noteBox(key) {
     const text = state.notes[key];
     box.replaceChildren(
       text ? el("p", { class: "note-text" }, text) : "",
-      el("button", { type: "button", class: "link note-edit", onclick: edit }, text ? "Edit note" : "Add a note"));
+      el("button", { type: "button", class: "link note-edit", onclick: edit }, text ? t("Edit note") : t("Add a note")));
   };
   const edit = () => {
-    const area = el("textarea", { rows: 3, maxlength: 2000, "aria-label": "Your note", placeholder: "Came back at night, need a better bow…" });
+    const area = el("textarea", { rows: 3, maxlength: 2000, "aria-label": t("Your note"), placeholder: t("Came back at night, need a better bow…") });
     area.value = state.notes[key] || "";
     const status = el("span", { class: "hint" });
     const save = async () => {
-      status.textContent = "Saving…";
+      status.textContent = t("Saving…");
       try {
         const r = await api("PUT", `${modeUrl()}/notes`, { item: key, text: area.value });
         if (r.text) state.notes[key] = r.text; else delete state.notes[key];
         show();
       } catch (err) {
-        status.textContent = `Not saved: ${err.message}`;
+        status.textContent = t("Not saved: {error}", { error: err.message });
       }
     };
     area.addEventListener("keydown", (e) => {
@@ -1165,8 +1168,8 @@ function noteBox(key) {
       if (e.key === "Escape") { e.stopPropagation(); show(); }
     });
     box.replaceChildren(area, el("div", { class: "note-actions" },
-      el("button", { type: "button", class: "primary", onclick: save }, "Save"),
-      el("button", { type: "button", onclick: show }, "Cancel"), status));
+      el("button", { type: "button", class: "primary", onclick: save }, t("Save")),
+      el("button", { type: "button", onclick: show }, t("Cancel")), status));
     area.focus();
   };
   show();
@@ -1255,8 +1258,8 @@ function setupSearch() {
       el("button", { type: "button", onclick: () => choose(r) },
         el("span", { class: "result-name" }, r.name, state.found.has(r.key) ? el("span", { class: "result-done" }, " ✓") : ""),
         el("span", { class: "result-where" }, r.where[0]),
-        r.note && r.rank === 2 ? el("span", { class: "result-where" }, `Note: ${r.note}`) : ""))) : [el("li", { class: "hint" }, "Nothing found")]),
-      ...(results.length > shown.length ? [el("li", { class: "hint" }, `${results.length - shown.length} more: keep typing to narrow it down`)] : []));
+        r.note && r.rank === 2 ? el("span", { class: "result-where" }, t("Note: {note}", { note: r.note })) : ""))) : [el("li", { class: "hint" }, t("Nothing found"))]),
+      ...(results.length > shown.length ? [el("li", { class: "hint" }, t("{n} more: keep typing to narrow it down", { n: results.length - shown.length }))] : []));
     list.hidden = false;
     input.setAttribute("aria-expanded", "true");
   };
@@ -1286,7 +1289,7 @@ async function setReveal(levelId) {
     const r = await api("PUT", `${modeUrl()}/settings`, { reveal: levelId });
     state.reveal = r.reveal;
   } catch (err) {
-    alert(`Could not save: ${err.message}`);
+    alert(t("Could not save: {error}", { error: err.message }));
     return;
   }
   $("#spoiler-select").value = state.reveal;
@@ -1299,7 +1302,7 @@ async function toggleItem(item, done) {
     state.summary = r;
     state.reveal = r.reveal;
   } catch (err) {
-    alert(`Could not save: ${err.message}`);
+    alert(t("Could not save: {error}", { error: err.message }));
     renderChecklists();
     return;
   }
@@ -1336,13 +1339,15 @@ function renderChecklists() {
         const key = `${list.id}/${sec.id}`;
         if (isHidden(sec.spoiler)) {
           return el("div", { class: "section hidden-section" },
-            el("span", {}, `${levelName(sec.spoiler)} · ${ss.total} ${ss.total === 1 ? "item" : "items"} hidden`),
+            el("span", {}, ss.total === 1
+              ? t("{level} · {n} item hidden", { level: levelName(sec.spoiler), n: ss.total })
+              : t("{level} · {n} items hidden", { level: levelName(sec.spoiler), n: ss.total })),
             el("button", {
               type: "button",
               onclick: () => {
-                if (confirm(`Reveal everything up to ${levelName(sec.spoiler)}? This may show story spoilers.`)) setReveal(sec.spoiler);
+                if (confirm(t("Reveal everything up to {level}? This may show story spoilers.", { level: levelName(sec.spoiler) }))) setReveal(sec.spoiler);
               },
-            }, "Reveal"));
+            }, t("Reveal")));
         }
         // Sections start open until finished; after that, keep what the user chose.
         const isOpen = firstRender ? ss.done < ss.total : open.has(key);
@@ -1353,7 +1358,7 @@ function renderChecklists() {
             el("div", { class: "bar" }, el("div", { style: `width:${ss.total ? (100 * ss.done) / ss.total : 0}%` }))),
           el("ul", {}, sec.items.map((item) => {
             if (isHidden(item.spoiler)) {
-              return el("li", { class: "item hidden-item" }, `Hidden until ${levelName(item.spoiler)}`);
+              return el("li", { class: "item hidden-item" }, t("Hidden until {level}", { level: levelName(item.spoiler) }));
             }
             const done = state.found.has(item.key);
             const links = item.links.map(safeUrl).filter(Boolean);
@@ -1363,17 +1368,17 @@ function renderChecklists() {
             const needs = (state.summary.needs || {})[item.key];
             const met = needs && needs.have >= needs.want;
             return el("li", { class: `item${done ? " done" : ""}${secret ? " secret" : ""}`, "data-item": item.key },
-              el("label", { title: met ? `Done: ${needs.have} of the ${needs.want} needed` : null },
+              el("label", { title: met ? t("Done: {have} of the {want} needed", { have: needs.have, want: needs.want }) : null },
                 el("input", { type: "checkbox", checked: done, disabled: met, onchange: (e) => toggleItem(item, e.target.checked) }),
-                el("span", { class: "item-name" }, secret ? "Hidden achievement" : item.name),
+                el("span", { class: "item-name" }, secret ? t("Hidden achievement") : item.name),
                 needs && needs.want > 1 ? el("span", { class: `badge needs${met ? " met" : ""}` }, `${Math.min(needs.have, needs.want)} / ${needs.want}`) : null,
-                source ? el("span", { class: "badge", title: `Ticked by ${source} sync` }, source) : null),
+                source ? el("span", { class: "badge", title: t("Ticked by {source} sync", { source }) }, source) : null),
               item.notes && !secret ? el("p", { class: "notes" }, item.notes) : null,
               links.length ? el("p", { class: "notes" }, links.map((u, i) =>
                 el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, `${new URL(u).hostname}${links.length > 1 ? ` (${i + 1})` : ""} `))) : null,
               secret || !(list.located || []).includes(item.id) || !state.pack.maps.length ? null
                 : el("button", { type: "button", class: "link where-button", onclick: () => showLocations(list, item) },
-                  "Show where to find it on the map"),
+                  t("Show where to find it on the map")),
               secret ? null : noteBox(item.key));
           })));
       }));
@@ -1402,18 +1407,20 @@ function renderSave() {
   const body = $("#save-body");
   const last = state.save.last_import;
   const status = el("p", { class: state.save.problem ? "hint error" : "hint", id: "save-status" },
-    state.save.problem ? `Save import isn't set up yet: ${state.save.problem}`
-      : last ? `Last import ${new Date(last.at).toLocaleString(pageLocale())}: ${last.found} done in the save, ${last.added} newly ticked.`
-      : "Pick your save file to tick off what it shows as done. Nothing is ever unticked.");
-  const file = el("input", { type: "file", hidden: true, "aria-label": "Save file", onchange: async (e) => {
+    state.save.problem ? t("Save import isn't set up yet: {problem}", { problem: state.save.problem })
+      : last ? t("Last import {when}: {found} done in the save, {added} newly ticked.", {
+        when: new Date(last.at).toLocaleString(pageLocale()), found: last.found, added: last.added,
+      })
+      : t("Pick your save file to tick off what it shows as done. Nothing is ever unticked."));
+  const file = el("input", { type: "file", hidden: true, "aria-label": t("Save file"), onchange: async (e) => {
     const chosen = e.target.files[0];
     e.target.value = "";
     if (chosen) await uploadSave(chosen);
   } });
-  const browse = el("button", { type: "button", class: "primary", onclick: () => pickSave(file) }, "Upload save file…");
+  const browse = el("button", { type: "button", class: "primary", onclick: () => pickSave(file) }, t("Upload save file…"));
   const drive = state.config.onedrive && !state.save.problem ? el("div", { class: "onedrive", id: "onedrive-box" }) : "";
   body.replaceChildren(file, el("div", { class: "buttons" }, browse), status, (last && tickedList(last.ticked)) || "",
-    state.save.problem ? "" : el("p", { class: "hint" }, "Or drop a save anywhere on the page."), drive);
+    state.save.problem ? "" : el("p", { class: "hint" }, t("Or drop a save anywhere on the page.")), drive);
   if (drive) renderOneDrive();
 }
 
@@ -1449,7 +1456,7 @@ async function renderOneDrive() {
   try {
     status = await api("GET", "/api/onedrive");
   } catch (err) {
-    box.replaceChildren(el("p", { class: "hint error" }, `OneDrive: ${err.message}`));
+    box.replaceChildren(el("p", { class: "hint error" }, t("OneDrive: {error}", { error: err.message })));
     return;
   }
   if (!status.enabled) { box.replaceChildren(); return; }
@@ -1462,26 +1469,28 @@ async function renderOneDrive() {
     const connect = el("button", { type: "button", onclick: () => {
       // To Microsoft's sign-in page and back; the server keeps what it needs to finish.
       location.href = `/auth/onedrive/login?back=${encodeURIComponent(modeRef())}`;
-    } }, "Connect OneDrive");
+    } }, t("Connect OneDrive"));
     box.replaceChildren(heading,
-      el("p", { class: "hint" }, "Connect the OneDrive your saves sync to, and Cairn fetches the save and imports it whenever it changes. Cairn only asks to read your files."),
+      el("p", { class: "hint" }, t("Connect the OneDrive your saves sync to, and Cairn fetches the save and imports it whenever it changes. Cairn only asks to read your files.")),
       el("div", { class: "buttons" }, connect),
-      notice ? noticeLine(ONEDRIVE_RESULTS[notice] || ONEDRIVE_RESULTS.failed, notice !== "connected")
+      notice ? noticeLine(t(ONEDRIVE_RESULTS[notice] || ONEDRIVE_RESULTS.failed), notice !== "connected")
         : noticeLine(accountError || "", Boolean(accountError)));
     return;
   }
   const link = state.save.onedrive;
-  const folder = el("input", { type: "text", value: link ? link.folder : "", "aria-label": "OneDrive folder",
-    placeholder: "Folder, e.g. Documents/Rockstar Games/…/Profiles/1234ABCD" });
-  const name = el("input", { type: "text", value: link ? link.file : "", "aria-label": "Save file name",
-    placeholder: "File, e.g. SRDR30015 (SRDR3* = newest)" });
+  const folder = el("input", { type: "text", value: link ? link.folder : "", "aria-label": t("OneDrive folder"),
+    placeholder: t("Folder, e.g. Documents/Rockstar Games/…/Profiles/1234ABCD") });
+  const name = el("input", { type: "text", value: link ? link.file : "", "aria-label": t("Save file name"),
+    placeholder: t("File, e.g. SRDR30015 (SRDR3* = newest)") });
   const line = el("p", { class: (link && link.error) || accountError ? "hint error" : "hint", id: "onedrive-status" },
     accountError ? accountError
-      : notice === "connected" && !link ? ONEDRIVE_RESULTS.connected
-      : !link ? "Pick the folder and file name to fetch."
-      : link.error ? `Last check failed: ${link.error}`
-      : link.checked_at ? `Checked ${new Date(link.checked_at).toLocaleString(pageLocale())}. Cairn checks every few minutes and imports the save when it changes.`
-      : "Not checked yet: Cairn checks every few minutes, or check now.");
+      : notice === "connected" && !link ? t(ONEDRIVE_RESULTS.connected)
+      : !link ? t("Pick the folder and file name to fetch.")
+      : link.error ? t("Last check failed: {error}", { error: link.error })
+      : link.checked_at ? t("Checked {when}. Cairn checks every few minutes and imports the save when it changes.", {
+        when: new Date(link.checked_at).toLocaleString(pageLocale()),
+      })
+      : t("Not checked yet: Cairn checks every few minutes, or check now."));
   const save = el("button", { type: "button", onclick: async () => {
     try {
       const r = await api("PUT", `${modeUrl()}/onedrive`, { folder: folder.value, file: name.value, tz: new Date().getTimezoneOffset() });
@@ -1490,22 +1499,22 @@ async function renderOneDrive() {
     } catch (err) {
       oneDriveProblem(err.message);
     }
-  } }, link ? "Update" : "Save");
+  } }, link ? t("Update") : t("Save"));
   const check = el("button", { type: "button", class: "primary", disabled: !link, onclick: async (e) => {
     e.target.disabled = true;
     line.className = "hint";
-    line.textContent = "Fetching the save from OneDrive…";
+    line.textContent = t("Fetching the save from OneDrive…");
     try {
       const r = await api("POST", `${modeUrl()}/sync/onedrive`);
       await refreshAfterImport();
-      $("#save-status").textContent += r.added.length ? "" : " Nothing new.";
+      $("#save-status").textContent += r.added.length ? "" : " " + t("Nothing new.");
     } catch (err) {
       await reloadProgress();  // the failed check is recorded with its reason
       renderSave();
     }
-  } }, "Check now");
+  } }, t("Check now"));
   const disconnect = el("button", { type: "button", onclick: async () => {
-    if (!confirm("Disconnect OneDrive? Cairn forgets the sign-in and the folders you picked.")) return;
+    if (!confirm(t("Disconnect OneDrive? Cairn forgets the sign-in and the folders you picked."))) return;
     try {
       await api("DELETE", "/api/onedrive");
       state.save.onedrive = null;
@@ -1513,9 +1522,11 @@ async function renderOneDrive() {
     } catch (err) {
       oneDriveProblem(err.message);
     }
-  } }, "Disconnect");
+  } }, t("Disconnect"));
   box.replaceChildren(heading,
-    el("p", { class: "hint" }, `Connected${status.account.name ? ` as ${status.account.name}` : ""}.`),
+    el("p", { class: "hint" }, status.account.name
+      ? t("Connected as {name}.", { name: status.account.name })
+      : t("Connected.")),
     el("div", { class: "steam-row" }, folder), el("div", { class: "steam-row" }, name, save),
     el("div", { class: "buttons" }, check, disconnect), line);
 }
@@ -1536,19 +1547,19 @@ async function pickSave(input) {
 
 async function uploadSave(chosen) {
   const status = $("#save-status");
-  status.textContent = "Reading the save…";
+  status.textContent = t("Reading the save…");
   try {
     const tz = new Date().getTimezoneOffset();
     const res = await fetch(`${modeUrl()}/sync/save?name=${encodeURIComponent(chosen.name)}&tz=${tz}`, {
       method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Save-Name": chosen.name }, body: chosen,
     });
-    if (res.status === 401) { showSignIn(); throw new Error("Please sign in."); }
+    if (res.status === 401) { showSignIn(); throw new Error(t("Please sign in.")); }
     const r = await res.json();
     if (!res.ok) throw new Error(typeof r.detail === "string" ? r.detail : res.statusText);
     await refreshAfterImport();
-    $("#save-status").textContent += r.added.length ? "" : " Nothing new.";
+    $("#save-status").textContent += r.added.length ? "" : " " + t("Nothing new.");
   } catch (err) {
-    $("#save-status").textContent = `Import failed: ${err.message}`;
+    $("#save-status").textContent = t("Import failed: {error}", { error: err.message });
   }
 }
 
@@ -1601,7 +1612,7 @@ function tickedList(keys) {
   }
   if (!groups.size) return null;
   return el("details", { class: "ticked" },
-    el("summary", {}, `Show what was ticked (${keys.length})`),
+    el("summary", {}, t("Show what was ticked ({n})", { n: keys.length })),
     ...[...groups].map(([label, entries]) => el("div", {}, el("h3", {}, `${label} (${entries.length})`), el("ul", {}, entries))));
 }
 
@@ -1616,7 +1627,7 @@ function describeKey(key) {
       const item = s.items.find((i) => i.key === key);
       if (item) {
         const hidden = isHidden(item.spoiler) || isHidden(s.spoiler);
-        return { name: hidden ? "Hidden entry" : item.name, where: hidden ? l.name : `${l.name} · ${s.name}`,
+        return { name: hidden ? t("Hidden entry") : item.name, where: hidden ? l.name : `${l.name} · ${s.name}`,
                  open: () => openChecklist(l.id) };
       }
     }
@@ -1647,7 +1658,7 @@ function scopesOf(key) {
 
 function historyScopes() {
   const s = state.summary || { done: 0, total: 0, checklists: {}, categories: {} };
-  const scopes = [{ id: "all", name: "Everything", total: s.total }];
+  const scopes = [{ id: "all", name: t("Everything"), total: s.total }];
   for (const l of state.pack.checklists) scopes.push({ id: `list:${l.id}`, name: l.name, total: (s.checklists[l.id] || {}).total || 0 });
   for (const c of state.pack.categories) {
     if (c.tracked && !ownerOf(c.id)) scopes.push({ id: `cat:${c.id}`, name: c.name, total: (s.categories[c.id] || {}).total || 0 });
@@ -1663,16 +1674,16 @@ function progressChart(entries) {
   if (!scopes.some((s) => s.id === chartScope)) chartScope = "all";
   const scope = scopes.find((s) => s.id === chartScope);
   const times = entries.filter((e) => scopesOf(e.item).includes(chartScope)).map((e) => Date.parse(e.at)).sort((a, b) => a - b);
-  const select = el("select", { "aria-label": "Show progress for", onchange: (e) => {
+  const select = el("select", { "aria-label": t("Show progress for"), onchange: (e) => {
     chartScope = e.target.value;
     $("#progress-chart").replaceWith(progressChart(entries));
   } }, scopes.map((s) => el("option", { value: s.id }, s.name)));
   select.value = chartScope;
   const head = el("div", { class: "chart-head" },
-    el("h3", {}, `${times.length} of ${scope.total} done`), select);
+    el("h3", {}, t("{done} of {total} done", { done: times.length, total: scope.total })), select);
   if (times.length < 2) {
     return el("div", { id: "progress-chart", class: "chart" }, head,
-      el("p", { class: "hint" }, times.length ? "One entry done so far: the chart starts with the second." : "Nothing done here yet."));
+      el("p", { class: "hint" }, times.length ? t("One entry done so far: the chart starts with the second.") : t("Nothing done here yet.")));
   }
   // Points: (time, done count after it), one per distinct time.
   const pts = [];
@@ -1695,14 +1706,16 @@ function progressChart(entries) {
   const fmt = (t, opts) => new Date(t).toLocaleDateString(pageLocale(), opts);
   const span = t1 - t0 > 300 * 86400e3 ? { year: "numeric", month: "short" } : { day: "numeric", month: "short" };
   const xTicks = [t0, (t0 + t1) / 2, t1].map((t, i) =>
-    svg("text", { x: x(t), y: H - 8, "text-anchor": ["start", "middle", "end"][i], class: "tick" }, i === 2 ? "Now" : fmt(t, span)));
+    svg("text", { x: x(t), y: H - 8, "text-anchor": ["start", "middle", "end"][i], class: "tick" }, i === 2 ? t("Now") : fmt(t, span)));
   const cross = svg("line", { y1: T, y2: H - B, class: "cross", visibility: "hidden" });
   const dot = svg("circle", { r: 4.5, class: "dot", visibility: "hidden" });
   const area = svg("path", { d: `${d}V${y(0)}Z`, class: "area" });
   const line = svg("path", { d, class: "line" });
   const hit = svg("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" });
   const chart = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
-    "aria-label": `${scope.name}: ${times.length} done, from ${fmt(t0, { day: "numeric", month: "short", year: "numeric" })} to now` },
+    "aria-label": t("{scope}: {n} done, from {from} to now", {
+      scope: scope.name, n: times.length, from: fmt(t0, { day: "numeric", month: "short", year: "numeric" }),
+    }) },
     ...grid, area, line, ...xTicks, cross, dot, hit);
   const tip = el("div", { class: "chart-tip", hidden: true });
   const show = (clientX) => {
@@ -1716,7 +1729,10 @@ function progressChart(entries) {
     for (const [k, v] of [["x1", x(p.t)], ["x2", x(p.t)]]) cross.setAttribute(k, v);
     dot.setAttribute("cx", x(p.t)); dot.setAttribute("cy", y(p.n));
     cross.setAttribute("visibility", "visible"); dot.setAttribute("visibility", "visible");
-    tip.textContent = `${new Date(p.t).toLocaleString(pageLocale(), { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}: ${p.n} done (+${added})`;
+    tip.textContent = t("{when}: {n} done (+{added})", {
+      when: new Date(p.t).toLocaleString(pageLocale(), { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
+      n: p.n, added,
+    });
     tip.hidden = false;
     tip.style.left = `${(x(p.t) / W) * 100}%`;
     tip.style.top = `${(y(p.n) / H) * 100}%`;
@@ -1735,7 +1751,7 @@ async function renderHistory() {
   try {
     data = await api("GET", `${modeUrl()}/history?limit=5000`);
   } catch (e) {
-    box.replaceChildren(el("p", { class: "hint error" }, `Couldn't load the history: ${e.message}`));
+    box.replaceChildren(el("p", { class: "hint error" }, t("Couldn't load the history: {error}", { error: e.message })));
     return;
   }
   if (modeRef() !== ref || state.view !== "history") return;  // switched away meanwhile
@@ -1747,7 +1763,7 @@ async function renderHistory() {
     const at = new Date(entry.at);
     const day = at.toLocaleDateString(pageLocale(), { weekday: "long", year: "numeric", month: "long", day: "numeric" });
     if (!days.has(day)) days.set(day, []);
-    const source = SOURCE_NAMES[entry.source] ?? entry.source;
+    const source = t(SOURCE_NAMES[entry.source] ?? entry.source);
     days.get(day).push(el("li", { class: "item" },
       el("span", { class: "time" }, at.toLocaleTimeString(pageLocale(), { hour: "2-digit", minute: "2-digit" })),
       el("span", {}, el("button", { type: "button", class: "link", onclick: info.open }, info.name),
@@ -1755,11 +1771,16 @@ async function renderHistory() {
       source ? el("span", { class: "source" }, source) : null));
   }
   const intro = el("p", { class: "hint" },
-    data.total ? `When each of the ${data.total} done ${data.total === 1 ? "entry was" : "entries were"} ticked, newest first.`
-      + (data.total > LISTED ? ` Showing the latest ${LISTED}.` : "")
-      + " Unticking an entry removes it from here."
-      : "Nothing ticked yet. Entries you tick, and those Steam or a save file tick, show up here with when.");
-  box.replaceChildren(el("div", { class: "list" }, el("h2", {}, "History"), data.total ? progressChart(data.entries) : "", intro,
+    data.total
+      ? [
+        data.total === 1
+          ? t("When the {total} done entry was ticked, newest first.", { total: data.total })
+          : t("When each of the {total} done entries was ticked, newest first.", { total: data.total }),
+        data.total > LISTED ? t("Showing the latest {n}.", { n: LISTED }) : "",
+        t("Unticking an entry removes it from here."),
+      ].filter(Boolean).join(" ")
+      : t("Nothing ticked yet. Entries you tick, and those Steam or a save file tick, show up here with when."));
+  box.replaceChildren(el("div", { class: "list" }, el("h2", {}, t("History")), data.total ? progressChart(data.entries) : "", intro,
     ...[...days].map(([day, entries]) => el("section", { class: "day" },
       el("h3", {}, `${day} `, el("span", { class: "count" }, `(${entries.length})`)), el("ul", {}, entries)))));
 }
@@ -1788,15 +1809,17 @@ function setupBackup() {
     const file = e.target.files[0];
     e.target.value = "";
     if (!file) return;
-    say("Restoring…");
+    say(t("Restoring…"));
     try {
       const res = await fetch("/api/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: file });
-      if (res.status === 401) { showSignIn(); throw new Error("Please sign in."); }
+      if (res.status === 401) { showSignIn(); throw new Error(t("Please sign in.")); }
       const r = await res.json();
       if (!res.ok) throw new Error(typeof r.detail === "string" ? r.detail : res.statusText);
       const n = r.added.done;
-      say(n ? `Restored ${n} done ${n === 1 ? "entry" : "entries"} across your games (${r.in_file - n} were already done).`
-        : `Nothing new: all ${r.in_file} done entries in the backup are already done here.`);
+      say(n ? (n === 1
+        ? t("Restored {n} done entry across your games ({already} were already done).", { n, already: r.in_file - n })
+        : t("Restored {n} done entries across your games ({already} were already done).", { n, already: r.in_file - n }))
+        : t("Nothing new: all {n} done entries in the backup are already done here.", { n: r.in_file }));
       await reloadProgress();
       renderSidebar();
       renderProgress();
@@ -1804,7 +1827,7 @@ function setupBackup() {
       if (state.view === "checklist") renderChecklists();
       if (state.view === "history") renderHistory();
     } catch (err) {
-      say(`Restore failed: ${err.message}`, true);
+      say(t("Restore failed: {error}", { error: err.message }), true);
     }
   });
 }
@@ -1818,13 +1841,15 @@ function renderSteam() {
   const body = $("#steam-body");
   if (!state.config.steam) {
     body.replaceChildren(el("p", { class: "hint" },
-      "Steam sync is not set up on the server. Set STEAM_API_KEY in its environment."));
+      t("Steam sync is not set up on the server. Set STEAM_API_KEY in its environment.")));
     return;
   }
   const signedIn = state.config.auth === "steam";
   const last = state.steam.last_sync;
   const status = el("p", { class: "hint", id: "steam-status" },
-    last ? `Last sync ${new Date(last.at).toLocaleString(pageLocale())}: ${last.unlocked} unlocked, ${last.added} newly ticked.` : "Not synced yet.");
+    last ? t("Last sync {when}: {unlocked} unlocked, {added} newly ticked.", {
+      when: new Date(last.at).toLocaleString(pageLocale()), unlocked: last.unlocked, added: last.added,
+    }) : t("Not synced yet."));
   const input = el("input", { type: "text", inputmode: "numeric", placeholder: "SteamID64 (7656119…)", value: state.steamId || "", "aria-label": "SteamID64" });
   const save = el("button", { type: "button", onclick: async () => {
     try {
@@ -1834,10 +1859,10 @@ function renderSteam() {
     } catch (err) {
       status.textContent = err.message;
     }
-  } }, state.steamId ? "Update" : "Link");
+  } }, state.steamId ? t("Update") : t("Link"));
   const sync = el("button", { type: "button", class: "primary", disabled: !state.steamId && !signedIn, onclick: async (e) => {
     e.target.disabled = true;
-    status.textContent = "Syncing…";
+    status.textContent = t("Syncing…");
     try {
       const r = await api("POST", `${modeUrl()}/sync/steam`);
       await reloadProgress();
@@ -1848,18 +1873,74 @@ function renderSteam() {
       if (state.view === "checklist") renderChecklists();
       if (state.view === "history") renderHistory();
       renderSteam();
-      $("#steam-status").textContent += r.added.length ? "" : " Nothing new.";
+      $("#steam-status").textContent += r.added.length ? "" : " " + t("Nothing new.");
     } catch (err) {
-      status.textContent = `Sync failed: ${err.message}`;
+      status.textContent = t("Sync failed: {error}", { error: err.message });
       e.target.disabled = false;
     }
-  } }, "Sync now");
+  } }, t("Sync now"));
   body.replaceChildren(
     signedIn
-      ? el("p", { class: "hint" }, `Syncing achievements for ${state.me ? state.me.name : "your account"}.`)
+      ? el("p", { class: "hint" }, state.me
+        ? t("Syncing achievements for {player}.", { player: state.me.name })
+        : t("Syncing achievements for your account."))
       : el("div", { class: "steam-row" }, input, save),
     el("div", { class: "buttons" }, sync), status, (last && tickedList(last.ticked)) || "");
 }
+
+// ---------- static interface text ----------
+
+// Elements whose text is pack data or filled by the page itself. Their own static
+// attributes are still translated; nothing inside them is.
+const STATIC_SKIP = "#categories, #checklist, #history, #sources, #game-menu, #mode-tabs, #search-results, "
+  + "#map-select, #style-select, #variant-select, #spoiler-select, #language-select, #steam-body, #save-body, "
+  + "#overall-text, #overall-pct, #backup-status, #signin-error, #me-name, #game-name, #variant-label, #spoiler-label";
+const STATIC_ATTRS = ["title", "placeholder", "aria-label"];
+
+let staticTextNodes = [];
+let staticAttributes = [];
+let sidebarToggleUpdate = null;
+
+// Remembers each static text node and translatable attribute with its English original,
+// once at startup, so switching to a pack without the language restores English.
+function collectStaticText() {
+  const skipped = (node, own = false) => {
+    const hit = node.closest(STATIC_SKIP);
+    return Boolean(hit && (!own || hit !== node));
+  };
+  const remember = (node, original) => {
+    const match = original.match(/^(\s*)(.*?)(\s*)$/s);
+    const text = match[2];
+    // Symbols and the product name stay as they are.
+    if (!text || text === "Cairn" || !/\p{L}/u.test(text)) return;
+    staticTextNodes.push({ node, text, lead: match[1], trail: match[3] });
+  };
+  const titleNode = document.querySelector("title")?.firstChild;
+  if (titleNode) remember(titleNode, titleNode.nodeValue);
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement && !skipped(node.parentElement)) remember(node, node.nodeValue);
+  }
+  for (const node of document.querySelectorAll(STATIC_ATTRS.map((attr) => `[${attr}]`).join(", "))) {
+    if (skipped(node, true)) continue;
+    for (const attr of STATIC_ATTRS) {
+      if (!node.hasAttribute(attr)) continue;
+      const text = node.getAttribute(attr).trim();
+      if (!text || text === "Cairn" || !/\p{L}/u.test(text)) continue;
+      staticAttributes.push({ node, attr, text });
+    }
+  }
+}
+
+// Applies the interface text for the pack on screen (null for English) to the page frame.
+function applyInterface(table) {
+  setInterface(table);
+  for (const { node, text, lead, trail } of staticTextNodes) node.nodeValue = lead + t(text) + trail;
+  for (const { node, attr, text } of staticAttributes) node.setAttribute(attr, t(text));
+  if (sidebarToggleUpdate) sidebarToggleUpdate();
+}
+
+// ---------- language ----------
 
 // ---------- language ----------
 
@@ -1884,19 +1965,38 @@ function languageName(code) {
 // The number of loadPack calls so far; only the newest one may show its pack.
 let loadSeq = 0;
 
+// Fetches the interface text for a language (web/i18n/<lang>.json): a flat
+// {English phrase: translated} object. Any failure warns and leaves the interface in English.
+async function loadInterface(language) {
+  try {
+    const res = await fetch(`/i18n/${encodeURIComponent(language)}.json`);
+    if (!res.ok) throw new Error(`the server answered ${res.status}`);
+    const table = await res.json();
+    if (!table || typeof table !== "object" || Array.isArray(table)) throw new Error("not a JSON object");
+    return table;
+  } catch (err) {
+    console.warn(`Could not load the ${language} interface text; showing English.`, err);
+    return null;
+  }
+}
+
 // Picks a pack's language (saved, browser's exact match, else English) and fetches its
-// catalogue from the pack itself, never from shared state. A failed fetch warns and falls
-// back to English.
+// catalogue from the pack itself and the interface text, never from shared state. A failed
+// catalogue fetch warns and falls back to English; a failed interface fetch keeps the pack
+// in its language with the interface in English.
 async function loadTranslation(pack) {
   const language = pickLanguage(remembered("cairn:lang"), navigator.languages || [navigator.language], packLanguages(pack));
-  if (language === "en") return { language, catalogue: null };
+  if (language === "en") return { language, catalogue: null, text: null };
   const base = `/api/games/${encodeURIComponent(pack.game.id)}/modes/${encodeURIComponent(pack.id)}`;
-  try {
-    return { language, catalogue: await api("GET", `${base}/i18n/${encodeURIComponent(language)}`) };
-  } catch (err) {
-    console.warn(`Could not load the ${language} translation; showing English.`, err);
-    return { language: "en", catalogue: null };
-  }
+  const [catalogue, text] = await Promise.all([
+    api("GET", `${base}/i18n/${encodeURIComponent(language)}`).catch((err) => {
+      console.warn(`Could not load the ${language} translation; showing English.`, err);
+      return null;
+    }),
+    loadInterface(language),
+  ]);
+  if (!catalogue) return { language: "en", catalogue: null, text: null };
+  return { language, catalogue, text };
 }
 
 // Shows the selector and <html lang> for the pack now on screen.
@@ -1913,9 +2013,10 @@ async function loadPack(ref) {
   const load = ++loadSeq;
   const [gameId, modeId] = ref.split("/");
   const pack = await api("GET", `/api/games/${encodeURIComponent(gameId)}/modes/${encodeURIComponent(modeId)}`);
-  const { language, catalogue } = await loadTranslation(pack);
+  const { language, catalogue, text } = await loadTranslation(pack);
   if (load !== loadSeq) return;
   if (catalogue) localise(pack, catalogue);
+  applyInterface(text);
   state.pack = pack;
   state.language = language;
   state.catalogue = catalogue;
@@ -1974,7 +2075,7 @@ function showSignIn(code) {
   $("#signin").hidden = false;
   const box = $("#signin-error");
   box.hidden = !code;
-  box.textContent = code ? (SIGNIN_ERRORS[code] || "Sign-in failed. Please try again.") : "";
+  box.textContent = code ? t(SIGNIN_ERRORS[code] || "Sign-in failed. Please try again.") : "";
 }
 
 function canEdit() {
@@ -2018,7 +2119,7 @@ async function init() {
   state.games = games;
   const refs = games.flatMap((g) => g.modes.map((m) => `${g.id}/${m.id}`));
   if (!refs.length) {
-    $("#overall-text").textContent = "No games installed";
+    $("#overall-text").textContent = t("No games installed");
     $("#game-switch").hidden = true;
     return;
   }
@@ -2050,7 +2151,7 @@ async function init() {
   setupSearch();
   setupInstall();
   $("#reset").addEventListener("click", async () => {
-    if (!confirm(`Reset all progress for ${modeTitle()}?`)) return;
+    if (!confirm(t("Reset all progress for {mode}?", { mode: modeTitle() }))) return;
     state.summary = await api("DELETE", `${modeUrl()}/progress`);
     state.reveal = state.summary.reveal;
     state.found = new Set();
@@ -2072,7 +2173,7 @@ async function init() {
   $("#spoiler-select").addEventListener("change", (e) => {
     const target = e.target.value;
     if (levelIndex(target) > levelIndex(state.reveal)
-        && !confirm(`Reveal everything up to ${levelName(target)}? This may show story spoilers.`)) {
+        && !confirm(t("Reveal everything up to {level}? This may show story spoilers.", { level: levelName(target) }))) {
       e.target.value = state.reveal;
       return;
     }
@@ -2097,6 +2198,7 @@ async function init() {
   await loadPack(start);
 }
 
+collectStaticText();
 init().catch((err) => {
-  $("#overall-text").textContent = `Failed to load: ${err.message}`;
+  $("#overall-text").textContent = t("Failed to load: {error}", { error: err.message });
 });
