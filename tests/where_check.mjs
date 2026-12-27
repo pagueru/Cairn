@@ -9,10 +9,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const file = path.join(here, "..", "web", "where.js");
 const context = vm.createContext({});
 vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: "web/where.js" });
-const { WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint } = vm.runInContext(
-  "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint })",
-  context,
-);
+const { WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots } =
+  vm.runInContext(
+    "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots })",
+    context,
+  );
 
 // Values from the vm realm differ in prototype; compare plain copies.
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -84,5 +85,37 @@ assert.equal(nearestWherePoint(layers, [15, 10], distance, 5).distance, 5);
 assert.equal(nearestWherePoint([{ key: "a", points: [[0, 0]] }, { key: "b", points: [[0, 0]] }], [0, 0], distance, 1).layer.key, "a");
 assert.equal(nearestWherePoint([], [0, 0], distance, 10), null);
 assert.equal(nearestWherePoint([{ key: "a", points: [] }], [0, 0], distance, 10), null);
+assert.equal(hit.kind, "point");
+
+// Every spot of an entry: its points then its habitat areas; missing lists count as empty.
+assert.deepEqual(plain(whereSpots({ points: [[1, 2]], areas: [[3, 4], [5, 6]] })), [[1, 2], [3, 4], [5, 6]]);
+assert.deepEqual(plain(whereSpots({ points: [[1, 2]], areas: [] })), [[1, 2]]);
+assert.deepEqual(plain(whereSpots({ points: [], areas: [[3, 4]] })), [[3, 4]]);
+assert.deepEqual(plain(whereSpots({})), []);
+assert.deepEqual(plain(whereSpots({ points: null, areas: null })), []);
+
+// Areas are hits too, marked by kind; a tie goes to the point.
+const areaLayers = [{ key: "a", points: [[0, 0]], areas: [[20, 0]] }];
+const areaHit = nearestWherePoint(areaLayers, [19, 0], distance, 10);
+assert.equal(areaHit.kind, "area");
+assert.equal(areaHit.layer.key, "a");
+assert.deepEqual(plain(areaHit.point), [20, 0]);
+const tied = [{ key: "a", points: [[2, 0]], areas: [[-2, 0]] }];
+assert.equal(nearestWherePoint(tied, [0, 0], distance, 10).kind, "point");
+// A nearer area still wins; a tie between areas keeps the first layer in order.
+assert.equal(nearestWherePoint([{ key: "a", points: [[2, 0]], areas: [[1, 0]] }], [0, 0], distance, 10).kind, "area");
+assert.equal(nearestWherePoint(
+  [{ key: "a", areas: [[2, 0]] }, { key: "b", areas: [[-2, 0]] }], [0, 0], distance, 10).layer.key, "a");
+// Reach per kind: 10 px for points, 14 px for areas.
+const reach = { point: 10, area: 14 };
+assert.equal(nearestWherePoint([{ key: "a", points: [[11, 0]], areas: [] }], [0, 0], distance, reach), null);
+assert.equal(nearestWherePoint([{ key: "a", points: [], areas: [[13, 0]] }], [0, 0], distance, reach).kind, "area");
+assert.equal(nearestWherePoint([{ key: "a", points: [], areas: [[15, 0]] }], [0, 0], distance, reach), null);
+assert.equal(nearestWherePoint([{ key: "a", points: [[10, 0]], areas: [] }], [0, 0], distance, reach).kind, "point");
+assert.equal(nearestWherePoint([{ key: "a", points: [], areas: [[14, 0]] }], [0, 0], distance, reach).kind, "area");
+// A point out of its own reach does not hide an area in reach.
+const mixed = nearestWherePoint([{ key: "a", points: [[11, 0]], areas: [[13, 0]] }], [0, 0], distance, reach);
+assert.equal(mixed.kind, "area");
+assert.equal(mixed.distance, 13);
 
 console.log("where checks passed");

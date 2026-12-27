@@ -1170,6 +1170,10 @@ function whereEntry(listId, itemId) {
 
 function whereTitle(rec) {
   if (!rec.points) return t("Loading…");
+  const areas = (rec.areas || []).length;
+  if (areas) {
+    return t("{item}: {n} spots, {m} habitat areas", { item: rec.name, n: rec.points.length, m: areas });
+  }
   return rec.points.length === 1
     ? t("{item}: {n} spot where it can turn up", { item: rec.name, n: rec.points.length })
     : t("{item}: {n} spots where it can turn up", { item: rec.name, n: rec.points.length });
@@ -1185,17 +1189,25 @@ function detachWhereLayers() {
 }
 
 function drawWhereLayer(rec) {
-  if (!map || rec.layer || !rec.points || !rec.points.length || rec.map !== state.mapId) return;
-  rec.layer = L.layerGroup(rec.points.map((p) => L.circleMarker(p, {
+  if (!map || rec.layer || !rec.points || !whereSpots(rec).length || rec.map !== state.mapId) return;
+  rec.layer = L.layerGroup([
+    // Habitat areas first, so the points draw on top of them.
+    // A faint dashed ring in the entry's colour for each area.
+    ...(rec.areas || []).map((p) => L.circleMarker(p, {
+      radius: 11, weight: 2, dashArray: "4 4", color: rec.colour, opacity: 0.95, fillColor: rec.colour, fillOpacity: 0.12,
+      interactive: false,
+    })),
     // White with the entry's colour as a ring, so they don't pass for the map's own markers.
-    radius: 4, weight: 2, color: rec.colour, opacity: 0.9, fillColor: "#fff", fillOpacity: 0.85, interactive: false,
-  }))).addTo(map);
+    ...(rec.points || []).map((p) => L.circleMarker(p, {
+      radius: 4, weight: 2, color: rec.colour, opacity: 0.9, fillColor: "#fff", fillOpacity: 0.85, interactive: false,
+    })),
+  ]).addTo(map);
 }
 
 function drawWhereLayers() {
   if (!map) return;
   for (const rec of state.where) {
-    if (rec.points && rec.map === state.mapId) drawWhereLayer(rec);
+    if (rec.points && rec.map === state.mapId && whereSpots(rec).length) drawWhereLayer(rec);
     else if (rec.layer) removeWhereLayer(rec);
   }
 }
@@ -1215,14 +1227,15 @@ function switchWhereMap(mapId) {
 }
 
 function fitWhere(rec) {
-  if (!map || rec.map !== state.mapId || !rec.points || !rec.points.length) return;
-  map.fitBounds(L.latLngBounds(rec.points), { padding: [40, 40], maxZoom: map.getMaxZoom() - 2 });
+  const spots = whereSpots(rec);
+  if (!map || rec.map !== state.mapId || !rec.points || !spots.length) return;
+  map.fitBounds(L.latLngBounds(spots), { padding: [40, 40], maxZoom: map.getMaxZoom() - 2 });
 }
 
 function wherePointInView(rec) {
   if (!map || rec.map !== state.mapId || !rec.points) return false;
   const bounds = map.getBounds();
-  return rec.points.some((p) => bounds.contains(p));
+  return whereSpots(rec).some((p) => bounds.contains(p));
 }
 
 // Drops active entries that no longer exist or are hidden now (story level, progress reset).
@@ -1260,6 +1273,9 @@ async function loadWherePoints(rec) {
   }
   if (seq !== whereLoadSeq || rec.token !== token || !state.where.includes(rec)) return;
   rec.points = data.points || [];
+  rec.areas = data.areas || [];
+  rec.areasLabel = data.areas_label || null;
+  rec.areasSource = data.areas_source || null;
   rec.map = data.map || state.mapId;
   rec.loading = false;
   // What was restored from storage never switches the map or moves the reader's view.
@@ -1288,7 +1304,8 @@ function turnOnWhere(list, item, { fit = false } = {}) {
   }
   const { active, dropped } = addWhere(state.where, {
     listId: list.id, itemId: item.id, key: item.key, name: item.name, listName: list.name,
-    token: ++whereToken, loading: true, points: null, map: null, layer: null, fitOnLoad: fit, restored: false,
+    token: ++whereToken, loading: true, points: null, areas: null, areasLabel: null, areasSource: null,
+    map: null, layer: null, fitOnLoad: fit, restored: false,
   }, WHERE_COLOURS, WHERE_LIMIT);
   if (dropped.length) closeWherePopup();
   for (const old of dropped) removeWhereLayer(old);
@@ -1346,29 +1363,30 @@ function restoreWhere() {
     state.where = addWhere(state.where, {
       listId: found.list.id, itemId: found.item.id, key: found.item.key, name: found.item.name,
       listName: found.list.name, colour: saved.colour || null,
-      token: ++whereToken, loading: true, points: null, map: null, layer: null, fitOnLoad: false, restored: true,
+      token: ++whereToken, loading: true, points: null, areas: null, areasLabel: null, areasSource: null,
+      map: null, layer: null, fitOnLoad: false, restored: true,
     }, WHERE_COLOURS, WHERE_LIMIT).active;
   }
   saveWhere();
   for (const rec of state.where) loadWherePoints(rec);
 }
 
-// A click on the map near an active point: every active entry with a point there, and its
-// "Turn off". One handler, so 15,000 points stay as one non-interactive layer.
+// A click on the map near an active spot: every active entry with a point or habitat area
+// there, and its "Turn off". One handler, so 15,000 points stay as one non-interactive layer.
 function openWhereAt(e) {
   if (!map || !state.where.length) return;
-  const layers = state.where.filter((rec) => rec.points && rec.points.length && rec.map === state.mapId);
+  const layers = state.where.filter((rec) => rec.points && whereSpots(rec).length && rec.map === state.mapId);
   if (!layers.length) return;
   const at = e.containerPoint;
   const distance = (point) => map.latLngToContainerPoint(point).distanceTo(at);
   const hits = [];
   for (const rec of layers) {
-    const hit = nearestWherePoint([rec], at, distance, 10);
+    const hit = nearestWherePoint([rec], at, distance, { point: 10, area: 14 });
     if (hit) hits.push(hit);
   }
   if (!hits.length) return;
   hits.sort((a, b) => a.distance - b.distance);
-  const content = el("div", { class: "popup where-popup" }, hits.map(({ layer: rec }) =>
+  const content = el("div", { class: "popup where-popup" }, hits.map(({ layer: rec, kind }) => [
     el("div", { class: "where-popup-row" },
       el("span", { class: "dot", style: `background:${rec.colour}` }),
       el("span", { class: "where-popup-name" }, rec.name),
@@ -1376,7 +1394,16 @@ function openWhereAt(e) {
         type: "button",
         "aria-label": t("Turn off {name}", { name: rec.name }),
         onclick: () => { closeWherePopup(); turnOffWhere(rec.key); },
-      }, t("Turn off")))));
+      }, t("Turn off"))),
+    // The habitat text is shown only when the click landed on an area, not on a point.
+    kind === "area"
+      ? el("div", { class: "where-popup-habitat" },
+          el("div", { class: "meta" }, rec.areasLabel
+            ? t("Habitat area: {group} in general", { group: rec.areasLabel })
+            : t("Habitat area")),
+          rec.areasSource ? el("div", { class: "meta" }, t("Source: {source}", { source: rec.areasSource })) : null)
+      : null,
+  ]));
   const popup = L.popup({ maxWidth: 280 }).setLatLng(hits[0].point).setContent(content);
   wherePopup = popup;
   popup.on("remove", () => { if (wherePopup === popup) wherePopup = null; });
