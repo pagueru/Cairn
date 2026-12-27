@@ -1248,8 +1248,13 @@ async function loadWherePoints(rec) {
   } catch (err) {
     if (seq !== whereLoadSeq || rec.token !== token || !state.where.includes(rec)) return;
     state.where = removeWhere(state.where, rec.key);
-    saveWhere();
     renderWhereBlock();
+    // A remembered choice stays in storage when its request fails during a restore.
+    if (rec.restored) {
+      console.warn(`Could not load where to find ${rec.name}; leaving it off.`, err);
+      return;
+    }
+    saveWhere();
     alert(t("Couldn't load where to find {item}: {error}", { item: rec.name, error: tMessage(err.message) }));
     return;
   }
@@ -1257,11 +1262,12 @@ async function loadWherePoints(rec) {
   rec.points = data.points || [];
   rec.map = data.map || state.mapId;
   rec.loading = false;
-  switchWhereMap(rec.map);
+  // What was restored from storage never switches the map or moves the reader's view.
+  if (!rec.restored) switchWhereMap(rec.map);
   drawWhereLayer(rec);
   const chip = document.querySelector(`.where-chip[data-chip-key="${CSS.escape(rec.key)}"]`);
   if (chip) chip.title = whereTitle(rec);
-  if (rec.fitOnLoad || !wherePointInView(rec)) fitWhere(rec);
+  if (!rec.restored && (rec.fitOnLoad || !wherePointInView(rec))) fitWhere(rec);
   rec.fitOnLoad = false;
 }
 
@@ -1281,7 +1287,7 @@ function turnOnWhere(list, item, { fit = false } = {}) {
   }
   const { active, dropped } = addWhere(state.where, {
     listId: list.id, itemId: item.id, key: item.key, name: item.name, listName: list.name,
-    token: ++whereToken, loading: true, points: null, map: null, layer: null, fitOnLoad: fit,
+    token: ++whereToken, loading: true, points: null, map: null, layer: null, fitOnLoad: fit, restored: false,
   }, WHERE_COLOURS, WHERE_LIMIT);
   if (dropped.length) closeWherePopup();
   for (const old of dropped) removeWhereLayer(old);
@@ -1305,7 +1311,7 @@ function toggleWhere(list, item) {
   if (state.where.some((r) => r.key === item.key)) turnOffWhere(item.key);
   else turnOnWhere(list, item);
   const button = document.querySelector(`#where .where-entry[data-where-key="${CSS.escape(item.key)}"]`);
-  if (button) button.focus();
+  if (button) button.focus({ preventScroll: true });
 }
 
 function clearWhere() {
@@ -1339,7 +1345,7 @@ function restoreWhere() {
     state.where = addWhere(state.where, {
       listId: found.list.id, itemId: found.item.id, key: found.item.key, name: found.item.name,
       listName: found.list.name, colour: saved.colour || null,
-      token: ++whereToken, loading: true, points: null, map: null, layer: null, fitOnLoad: false,
+      token: ++whereToken, loading: true, points: null, map: null, layer: null, fitOnLoad: false, restored: true,
     }, WHERE_COLOURS, WHERE_LIMIT).active;
   }
   saveWhere();
@@ -1438,6 +1444,11 @@ function renderWhereBlock() {
     root.replaceChildren();
     return;
   }
+  const scrolls = new Map();
+  for (const box of root.querySelectorAll(".where-items")) {
+    const list = box.closest(".where-list");
+    if (list) scrolls.set(list.dataset.list, box.scrollTop);
+  }
   root.setAttribute("aria-label", t("Where to find"));
   root.replaceChildren();
   const body = sidebarGroup(root, "where", t("Where to find"));
@@ -1476,6 +1487,11 @@ function renderWhereBlock() {
 
   body.append(chips, search, el("div", { class: "where-lists" }));
   renderWhereLists();
+  for (const box of root.querySelectorAll(".where-items")) {
+    const list = box.closest(".where-list");
+    const top = list && scrolls.get(list.dataset.list);
+    if (top) box.scrollTop = top;
+  }
 }
 
 // ---------- the player's own notes ----------
@@ -2363,7 +2379,6 @@ function showLanguage(pack, language) {
 
 async function loadPack(ref) {
   const load = ++loadSeq;
-  whereLoadSeq++;  // late where answers from the mode being left must not draw
   const [gameId, modeId] = ref.split("/");
   const pack = await api("GET", `/api/games/${encodeURIComponent(gameId)}/modes/${encodeURIComponent(modeId)}`);
   const { language, catalogue, text } = await loadTranslation(pack);
@@ -2398,6 +2413,7 @@ async function loadPack(ref) {
   if (state.pack !== pack) return;
   whereLoadSeq++;
   closeWherePopup();
+  detachWhereLayers();
   state.where = [];
   whereQuery = "";
   setupMap();
