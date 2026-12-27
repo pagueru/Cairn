@@ -69,6 +69,17 @@ def _locations(path: str, _mtime: int) -> dict[str, list[list[float]]]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+def _interface_text(web_dir: Path, lang: str) -> dict[str, str]:
+    """The page's interface text for a language (web/i18n/<lang>.json); {} when missing or broken."""
+    try:
+        raw = json.loads((web_dir / "i18n" / f"{lang}.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str) and v.strip()}
+
+
 class DoneIn(BaseModel):
     item: str
     done: bool
@@ -639,9 +650,12 @@ def create_app(
         return {"map": mode.default_map, "points": points}
 
     @app.get(base + "/export.csv")
-    def export_csv(game_id: str, mode_id: str, user: User = Depends(current_user)) -> Response:
+    def export_csv(game_id: str, mode_id: str, lang: str = "",
+                   user: User = Depends(current_user)) -> Response:
         """Every tracked entry in the mode, done or not, as a spreadsheet. Entries past
-        the reveal level that aren't done yet are named "Hidden entry"."""
+        the reveal level that aren't done yet are named "Hidden entry". With lang, a
+        language the mode offers, pack text and the header row show in that language,
+        falling back to English; any other value gives the plain English file."""
         import csv
         import io
 
@@ -653,6 +667,14 @@ def create_app(
         levels = mode.spoiler_ids()
         reveal = progress.reveal(profile, mode)
         shown = levels[: levels.index(reveal) + 1] if reveal in levels else levels
+        offered = bool(lang) and lang in languages(mode.path)
+        pack = catalogue(mode.path, lang) if offered else {}
+        interface = _interface_text(web_dir, lang) if offered else {}
+
+        def translated(key: str, field: str, english: str) -> str:
+            entry = pack.get(key)
+            text = entry.get(field) if isinstance(entry, dict) else None
+            return text if isinstance(text, str) and text.strip() else english
 
         def row(key: str, kind: str, group: str, name: str, spoiler: str | None) -> list[str]:
             at, source = when.get(key, ("", ""))
@@ -664,16 +686,21 @@ def create_app(
 
         out = io.StringIO()
         w = csv.writer(out)
-        w.writerow(["type", "group", "name", "done", "done_at", "ticked_by", "my_note", "key"])
+        headers = ("type", "group", "name", "done", "done_at", "ticked_by", "my_note", "key")
+        w.writerow([interface.get(header) or header for header in headers])
         for checklist in sorted(mode.checklists.values(), key=lambda c: (c.order, c.id)):
+            list_name = translated(f"checklist:{checklist.id}", "name", checklist.name)
             for section in checklist.sections:
+                section_name = translated(f"section:{checklist.id}/{section.id}", "name", section.name)
                 for item in section.items:
-                    w.writerow(row(item.key, "checklist", f"{checklist.name} / {section.name}", item.name,
-                                   item.spoiler or section.spoiler))
+                    w.writerow(row(item.key, "checklist", f"{list_name} / {section_name}",
+                                   translated(item.key, "name", item.name), item.spoiler or section.spoiler))
         tracked = mode.tracked_keys()
         for marker in sorted(mode.markers.values(), key=lambda m: (m.category, m.name, m.id)):
             if marker.key in tracked:
-                w.writerow(row(marker.key, "marker", mode.categories[marker.category].name, marker.name,
+                category = mode.categories[marker.category]
+                group = translated(f"category:{marker.category}", "name", category.name)
+                w.writerow(row(marker.key, "marker", group, translated(marker.key, "name", marker.name),
                                marker.spoiler))
         name = f"cairn-{mode.game.id}-{mode.id}.csv"
         return Response(out.getvalue(), media_type="text/csv; charset=utf-8",
