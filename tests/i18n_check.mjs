@@ -14,11 +14,16 @@ const { pickLanguage, localise, localiseMarker, english, fold, searchRank, t, se
   context,
 );
 
-// pickLanguage: the saved choice, else the browser's first exact match, else English.
+// pickLanguage: the saved choice, else English if the browser prefers it, else the browser's first exact match.
 assert.equal(pickLanguage("pt-BR", ["fr-FR"], ["en", "pt-BR"]), "pt-BR");
 assert.equal(pickLanguage("fr", ["fr-CA", "pt-BR", "en"], ["en", "pt-BR"]), "pt-BR");
 assert.equal(pickLanguage(null, ["pt", "fr-FR"], ["en", "pt-BR"]), "en");
 assert.equal(pickLanguage("pt-BR", ["pt-BR"], ["en"]), "en");
+// An English-first browser stays in English; the saved choice still wins.
+assert.equal(pickLanguage(null, ["en-US", "pt-BR"], ["pt-BR"]), "en");
+assert.equal(pickLanguage(null, ["en-GB", "pt-BR", "en"], ["pt-BR"]), "en");
+assert.equal(pickLanguage(null, ["pt-BR", "en-US"], ["pt-BR"]), "pt-BR");
+assert.equal(pickLanguage("pt-BR", ["en-US"], ["pt-BR"]), "pt-BR");
 
 function makePack() {
   return {

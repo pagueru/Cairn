@@ -463,6 +463,51 @@ def test_seeding_keeps_the_local_translation(tmp_path):
     assert not any("local" in p for paths in report.values() for p in paths)
 
 
+def _translation_problems(mode, path: Path) -> list[str]:
+    """Unknown keys and fields in a shipped translation file, as short descriptions."""
+    fields = known_fields(mode)
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    problems = []
+    for key, entry in data.items():
+        if key not in fields:
+            problems.append(f"unknown key {key}")
+        elif not isinstance(entry, dict):
+            problems.append(f"bad entry {key}")
+        else:
+            problems.extend(f"unknown field {key}.{field}" for field in entry if field not in fields[key])
+    return problems
+
+
+def test_shipped_translations_only_use_known_keys_and_fields(tmp_path):
+    """Every packs/*/*/i18n/<lang>.json file has only keys and fields the mode offers."""
+    for path in sorted(REPO_PACKS.glob("*/*/i18n/*.json")):
+        if path.name.endswith(".local.json"):
+            continue
+        game_id, mode_id, _, _ = path.relative_to(REPO_PACKS).parts
+        mode = load_game(REPO_PACKS / game_id).modes[mode_id]
+        assert _translation_problems(mode, path) == [], path
+    # No pack ships a translation today, so check the helper against a temporary pack.
+    seed = tmp_path / "seed"
+    write_game(seed)
+    d = seed / "valley/main/i18n"
+    d.mkdir()
+    bad = d / "pt-BR.json"
+    bad.write_text(json.dumps({
+        "mode": {"name": "Principal", "colour": "red"},
+        "marker:forage/leek": {"name": "Alho"},
+        "marker:nope/x": {"name": "X"},
+    }), encoding="utf-8")
+    mode = load_game(seed / "valley").modes["main"]
+    assert _translation_problems(mode, bad) == ["unknown field mode.colour", "unknown key marker:nope/x"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_i18n_js_checks_pass():
+    script = Path(__file__).resolve().parent / "i18n_check.mjs"
+    done = subprocess.run(["node", str(script)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
 # ---- progress ----
 
 def test_progress_rolls_up_tracked_categories_only(client):
