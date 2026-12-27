@@ -1705,8 +1705,8 @@ function progressChart(entries) {
   }
   const fmt = (t, opts) => new Date(t).toLocaleDateString(pageLocale(), opts);
   const span = t1 - t0 > 300 * 86400e3 ? { year: "numeric", month: "short" } : { day: "numeric", month: "short" };
-  const xTicks = [t0, (t0 + t1) / 2, t1].map((t, i) =>
-    svg("text", { x: x(t), y: H - 8, "text-anchor": ["start", "middle", "end"][i], class: "tick" }, i === 2 ? t("Now") : fmt(t, span)));
+  const xTicks = [t0, (t0 + t1) / 2, t1].map((time, i) =>
+    svg("text", { x: x(time), y: H - 8, "text-anchor": ["start", "middle", "end"][i], class: "tick" }, i === 2 ? t("Now") : fmt(time, span)));
   const cross = svg("line", { y1: T, y2: H - B, class: "cross", visibility: "hidden" });
   const dot = svg("circle", { r: 4.5, class: "dot", visibility: "hidden" });
   const area = svg("path", { d: `${d}V${y(0)}Z`, class: "area" });
