@@ -13,8 +13,9 @@ packs/*/assets/gtadb/
 packs/*/assets/bg3-wiki/
 packs/*/assets/bg3-sharp/
 
-# Local-only translations: never commit
+# Local-only translations and habitat areas: never commit
 packs/*/*/i18n/*.local.json
+packs/*/*/checklists/*.locations.local.json
 
 # Written by Cairn when it seeds a packs folder (e.g. a local run against the repo)
 packs/.cairn-bundle.json

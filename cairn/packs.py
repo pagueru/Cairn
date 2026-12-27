@@ -211,6 +211,9 @@ class Checklist:
     # on the mode's default map. Loaded on request; here, the items that have any.
     locations_file: Path | None = None
     located: list[str] = field(default_factory=list)
+    # checklists/<id>.locations.local.json: local-only habitat areas ({item id: {"label", "points"}}
+    # with a top-level "source"), never committed. Read on request like locations_file.
+    areas_file: Path | None = None
 
     def items(self) -> list[ChecklistItem]:
         return [i for s in self.sections for i in s.items]
@@ -753,6 +756,77 @@ def _load_locations(checklist: "Checklist", path: Path, errors: list[str]) -> No
     checklist.located = sorted(k for k, v in data.items() if k in ids and v)
 
 
+def locations_from_json(data: Any) -> dict[str, list[list[float]]]:
+    """Valid {item id: points} entries from a locations file; bad ones are left out."""
+    if not isinstance(data, dict):
+        return {}
+    return {
+        item_id: points
+        for item_id, points in data.items()
+        if isinstance(item_id, str) and isinstance(points, list) and all(_is_pos(p) for p in points)
+    }
+
+
+def _valid_local_areas(entry: Any) -> tuple[str | None, list[list[float]]] | None:
+    """The (label, points) of a local habitat areas entry, or None when it is unusable."""
+    if not isinstance(entry, dict):
+        return None
+    points = entry.get("points")
+    if not isinstance(points, list) or not points or not all(_is_pos(p) for p in points):
+        return None
+    label = entry.get("label")
+    return (label if isinstance(label, str) else None, points)
+
+
+def local_areas_from_json(
+    data: Any,
+) -> tuple[str | None, dict[str, tuple[str | None, list[list[float]]]]]:
+    """Valid source and entries from a local habitat areas file: {item id: (label, points)}."""
+    if not isinstance(data, dict):
+        return None, {}
+    raw_source = data.get("source")
+    source = raw_source if isinstance(raw_source, str) else None
+    items = data.get("items")
+    if not isinstance(items, dict):
+        return source, {}
+    entries: dict[str, tuple[str | None, list[list[float]]]] = {}
+    for item_id, entry in items.items():
+        valid = _valid_local_areas(entry)
+        if isinstance(item_id, str) and valid is not None:
+            entries[item_id] = valid
+    return source, entries
+
+
+def _load_local_areas(checklist: Checklist, path: Path) -> None:
+    """Reads checklists/<id>.locations.local.json and records its items and areas file.
+
+    Problems are logged and skipped: this local-only file is never a pack error.
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as e:
+        log.warning("%s: %s; ignored", path, e)
+        return
+    if not isinstance(data, dict):
+        log.warning("%s: must be an object with source and items; ignored", path)
+        return
+    items = data.get("items")
+    if not isinstance(items, dict):
+        log.warning("%s: items must map item ids to areas; ignored", path)
+        return
+    ids = {i.id for i in checklist.items()}
+    located = set(checklist.located)
+    for item_id, entry in items.items():
+        if item_id not in ids:
+            log.warning("%s: unknown item %r; skipped", path, item_id)
+        elif _valid_local_areas(entry) is None:
+            log.warning("%s: %s: areas need [lat, lng] points; skipped", path, item_id)
+        else:
+            located.add(item_id)
+    checklist.areas_file = path
+    checklist.located = sorted(located)
+
+
 def _load_mode(game: Game, path: Path, problems: list[str]) -> Mode | None:
     prefix = f"{path.name}/"
     errors: list[str] = []
@@ -915,6 +989,14 @@ def _load_mode(game: Game, path: Path, problems: list[str]) -> Mode | None:
                 errors.append(f"checklists/{loc.name}: this mode has no maps to place them on")
             else:
                 _load_locations(checklist, loc, errors)
+        local = path / "checklists" / f"{checklist.id}.locations.local.json"
+        if local.is_file():
+            if not mode.default_map:
+                log.warning(
+                    "checklists/%s: this mode has no maps to place them on; ignored", local.name
+                )
+            else:
+                _load_local_areas(checklist, local)
     taken = set(mode.checklists)
     for checklist in mode.checklists.values():
         for old in checklist.previous_ids:

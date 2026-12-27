@@ -4,3 +4,4 @@ data
 **/__pycache__
 .pytest_cache
 packs/*/*/i18n/*.local.json
+packs/*/*/checklists/*.locations.local.json

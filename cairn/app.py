@@ -22,7 +22,14 @@ from starlette.routing import get_route_path
 from pydantic import BaseModel, Field
 
 from .i18n import catalogue, languages
-from .packs import Mode, PackStore, seed_packs, set_aside_legacy_packs
+from .packs import (
+    Mode,
+    PackStore,
+    local_areas_from_json,
+    locations_from_json,
+    seed_packs,
+    set_aside_legacy_packs,
+)
 from .progress import BACKUP_FORMAT, NOTE_MAX, BackupError, ProgressStore, check_backup, summarise, with_needs
 from .auth import (
     SESSION_DAYS, STATE_MINUTES, AuthError, AuthStore, Verifier, ask_steam, login_url, new_state, normalise_origin,
@@ -66,7 +73,34 @@ ASSET_CACHE = "private, max-age=604800, stale-while-revalidate=86400"  # a week
 @functools.lru_cache(maxsize=8)
 def _locations(path: str, _mtime: int) -> dict[str, list[list[float]]]:
     """A checklist's locations file, read once per change (the mtime is part of the key)."""
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as e:
+        log.warning("%s: %s; ignored", path, e)
+        return {}
+    return locations_from_json(data)
+
+
+@functools.lru_cache(maxsize=8)
+def _local_areas(
+    path: str,
+    _mtime: int,
+) -> tuple[str | None, dict[str, tuple[str | None, list[list[float]]]]]:
+    """A checklist's local habitat areas file, read once per change; bad parts are skipped."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as e:
+        log.warning("%s: %s; ignored", path, e)
+        return None, {}
+    return local_areas_from_json(data)
+
+
+def _mtime(path: Path) -> int | None:
+    """The file's mtime in ns, or None when it is missing."""
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
 
 
 def _interface_text(web_dir: Path, lang: str) -> dict[str, str]:
@@ -641,13 +675,37 @@ def create_app(
     @app.get(base + "/locations/{checklist_id}/{item_id}")
     def locations(game_id: str, mode_id: str, checklist_id: str, item_id: str,
                   user: User = Depends(current_user)) -> dict:
-        """Where a checklist entry can be found (checklists/<id>.locations.json), on the mode's default map."""
+        """Where a checklist entry can be found, with any local-only habitat areas.
+
+        Points come from checklists/<id>.locations.json on the mode's default map;
+        areas, label and source come from checklists/<id>.locations.local.json.
+        """
         mode = get_mode(game_id, mode_id)
         checklist = mode.checklists.get(checklist_id)
-        if checklist is None or checklist.locations_file is None or item_id not in checklist.located:
+        if checklist is None or item_id not in checklist.located:
             raise HTTPException(404, "no locations for that entry")
-        points = _locations(str(checklist.locations_file), checklist.locations_file.stat().st_mtime_ns)[item_id]
-        return {"map": mode.default_map, "points": points}
+        points: list[list[float]] = []
+        if (
+            checklist.locations_file is not None
+            and (mtime := _mtime(checklist.locations_file)) is not None
+        ):
+            points = _locations(str(checklist.locations_file), mtime).get(item_id, [])
+        areas: list[list[float]] = []
+        areas_label: str | None = None
+        areas_source: str | None = None
+        if checklist.areas_file is not None and (mtime := _mtime(checklist.areas_file)) is not None:
+            source, entries = _local_areas(str(checklist.areas_file), mtime)
+            entry = entries.get(item_id)
+            if entry is not None:
+                areas_label, areas = entry
+                areas_source = source
+        return {
+            "map": mode.default_map,
+            "points": points,
+            "areas": areas,
+            "areas_label": areas_label,
+            "areas_source": areas_source,
+        }
 
     @app.get(base + "/export.csv")
     def export_csv(game_id: str, mode_id: str, lang: str = "",

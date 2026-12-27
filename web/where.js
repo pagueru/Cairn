@@ -1,5 +1,5 @@
-// Pure logic for the Where to find layers: the limit of three, each entry's colour and the
-// nearest drawn point. Loaded as a plain browser script and by tests/where_check.mjs through node:vm.
+// Pure logic for the Where to find layers: the limit of three, each entry's colour, its spots
+// and the nearest drawn spot. Loaded as a plain browser script and by tests/where_check.mjs through node:vm.
 
 // At most this many entries are on the map at once; turning on one more turns off the oldest.
 const WHERE_LIMIT = 3;
@@ -37,15 +37,41 @@ function removeWhere(active, key) {
   return (active || []).filter((e) => e.key !== key);
 }
 
-// The nearest drawn point to `at`, within maxDistance: { layer, point, distance } or null.
+// Every drawn spot of an entry: its points then its habitat areas. Missing lists count as empty.
+function whereSpots(rec) {
+  return [...(rec && rec.points || []), ...(rec && rec.areas || [])];
+}
+
+// The nearest drawn spot to `at`: { layer, point, distance, kind } or null, where kind is
+// "point" or "area". `maxDistance` is one reach for both kinds, or { point, area }.
+// Points win a tie; within a kind the first layer in order wins.
 // `distance(point, at)` gives the spacing, in whichever units the caller measures.
 function nearestWherePoint(layers, at, distance, maxDistance) {
+  const reach = typeof maxDistance === "number"
+    ? { point: maxDistance, area: maxDistance }
+    : (maxDistance || {});
   let best = null;
   for (const layer of layers || []) {
-    for (const point of layer.points || []) {
-      const d = distance(point, at);
-      if (d <= maxDistance && (!best || d < best.distance)) best = { layer, point, distance: d };
+    for (const kind of ["point", "area"]) {
+      const spots = kind === "point" ? layer.points : layer.areas;
+      for (const point of spots || []) {
+        const d = distance(point, at);
+        if (!(d <= reach[kind])) continue;
+        const closer = !best || d < best.distance;
+        const pointWinsTie = best && d === best.distance && kind === "point" && best.kind === "area";
+        if (closer || pointWinsTie) best = { layer, point, distance: d, kind };
+      }
     }
   }
   return best;
+}
+
+// What the popup adds for a hit: null on a point; on an area, its label and source when known.
+function wherePopupHabitat(hit) {
+  if (!hit || hit.kind !== "area") return null;
+  const layer = hit.layer || {};
+  return {
+    label: layer.areasLabel || null,
+    source: layer.areasSource || null,
+  };
 }
