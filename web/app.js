@@ -1275,6 +1275,7 @@ function turnOnWhere(list, item, { fit = false } = {}) {
   const existing = state.where.find((r) => r.key === item.key);
   if (existing) {
     if (fit) {
+      existing.restored = false;  // asked for now, so it may move the view
       existing.fitOnLoad = true;
       if (existing.points) {
         switchWhereMap(existing.map);
