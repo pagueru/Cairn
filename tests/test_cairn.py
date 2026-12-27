@@ -303,6 +303,32 @@ def test_pack_without_translations_lists_none(client):
     assert client.get(f"{BASE}/i18n/pt-BR").status_code == 404
 
 
+def test_translation_ignores_invalid_language_tags(client, packs, caplog):
+    d = packs / "valley" / "main" / "i18n"; d.mkdir()
+    (d / "pt-BR.json").write_text("{}", encoding="utf-8")
+    (d / "pt_BR.json").write_text("{}", encoding="utf-8")
+    (d / "es.local.json").write_text("{}", encoding="utf-8")
+    (d / "x.json").write_text("{}", encoding="utf-8")
+    with caplog.at_level("WARNING"):
+        assert client.get(BASE).json()["languages"] == ["es", "pt-BR"]
+    assert any("pt_BR.json" in m and "language tag" in m for m in caplog.messages)
+    assert any("x.json" in m and "language tag" in m for m in caplog.messages)
+    assert client.get(f"{BASE}/i18n/pt_BR").status_code == 404
+
+
+def test_interface_translation_has_no_stale_phrases():
+    import re as _re
+    web = Path(__file__).resolve().parent.parent / "web"
+    table = json.loads((web / "i18n" / "pt-BR.json").read_text(encoding="utf-8"))
+    source = (web / "app.js").read_text(encoding="utf-8") + (web / "index.html").read_text(encoding="utf-8")
+    assert table and all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in table.items())
+    stale = [key for key in table if key not in source]
+    assert stale == []
+    holes = _re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+    mismatched = [key for key, value in table.items() if set(holes.findall(key)) != set(holes.findall(value))]
+    assert mismatched == []
+
+
 def test_translation_does_not_change_the_pack(client, packs, tmp_path):
     before = {k: v for k, v in client.get(BASE).json().items() if k != "languages"}
     keys_before = load_game(packs / "valley").modes["main"].tracked_keys()

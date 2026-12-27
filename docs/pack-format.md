@@ -258,7 +258,7 @@ Only these fields are read; other keys are ignored. A field that is missing, not
 
 Translations never change the pack or progress: item keys, save facts and marker files stay as they are. Game names, map names, credits, licences and links stay in English. A broken translation file is logged and ignored, and the page falls back to English.
 
-The mode route (`GET /api/games/<game-id>/modes/<mode-id>`) lists the mode's `languages`, and `GET /api/games/<game-id>/modes/<mode-id>/i18n/<lang>` serves one language's catalogue (404 for a language the mode does not have). Never commit a `.local.json` file: `.gitignore` covers `packs/*/*/i18n/*.local.json`, and pack updates never ship or replace one.
+The mode route (`GET /api/games/<game-id>/modes/<mode-id>`) lists the mode's `languages`, and `GET /api/games/<game-id>/modes/<mode-id>/i18n/<lang>` serves one language's catalogue (404 for a language the mode does not have). Never commit a `.local.json` file: `.gitignore` covers `packs/*/*/i18n/*.local.json`, and pack updates never ship or replace one. A translation file's name must be a valid language tag: two or three letters, then groups of a hyphen and two to eight letters or digits (`pt-BR`, `es`, `zh-Hant`). A file named otherwise, such as `pt_BR.json`, is ignored with a warning in the log.
 
 ## Spoiler hiding
 
