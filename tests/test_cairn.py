@@ -10,6 +10,7 @@ import sys
 import time
 import urllib.error
 import urllib.parse
+from http import HTTPStatus
 from pathlib import Path
 
 import pytest
@@ -2768,10 +2769,194 @@ def test_checklist_locations_are_checked_and_served(tmp_path):
     assert story["located"] == [item]
     r = c.get(f"{BASE}/locations/story/{item}").json()
     assert r["points"] == [[-50, 60], [-51.5, 61]] and r["map"]
+    assert (r["areas"], r["areas_label"], r["areas_source"]) == ([], None, None)
     assert c.get(f"{BASE}/locations/story/nope").status_code == 404
     where.write_text(json.dumps({"nope": [[1, 2]]}))
     with pytest.raises(PackError, match="unknown item 'nope'"):
         load_game(tmp_path / "packs/valley")
+
+
+def _area_pack(root: Path, *, maps: bool = True) -> Path:
+    """A pack with a checklist of three items and a map with id "m", ready for area files."""
+    lists = {
+        "story": {
+            "name": "Story",
+            "group": "Story",
+            "sections": [
+                {
+                    "id": "all",
+                    "name": "All",
+                    "items": [
+                        {"id": "a", "name": "A"},
+                        {"id": "b", "name": "B"},
+                        {"id": "c", "name": "C"},
+                    ],
+                }
+            ],
+        }
+    }
+    game = (
+        {**GAME, "maps": [{**GAME["maps"][0], "id": "m"}]}
+        if maps
+        else {k: v for k, v in GAME.items() if k != "maps"}
+    )
+    mode = (
+        {**MODE, "categories": [{"id": "landmarks", "name": "Landmarks", "tracked": False}]}
+        if maps
+        else {
+            "id": "main",
+            "name": "Main",
+        }
+    )
+    write_game(root, game=game, modes={"main": (mode, {})}, checklists={"main": lists})
+    return root / "valley/main/checklists"
+
+
+def test_local_habitat_areas_are_served_beside_the_points(tmp_path: Path) -> None:
+    """Serves public points beside local-only habitat areas, even if the local file breaks later."""
+    checklists = _area_pack(tmp_path / "packs")
+    (checklists / "story.locations.json").write_text(json.dumps({"a": [[1, 2]], "b": [[3, 4]]}))
+    local = checklists / "story.locations.local.json"
+    local.write_text(
+        json.dumps(
+            {
+                "source": "example.org",
+                "items": {
+                    "b": {"label": "Snakes", "points": [[5, 6]]},
+                    "c": {"label": "Snakes", "points": [[7, 8]]},
+                },
+            }
+        )
+    )
+    c = TestClient(create_app(tmp_path / "packs", tmp_path / "db.sqlite"))
+    checklist_api = next(item for item in c.get(BASE).json()["checklists"] if item["id"] == "story")
+
+    def get(item_id: str) -> dict:
+        return c.get(f"{BASE}/locations/story/{item_id}").json()
+
+    assert get("a") == {
+        "map": "m",
+        "points": [[1, 2]],
+        "areas": [],
+        "areas_label": None,
+        "areas_source": None,
+    }
+    assert get("b")["points"] == [[3, 4]]
+    assert get("b")["areas"] == [[5, 6]]
+    assert get("c") == {
+        "map": "m",
+        "points": [],
+        "areas": [[7, 8]],
+        "areas_label": "Snakes",
+        "areas_source": "example.org",
+    }
+    assert checklist_api["located"] == ["a", "b", "c"]
+    # The route re-reads the local file per change and skips it when broken or gone after load.
+    local.write_text("{broken")
+    broken = get("c")
+    assert broken["areas"] == []
+    assert broken["areas_label"] is None
+    assert broken["areas_source"] is None
+    local.unlink()
+    assert get("b")["points"] == [[3, 4]]
+    assert get("b")["areas"] == []
+
+
+def test_broken_local_areas_never_break_the_pack(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Broken local habitat area files and entries never become pack errors."""
+    checklists = _area_pack(tmp_path / "packs")
+    (checklists / "story.locations.json").write_text(json.dumps({"a": [[1, 2]]}))
+    local = checklists / "story.locations.local.json"
+    cases = [
+        "{not json",
+        json.dumps([1, 2]),
+        json.dumps({"source": "example.org", "items": []}),
+        json.dumps(
+            {"source": "example.org", "items": {"nope": {"label": "X", "points": [[5, 6]]}}}
+        ),
+        json.dumps({"source": "example.org", "items": {"c": {"label": "X", "points": [[5]]}}}),
+    ]
+    for text in cases:
+        caplog.clear()
+        local.write_text(text)
+        with caplog.at_level("WARNING", logger="cairn"):
+            mode = load_game(tmp_path / "packs/valley").modes["main"]
+            c = TestClient(create_app(tmp_path / "packs", tmp_path / "db.sqlite"))
+            points = c.get(f"{BASE}/locations/story/a").json()
+        assert mode.checklists["story"].located == ["a"]
+        assert points["points"] == [[1, 2]]
+        assert any(
+            r.name == "cairn"
+            and "story.locations.local.json" in r.getMessage()
+            and ("ignored" in r.getMessage() or "skipped" in r.getMessage())
+            for r in caplog.records
+        )
+    # A file that is not UTF-8 is tolerated like any other unreadable local file.
+    caplog.clear()
+    local.write_bytes(b"\xff\xfe\x00")
+    with caplog.at_level("WARNING", logger="cairn"):
+        mode = load_game(tmp_path / "packs/valley").modes["main"]
+    assert mode.checklists["story"].located == ["a"]
+    assert any(
+        r.name == "cairn"
+        and "story.locations.local.json" in r.getMessage()
+        and "ignored" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def test_local_areas_alone_tolerate_wrong_types_and_need_maps(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Local habitat areas work without public locations; no-map modes ignore them."""
+    checklists = _area_pack(tmp_path / "packs")
+    (checklists / "story.locations.local.json").write_text(
+        json.dumps(
+            {
+                "source": 123,
+                "items": {
+                    "b": {"label": None, "points": [[5, 6]]},
+                    "c": {"label": 456, "points": [[7, 8]]},
+                },
+            }
+        )
+    )
+    c = TestClient(create_app(tmp_path / "packs", tmp_path / "db.sqlite"))
+    checklists_api = c.get(BASE).json()["checklists"]
+    story = next(item for item in checklists_api if item["id"] == "story")
+    assert story["located"] == ["b", "c"]
+    assert c.get(f"{BASE}/locations/story/c").json() == {
+        "map": "m",
+        "points": [],
+        "areas": [[7, 8]],
+        "areas_label": None,
+        "areas_source": None,
+    }
+    # A mode with no default map ignores the local file with a warning, never a pack error.
+    no_maps = _area_pack(tmp_path / "nomaps", maps=False)
+    (no_maps / "story.locations.local.json").write_text(
+        json.dumps(
+            {
+                "source": "example.org",
+                "items": {
+                    "c": {"label": "Snakes", "points": [[7, 8]]},
+                },
+            }
+        )
+    )
+    with caplog.at_level("WARNING", logger="cairn"):
+        mode = load_game(tmp_path / "nomaps/valley").modes["main"]
+    assert mode.checklists["story"].located == []
+    assert any(
+        r.name == "cairn"
+        and "story.locations.local.json" in r.getMessage()
+        and "no maps" in r.getMessage()
+        for r in caplog.records
+    )
+    c = TestClient(create_app(tmp_path / "nomaps", tmp_path / "db.sqlite"))
+    assert c.get(f"{BASE}/locations/story/c").status_code == HTTPStatus.NOT_FOUND
 
 
 def test_rdr2_compendium_locations():
