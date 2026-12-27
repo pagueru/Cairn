@@ -9,8 +9,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const file = path.join(here, "..", "web", "i18n.js");
 const context = vm.createContext({});
 vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: "web/i18n.js" });
-const { pickLanguage, localise, localiseMarker, english } = vm.runInContext(
-  "({ pickLanguage, localise, localiseMarker, english })",
+const { pickLanguage, localise, localiseMarker, english, fold, searchRank } = vm.runInContext(
+  "({ pickLanguage, localise, localiseMarker, english, fold, searchRank })",
   context,
 );
 
@@ -125,5 +125,20 @@ localiseMarker(renamed, catalogue);
 assert.equal(renamed.name, "Radish");
 assert.equal(renamed.en, undefined);
 assert.equal(english(renamed, "name"), "Radish");
+
+// Search: a pin's names match in the shown language and in English, ignoring accents and case.
+const query = (text) => fold(text).split(/\s+/).filter(Boolean);
+const leekEntry = { names: ["Alho-poró", "Leek"], where: ["Coleta", "Forage"], note: "" };
+assert.equal(searchRank(leekEntry, query("alho")), 0);
+assert.equal(searchRank(leekEntry, query("alho-poro")), 0);
+assert.equal(searchRank(leekEntry, query("poro")), 1);
+assert.equal(searchRank(leekEntry, query("leek")), 0);
+assert.equal(searchRank(leekEntry, query("cebola")), null);
+// Rank 1 needs every word in the same name; rank 2 may spread words across languages and fields.
+assert.equal(searchRank(leekEntry, query("alho leek")), 2);
+// Place and note match at rank 2, and the pin's own note is not part of the entry.
+assert.equal(searchRank({ names: ["Daffodil"], where: ["Coleta"], note: "Na fazenda" }, query("fazenda")), 2);
+assert.equal(searchRank({ names: ["Daffodil"], where: ["Coleta"], note: "" }, query("fazenda")), null);
+assert.equal(searchRank({ names: ["Daffodil"], where: ["Coleta"], note: "" }, query("coleta")), 2);
 
 console.log("i18n checks passed");

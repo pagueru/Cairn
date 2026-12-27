@@ -18,6 +18,29 @@ function english(obj, field) {
   return obj.en?.[field] ?? obj[field];
 }
 
+// Lowercase text without accents, so "poro" finds "poró".
+function fold(text) {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+// How well a search entry matches the query words: 0 when a name starts with the whole
+// query, 1 when one name contains every word, 2 when every word is somewhere in the
+// names, place or note, and null when nothing matches. Names and places carry the shown
+// language and English; rank 1 never mixes words from two different names.
+function searchRank(entry, words) {
+  const query = (words || []).map(fold).filter(Boolean);
+  if (!query.length) return null;
+  const names = (entry.names || []).map(fold);
+  const where = (entry.where || []).map(fold);
+  const note = fold(entry.note || "");
+  const hay = [...names, ...where, note].join(" ");
+  if (!query.every((w) => hay.includes(w))) return null;
+  const whole = query.join(" ");
+  if (names.some((name) => name.startsWith(whole))) return 0;
+  if (names.some((name) => query.every((w) => name.includes(w)))) return 1;
+  return 2;
+}
+
 function translation(catalogue, key) {
   return catalogue && typeof catalogue === "object" ? catalogue[key] : null;
 }
