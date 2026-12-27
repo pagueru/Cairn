@@ -688,7 +688,7 @@ async function toggleFound(marker) {
     state.summary = r;
     if (r.reveal) state.reveal = r.reveal;
   } catch (err) {
-    alert(t("Could not save: {error}", { error: err.message }));
+    alert(t("Could not save: {error}", { error: tMessage(err.message) }));
     return;
   }
   if (nowFound) state.found.add(key);
@@ -949,7 +949,7 @@ function markerForm(marker, isNew, container) {
         localiseMarker(marker, state.catalogue);
       }
     } catch (err) {
-      error.textContent = err.message;
+      error.textContent = tMessage(err.message);
       return;
     }
     map.closePopup();
@@ -985,7 +985,7 @@ async function finishMove(latlng) {
     Object.assign(marker, updated);
     localiseMarker(marker, state.catalogue);
   } catch (err) {
-    alert(t("Could not move: {error}", { error: err.message }));
+    alert(t("Could not move: {error}", { error: tMessage(err.message) }));
     return;
   }
   renderMarkers();
@@ -996,7 +996,7 @@ async function deleteMarker(marker) {
   try {
     await api("DELETE", markerUrl(marker));
   } catch (err) {
-    alert(t("Could not delete: {error}", { error: err.message }));
+    alert(t("Could not delete: {error}", { error: tMessage(err.message) }));
     return;
   }
   state.pack.markers = state.pack.markers.filter((m) => m.key !== marker.key);
@@ -1114,7 +1114,7 @@ async function showLocations(list, item) {
   try {
     data = await api("GET", `${modeUrl()}/locations/${encodeURIComponent(list.id)}/${encodeURIComponent(item.id)}`);
   } catch (err) {
-    alert(t("Couldn't load where to find {item}: {error}", { item: item.name, error: err.message }));
+    alert(t("Couldn't load where to find {item}: {error}", { item: item.name, error: tMessage(err.message) }));
     return;
   }
   if (state.view !== "map") setView("map");
@@ -1160,7 +1160,7 @@ function noteBox(key) {
         if (r.text) state.notes[key] = r.text; else delete state.notes[key];
         show();
       } catch (err) {
-        status.textContent = t("Not saved: {error}", { error: err.message });
+        status.textContent = t("Not saved: {error}", { error: tMessage(err.message) });
       }
     };
     area.addEventListener("keydown", (e) => {
@@ -1289,7 +1289,7 @@ async function setReveal(levelId) {
     const r = await api("PUT", `${modeUrl()}/settings`, { reveal: levelId });
     state.reveal = r.reveal;
   } catch (err) {
-    alert(t("Could not save: {error}", { error: err.message }));
+    alert(t("Could not save: {error}", { error: tMessage(err.message) }));
     return;
   }
   $("#spoiler-select").value = state.reveal;
@@ -1302,7 +1302,7 @@ async function toggleItem(item, done) {
     state.summary = r;
     state.reveal = r.reveal;
   } catch (err) {
-    alert(t("Could not save: {error}", { error: err.message }));
+    alert(t("Could not save: {error}", { error: tMessage(err.message) }));
     renderChecklists();
     return;
   }
@@ -1407,7 +1407,7 @@ function renderSave() {
   const body = $("#save-body");
   const last = state.save.last_import;
   const status = el("p", { class: state.save.problem ? "hint error" : "hint", id: "save-status" },
-    state.save.problem ? t("Save import isn't set up yet: {problem}", { problem: state.save.problem })
+    state.save.problem ? t("Save import isn't set up yet: {problem}", { problem: tMessage(state.save.problem) })
       : last ? t("Last import {when}: {found} done in the save, {added} newly ticked.", {
         when: new Date(last.at).toLocaleString(pageLocale()), found: last.found, added: last.added,
       })
@@ -1456,7 +1456,7 @@ async function renderOneDrive() {
   try {
     status = await api("GET", "/api/onedrive");
   } catch (err) {
-    box.replaceChildren(el("p", { class: "hint error" }, t("OneDrive: {error}", { error: err.message })));
+    box.replaceChildren(el("p", { class: "hint error" }, t("OneDrive: {error}", { error: tMessage(err.message) })));
     return;
   }
   if (!status.enabled) { box.replaceChildren(); return; }
@@ -1474,7 +1474,7 @@ async function renderOneDrive() {
       el("p", { class: "hint" }, t("Connect the OneDrive your saves sync to, and Cairn fetches the save and imports it whenever it changes. Cairn only asks to read your files.")),
       el("div", { class: "buttons" }, connect),
       notice ? noticeLine(t(ONEDRIVE_RESULTS[notice] || ONEDRIVE_RESULTS.failed), notice !== "connected")
-        : noticeLine(accountError || "", Boolean(accountError)));
+        : noticeLine((accountError && tMessage(accountError)) || "", Boolean(accountError)));
     return;
   }
   const link = state.save.onedrive;
@@ -1483,14 +1483,19 @@ async function renderOneDrive() {
   const name = el("input", { type: "text", value: link ? link.file : "", "aria-label": t("Save file name"),
     placeholder: t("File, e.g. SRDR30015 (SRDR3* = newest)") });
   const line = el("p", { class: (link && link.error) || accountError ? "hint error" : "hint", id: "onedrive-status" },
-    accountError ? accountError
+    accountError ? tMessage(accountError)
       : notice === "connected" && !link ? t(ONEDRIVE_RESULTS.connected)
       : !link ? t("Pick the folder and file name to fetch.")
-      : link.error ? t("Last check failed: {error}", { error: link.error })
+      : link.error ? t("Last check failed: {error}", { error: tMessage(link.error) })
       : link.checked_at ? t("Checked {when}. Cairn checks every few minutes and imports the save when it changes.", {
         when: new Date(link.checked_at).toLocaleString(pageLocale()),
       })
       : t("Not checked yet: Cairn checks every few minutes, or check now."));
+  // Shows a problem from saving or disconnecting the OneDrive link in the status line.
+  const oneDriveProblem = (text) => {
+    line.className = "hint error";
+    line.textContent = tMessage(text);
+  };
   const save = el("button", { type: "button", onclick: async () => {
     try {
       const r = await api("PUT", `${modeUrl()}/onedrive`, { folder: folder.value, file: name.value, tz: new Date().getTimezoneOffset() });
@@ -1559,7 +1564,7 @@ async function uploadSave(chosen) {
     await refreshAfterImport();
     $("#save-status").textContent += r.added.length ? "" : " " + t("Nothing new.");
   } catch (err) {
-    $("#save-status").textContent = t("Import failed: {error}", { error: err.message });
+    $("#save-status").textContent = t("Import failed: {error}", { error: tMessage(err.message) });
   }
 }
 
@@ -1751,7 +1756,7 @@ async function renderHistory() {
   try {
     data = await api("GET", `${modeUrl()}/history?limit=5000`);
   } catch (e) {
-    box.replaceChildren(el("p", { class: "hint error" }, t("Couldn't load the history: {error}", { error: e.message })));
+    box.replaceChildren(el("p", { class: "hint error" }, t("Couldn't load the history: {error}", { error: tMessage(e.message) })));
     return;
   }
   if (modeRef() !== ref || state.view !== "history") return;  // switched away meanwhile
@@ -1803,7 +1808,11 @@ function setupBackup() {
   const say = (text, error = false) => { status.hidden = !text; status.textContent = text; status.className = error ? "hint error" : "hint"; };
   // The server sends these as attachments, so navigating to them downloads the file and stays on the page.
   $("#backup-download").addEventListener("click", () => { say(""); window.location.href = "/api/backup"; });
-  $("#export-csv").addEventListener("click", () => { say(""); window.location.href = `${modeUrl()}/export.csv`; });
+  $("#export-csv").addEventListener("click", () => {
+    say("");
+    const lang = state.language && state.language !== "en" ? `?lang=${encodeURIComponent(state.language)}` : "";
+    window.location.href = `${modeUrl()}/export.csv${lang}`;
+  });
   $("#backup-restore").addEventListener("click", () => $("#backup-file").click());
   $("#backup-file").addEventListener("change", async (e) => {
     const file = e.target.files[0];
@@ -1827,7 +1836,7 @@ function setupBackup() {
       if (state.view === "checklist") renderChecklists();
       if (state.view === "history") renderHistory();
     } catch (err) {
-      say(t("Restore failed: {error}", { error: err.message }), true);
+      say(t("Restore failed: {error}", { error: tMessage(err.message) }), true);
     }
   });
 }
@@ -1857,7 +1866,7 @@ function renderSteam() {
       state.steamId = r.steam_id;
       renderSteam();
     } catch (err) {
-      status.textContent = err.message;
+      status.textContent = tMessage(err.message);
     }
   } }, state.steamId ? t("Update") : t("Link"));
   const sync = el("button", { type: "button", class: "primary", disabled: !state.steamId && !signedIn, onclick: async (e) => {
@@ -1875,7 +1884,7 @@ function renderSteam() {
       renderSteam();
       $("#steam-status").textContent += r.added.length ? "" : " " + t("Nothing new.");
     } catch (err) {
-      status.textContent = t("Sync failed: {error}", { error: err.message });
+      status.textContent = t("Sync failed: {error}", { error: tMessage(err.message) });
       e.target.disabled = false;
     }
   } }, t("Sync now"));
@@ -2198,5 +2207,5 @@ async function init() {
 
 collectStaticText();
 init().catch((err) => {
-  $("#overall-text").textContent = t("Failed to load: {error}", { error: err.message });
+  $("#overall-text").textContent = t("Failed to load: {error}", { error: tMessage(err.message) });
 });

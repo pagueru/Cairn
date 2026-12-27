@@ -9,8 +9,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const file = path.join(here, "..", "web", "i18n.js");
 const context = vm.createContext({});
 vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: "web/i18n.js" });
-const { pickLanguage, localise, localiseMarker, english, fold, searchRank, t, setInterface } = vm.runInContext(
-  "({ pickLanguage, localise, localiseMarker, english, fold, searchRank, t, setInterface })",
+const { pickLanguage, localise, localiseMarker, english, fold, searchRank, t, setInterface, tMessage } =
+  vm.runInContext(
+    "({ pickLanguage, localise, localiseMarker, english, fold, searchRank, t, setInterface, tMessage })",
   context,
 );
 
@@ -165,5 +166,53 @@ setInterface(null);
 assert.equal(t("Save"), "Save");
 setInterface("not an object");
 assert.equal(t("Save"), "Save");
+
+// Server messages: tMessage translates a finished message; an exact key wins, else the
+// interface templates with placeholders match the whole message.
+setInterface({
+  "Save": "Salvar",
+  "not a Cairn backup (or from a newer version of Cairn)": "não é um backup do Cairn (ou é de uma versão mais nova do Cairn)",
+  "Save {n} done": "Salvar {n} feito",
+  "{n} done": "{n} feito",
+  "{variable} is not set on the server. Add it to .env and restart Cairn.":
+    "{variable} não está definido no servidor. Adicione ao .env e reinicie o Cairn.",
+  "Cairn can't read {fmt} saves.": "O Cairn não lê saves {fmt}.",
+  "no file in {folder} matches {file}": "nenhum arquivo em {folder} combina com {file}",
+  "done row {number}: done_at must look like 2026-01-31T12:00:00Z":
+    "linha {number} de done: done_at deve ser como 2026-01-31T12:00:00Z",
+  "no mode {game}/{mode}": "não existe o modo {game}/{mode}",
+  "Empty {x}": "  ",
+});
+assert.equal(tMessage("Save"), "Salvar");
+assert.equal(tMessage("not a Cairn backup (or from a newer version of Cairn)"),
+  "não é um backup do Cairn (ou é de uma versão mais nova do Cairn)");
+assert.equal(tMessage("CAIRN_RDR2_SAVE_KEY is not set on the server. Add it to .env and restart Cairn."),
+  "CAIRN_RDR2_SAVE_KEY não está definido no servidor. Adicione ao .env e reinicie o Cairn.");
+// The literal parts are escaped and both ends anchored.
+assert.equal(tMessage("Cairn can't read 'rdr2' saves."), "O Cairn não lê saves 'rdr2'.");
+assert.equal(tMessage("Cairn can't read 'rdr2' saves. Now."), "Cairn can't read 'rdr2' saves. Now.");
+assert.equal(tMessage("Cairn can't readX 'rdr2' saves."), "Cairn can't readX 'rdr2' saves.");
+assert.equal(tMessage("done row 2: done_at must look like 2026-01-31T12:00:00Z"),
+  "linha 2 de done: done_at deve ser como 2026-01-31T12:00:00Z");
+assert.equal(tMessage("done row 2: done_at must look like 2026-01-31T12:00:00ZZ"),
+  "done row 2: done_at must look like 2026-01-31T12:00:00ZZ");
+// The most literal text wins, and values are inserted as they are.
+assert.equal(tMessage("Save 3 done"), "Salvar 3 feito");
+assert.equal(tMessage("3 done"), "3 feito");
+assert.equal(tMessage("no file in A$&<b> matches C/D"), "nenhum arquivo em A$&<b> combina com C/D");
+assert.equal(tMessage("no mode valley/main"), "não existe o modo valley/main");
+// An unknown message, a missing translation and an exact key without a translation stay as they are.
+assert.equal(tMessage("Something unmatched"), "Something unmatched");
+assert.equal(tMessage("Empty 1"), "Empty 1");
+assert.equal(tMessage("Missing"), "Missing");
+// Switching language rebuilds the matchers once.
+setInterface({ "{n} remaining": "restam {n}", "Save": "Gravar" });
+assert.equal(tMessage("3 remaining"), "restam 3");
+assert.equal(tMessage("3 done"), "3 done");
+assert.equal(tMessage("Save"), "Gravar");
+setInterface(null);
+assert.equal(tMessage("Save"), "Save");
+setInterface("not an object");
+assert.equal(tMessage("Save"), "Save");
 
 console.log("i18n checks passed");

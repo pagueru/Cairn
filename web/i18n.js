@@ -112,9 +112,11 @@ function localiseMarker(marker, catalogue) {
 // The interface text for the language the pack is shown in: a flat
 // {English phrase: translated} object, or null in English. Set by setInterface().
 let interfaceText = null;
+let messageMatchers = [];
 
 function setInterface(table) {
   interfaceText = table && typeof table === "object" && !Array.isArray(table) ? table : null;
+  messageMatchers = buildMessageMatchers(interfaceText);
 }
 
 // The interface phrase in the page's language. The key is the English phrase itself;
@@ -130,4 +132,53 @@ function t(english, values) {
   return text.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name) =>
     (Object.prototype.hasOwnProperty.call(values, name) && values[name] !== undefined && values[name] !== null
       ? String(values[name]) : whole));
+}
+
+
+// Matchers for the interface templates that have {placeholders}: literal parts escaped,
+// anchored to the whole message, with one capture group per placeholder.
+function buildMessageMatchers(table) {
+  const matchers = [];
+  if (!table) return matchers;
+  for (const key of Object.keys(table)) {
+    const translated = table[key];
+    if (typeof translated !== "string" || !translated.trim()) continue;
+    const parts = key.split(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g);
+    const names = [];
+    let pattern = "^";
+    let literal = 0;
+    for (let i = 0; i < parts.length; i += 2) {
+      literal += parts[i].length;
+      pattern += parts[i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (i + 1 < parts.length) {
+        names.push(parts[i + 1]);
+        pattern += "([\\s\\S]+?)";
+      }
+    }
+    if (!names.length) continue;
+    matchers.push({ key, names, literal, pattern: new RegExp(pattern + "$") });
+  }
+  // The most literal text wins; equal literal text keeps the file's order.
+  matchers.sort((a, b) => b.literal - a.literal);
+  return matchers;
+}
+
+// A finished message from the server in the page's language: an exact key first, else the
+// templates in the interface text that have {placeholders}, matched against the whole
+// message. Values taken from the message are inserted as they are. Unknown messages stay
+// as they are.
+function tMessage(text) {
+  if (typeof text !== "string" || !interfaceText) return text;
+  if (Object.prototype.hasOwnProperty.call(interfaceText, text)) {
+    const translated = interfaceText[text];
+    if (typeof translated === "string" && translated.trim()) return translated;
+  }
+  for (const matcher of messageMatchers) {
+    const found = matcher.pattern.exec(text);
+    if (!found) continue;
+    const values = {};
+    matcher.names.forEach((name, i) => { values[name] = found[i + 1]; });
+    return t(matcher.key, values);
+  }
+  return text;
 }

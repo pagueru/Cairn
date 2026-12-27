@@ -363,20 +363,57 @@ def _html_static_text(source: str) -> set[str]:
     return parser.values
 
 
-def test_interface_translation_has_no_stale_phrases():
-    import re
+_HOLE_PATTERN = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
+
+def _phrase_shape(text: str) -> str:
+    """A phrase with every {placeholder} replaced by {}, so keys and f-strings compare."""
+    return _HOLE_PATTERN.sub("{}", text)
+
+
+def _server_phrases() -> tuple[set[str], set[str]]:
+    """Plain string literals and f-string shapes ({} per value) in cairn/*.py, English side."""
+    import ast
+
+    plain: set[str] = set()
+    shapes: set[str] = set()
+    for path in sorted((Path(__file__).resolve().parent.parent / "cairn").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                plain.add(node.value)
+            elif isinstance(node, ast.JoinedStr):
+                shapes.add("".join(
+                    value.value if isinstance(value, ast.Constant) and isinstance(value.value, str) else "{}"
+                    for value in node.values
+                ))
+    return plain, shapes
+
+
+def _is_known_phrase(key: str, literals: set[str], html_values: set[str],
+                     server_plain: set[str], server_shapes: set[str]) -> bool:
+    if key in literals or key in html_values or key in server_plain:
+        return True
+    return bool(_HOLE_PATTERN.search(key)) and _phrase_shape(key) in server_shapes
+
+
+def test_interface_translation_has_no_stale_phrases():
     web = Path(__file__).resolve().parent.parent / "web"
     table = json.loads((web / "i18n" / "pt-BR.json").read_text(encoding="utf-8"))
     assert table and all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in table.items())
     literals = _js_string_literals((web / "app.js").read_text(encoding="utf-8"))
     literals |= _js_string_literals((web / "i18n.js").read_text(encoding="utf-8"))
     html_values = _html_static_text((web / "index.html").read_text(encoding="utf-8"))
-    stale = [key for key in table if key not in literals and key not in html_values]
+    server_plain, server_shapes = _server_phrases()
+    stale = [key for key in table if not _is_known_phrase(key, literals, html_values, server_plain, server_shapes)]
     assert stale == []
-    holes = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
-    mismatched = [key for key, value in table.items() if set(holes.findall(key)) != set(holes.findall(value))]
+    mismatched = [key for key, value in table.items() if set(_HOLE_PATTERN.findall(key)) != set(_HOLE_PATTERN.findall(value))]
     assert mismatched == []
+    # Server text is checked too: a literal or an f-string whose wording changes stops matching.
+    assert _is_known_phrase("the save file is damaged or incomplete", set(), set(), server_plain, server_shapes)
+    assert _is_known_phrase("Cairn can't read {fmt} saves.", set(), set(), server_plain, server_shapes)
+    assert not _is_known_phrase("the save file is damaged or broke", set(), set(), server_plain, server_shapes)
+    assert not _is_known_phrase("Cairn can't open {fmt} saves.", set(), set(), server_plain, server_shapes)
     # The other way round: every t("...") in app.js must have a key in the file.
     source = (web / "app.js").read_text(encoding="utf-8")
     calls = re.findall(r"\bt\(\s*(" + _JS_LITERAL_PATTERN + r")\s*[,)]", source)
@@ -2450,6 +2487,55 @@ def test_mode_exports_as_csv(tmp_path):
     # Later chapters stay hidden until revealed.
     assert any(row["name"] == "Hidden entry" and row["done"] == "no" for row in rows)
 
+
+def test_csv_export_in_language(tmp_path, packs):
+    import csv
+    import io
+
+    c = TestClient(create_app(packs, tmp_path / "cairn.db", editing=True))
+    base = "/api/games/valley/modes/main"
+    assert c.put(base + "/notes", json={"item": "check:story/move-in", "text": "Levar o alho"}).status_code == 200
+    assert c.put(base + "/progress", json={"item": "check:story/move-in", "done": True}).status_code == 200
+    english = c.get(base + "/export.csv").text
+    d = packs / "valley" / "main" / "i18n"
+    d.mkdir()
+    (d / "pt-BR.json").write_text(json.dumps({
+        "checklist:story": {"name": "História"},
+        "section:story/intro": {"name": "Chegada"},
+        "check:story/move-in": {"name": "Mudar"},
+        "check:story/finale": {"name": "Grande final"},
+        "category:forage": {"name": "Coleta"},
+        "marker:forage/leek": {"name": "Alho-poró"},
+    }), encoding="utf-8")
+    # Without lang, with an unknown language or one the mode does not offer, the file is unchanged.
+    assert c.get(base + "/export.csv").text == english
+    for bad in ("fr", "en", "../pt-BR"):
+        assert c.get(base + "/export.csv", params={"lang": bad}).text == english
+    r = c.get(base + "/export.csv", params={"lang": "pt-BR"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    rows = list(csv.reader(io.StringIO(r.text)))
+    headers = rows[0]
+    assert headers == ["tipo", "grupo", "nome", "feito", "feito em", "marcado por", "minha nota", "chave"]
+    # Same rows and order as today; the key column keeps the item keys.
+    english_rows = list(csv.DictReader(io.StringIO(english)))
+    assert [row[headers.index("chave")] for row in rows[1:]] == [row["key"] for row in english_rows]
+    by_key = {row[headers.index("chave")]: row for row in rows[1:]}
+    move = by_key["check:story/move-in"]
+    assert move[:3] == ["checklist", "História / Chegada", "Mudar"]
+    # The player's own note is never translated.
+    assert move[headers.index("minha nota")] == "Levar o alho"
+    # A field without a translation falls back to English; hidden entries stay "Hidden entry" with no note.
+    finale = by_key["check:story/finale"]
+    assert finale[headers.index("grupo")] == "História / Secret plot twist"
+    assert finale[headers.index("nome")] == "Hidden entry"
+    assert finale[headers.index("minha nota")] == ""
+    leek = by_key["marker:forage/leek"]
+    assert leek[:3] == ["marker", "Coleta", "Alho-poró"]
+    assert by_key["marker:forage/daffodil"][headers.index("nome")] == "Daffodil"
+    # The local file wins field by field, as in the page.
+    (d / "pt-BR.local.json").write_text(json.dumps({"marker:forage/leek": {"name": "Alho"}}), encoding="utf-8")
+    local = list(csv.reader(io.StringIO(c.get(base + "/export.csv", params={"lang": "pt-BR"}).text)))
+    assert {row[-1]: row for row in local[1:]}["marker:forage/leek"][2] == "Alho"
 
 
 def test_rdr2_save_import_ticks_the_compendium(tmp_path, monkeypatch):
