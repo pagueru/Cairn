@@ -163,7 +163,9 @@ def table_rows(text: str) -> list[list[str]]:
     for chunk in re.split(r"\n\|-[^\n]*", text)[1:]:
         cells = []
         for line in chunk.splitlines():
-            if line.startswith("|") and not line.startswith("|}"):
+            if line.startswith("|}"):
+                break  # the table ends: the last row must not take in what follows it
+            if line.startswith("|"):
                 cells += [c.strip() for c in line[1:].split("||")]
         if cells:
             rows.append(cells)
