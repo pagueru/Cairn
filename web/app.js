@@ -6,6 +6,8 @@ const $ = (sel) => document.querySelector(sel);
 const state = {
   config: { editing: false },
   pack: null,
+  language: "en", // language the pack is shown in
+  catalogue: null, // the chosen language's translation, null in English
   categories: new Map(), // id -> category
   found: new Set(), // keys of done items
   mapId: null, // map currently shown
@@ -345,7 +347,7 @@ function renderModeTabs() {
     type: "button",
     "aria-pressed": String(m.id === state.pack.id),
     onclick: () => { if (m.id !== state.pack.id) loadPack(`${game.id}/${m.id}`); },
-  }, m.name)));
+  }, m.id === state.pack.id ? state.pack.name : m.name)));
 }
 
 function setupGamePicker(refs) {
@@ -757,13 +759,14 @@ function renderSidebar() {
   const lists = state.pack.checklists;
   const plain = lists.filter((list) => !(list.markers && state.categories.has(list.markers)));
   const groups = new Map();
-  for (const [group, row] of [...state.pack.categories.map((c) => [c.group, { cat: c }]),
-                              ...plain.map((l) => [l.group, { list: l }])]) {
+  for (const [group, row] of [...state.pack.categories.map((c) => [english(c, "group"), { cat: c }]),
+                              ...plain.map((l) => [english(l, "group"), { list: l }])]) {
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group).push(row);
   }
   for (const [group, rows] of groups) {
-    const body = sidebarGroup(nav, group);
+    const label = rows[0].cat ? rows[0].cat.group : rows[0].list.group;
+    const body = sidebarGroup(nav, group, label);
     for (const { cat, list } of rows) {
       if (list) {  // a checklist without pins: opens the list
         body.append(el("div", {
@@ -906,8 +909,8 @@ function markerForm(marker, isNew, container) {
   const form = el("form", {},
     isNew ? el("label", {}, "Category",
       el("select", { name: "category" }, cats.map((c) => el("option", { value: c.id, selected: c.id === lastCat }, `${c.group} – ${c.name}`)))) : null,
-    el("label", {}, "Name", el("input", { name: "name", required: true, maxlength: "200", value: marker.name || "" })),
-    el("label", {}, "Notes", el("textarea", { name: "notes", rows: "3", maxlength: "4000" }, marker.notes || "")),
+    el("label", {}, "Name", el("input", { name: "name", required: true, maxlength: "200", value: english(marker, "name") || "" })),
+    el("label", {}, "Notes", el("textarea", { name: "notes", rows: "3", maxlength: "4000" }, english(marker, "notes") || "")),
     el("label", {}, "Links (one per line)", el("textarea", { name: "links", rows: "2" }, (marker.links || []).join("\n"))),
     variant ? el("label", {}, variant.label,
       el("select", { name: "variant" },
@@ -937,11 +940,13 @@ function markerForm(marker, isNew, container) {
         body.lng = marker.lng;
         try { localStorage.setItem(`cairn:${modeRef()}:lastcat`, body.category); } catch (_) { /* ignore */ }
         const created = await api("POST", `${modeUrl()}/markers`, body);
+        localiseMarker(created, state.catalogue);
         state.pack.markers.push(created);
         state.visible.add(created.category);
       } else {
         const updated = await api("PATCH", markerUrl(marker), body);
         Object.assign(marker, updated);
+        localiseMarker(marker, state.catalogue);
       }
     } catch (err) {
       error.textContent = err.message;
@@ -978,6 +983,7 @@ async function finishMove(latlng) {
   try {
     const updated = await api("PATCH", markerUrl(marker), { lat: latlng.lat, lng: latlng.lng });
     Object.assign(marker, updated);
+    localiseMarker(marker, state.catalogue);
   } catch (err) {
     alert(`Could not move: ${err.message}`);
     return;
@@ -1388,7 +1394,7 @@ function renderSave() {
   const last = state.save.last_import;
   const status = el("p", { class: state.save.problem ? "hint error" : "hint", id: "save-status" },
     state.save.problem ? `Save import isn't set up yet: ${state.save.problem}`
-      : last ? `Last import ${new Date(last.at).toLocaleString()}: ${last.found} done in the save, ${last.added} newly ticked.`
+      : last ? `Last import ${new Date(last.at).toLocaleString(state.language)}: ${last.found} done in the save, ${last.added} newly ticked.`
       : "Pick your save file to tick off what it shows as done. Nothing is ever unticked.");
   const file = el("input", { type: "file", hidden: true, "aria-label": "Save file", onchange: async (e) => {
     const chosen = e.target.files[0];
@@ -1465,7 +1471,7 @@ async function renderOneDrive() {
       : notice === "connected" && !link ? ONEDRIVE_RESULTS.connected
       : !link ? "Pick the folder and file name to fetch."
       : link.error ? `Last check failed: ${link.error}`
-      : link.checked_at ? `Checked ${new Date(link.checked_at).toLocaleString()}. Cairn checks every few minutes and imports the save when it changes.`
+      : link.checked_at ? `Checked ${new Date(link.checked_at).toLocaleString(state.language)}. Cairn checks every few minutes and imports the save when it changes.`
       : "Not checked yet: Cairn checks every few minutes, or check now.");
   const save = el("button", { type: "button", onclick: async () => {
     try {
@@ -1677,7 +1683,7 @@ function progressChart(entries) {
     grid.push(svg("line", { x1: L, x2: W - R, y1: y(n), y2: y(n), class: i ? "grid" : "axis" }),
       svg("text", { x: L - 6, y: y(n) + 4, "text-anchor": "end", class: "tick" }, String(Math.round(n))));
   }
-  const fmt = (t, opts) => new Date(t).toLocaleDateString(undefined, opts);
+  const fmt = (t, opts) => new Date(t).toLocaleDateString(state.language, opts);
   const span = t1 - t0 > 300 * 86400e3 ? { year: "numeric", month: "short" } : { day: "numeric", month: "short" };
   const xTicks = [t0, (t0 + t1) / 2, t1].map((t, i) =>
     svg("text", { x: x(t), y: H - 8, "text-anchor": ["start", "middle", "end"][i], class: "tick" }, i === 2 ? "Now" : fmt(t, span)));
@@ -1701,7 +1707,7 @@ function progressChart(entries) {
     for (const [k, v] of [["x1", x(p.t)], ["x2", x(p.t)]]) cross.setAttribute(k, v);
     dot.setAttribute("cx", x(p.t)); dot.setAttribute("cy", y(p.n));
     cross.setAttribute("visibility", "visible"); dot.setAttribute("visibility", "visible");
-    tip.textContent = `${new Date(p.t).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}: ${p.n} done (+${added})`;
+    tip.textContent = `${new Date(p.t).toLocaleString(state.language, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}: ${p.n} done (+${added})`;
     tip.hidden = false;
     tip.style.left = `${(x(p.t) / W) * 100}%`;
     tip.style.top = `${(y(p.n) / H) * 100}%`;
@@ -1730,11 +1736,11 @@ async function renderHistory() {
     const info = describeKey(entry.item);
     if (!info) continue;
     const at = new Date(entry.at);
-    const day = at.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+    const day = at.toLocaleDateString(state.language, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
     if (!days.has(day)) days.set(day, []);
     const source = SOURCE_NAMES[entry.source] ?? entry.source;
     days.get(day).push(el("li", { class: "item" },
-      el("span", { class: "time" }, at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })),
+      el("span", { class: "time" }, at.toLocaleTimeString(state.language, { hour: "2-digit", minute: "2-digit" })),
       el("span", {}, el("button", { type: "button", class: "link", onclick: info.open }, info.name),
         el("span", { class: "where" }, info.where)),
       source ? el("span", { class: "source" }, source) : null));
@@ -1809,7 +1815,7 @@ function renderSteam() {
   const signedIn = state.config.auth === "steam";
   const last = state.steam.last_sync;
   const status = el("p", { class: "hint", id: "steam-status" },
-    last ? `Last sync ${new Date(last.at).toLocaleString()}: ${last.unlocked} unlocked, ${last.added} newly ticked.` : "Not synced yet.");
+    last ? `Last sync ${new Date(last.at).toLocaleString(state.language)}: ${last.unlocked} unlocked, ${last.added} newly ticked.` : "Not synced yet.");
   const input = el("input", { type: "text", inputmode: "numeric", placeholder: "SteamID64 (7656119…)", value: state.steamId || "", "aria-label": "SteamID64" });
   const save = el("button", { type: "button", onclick: async () => {
     try {
@@ -1846,10 +1852,50 @@ function renderSteam() {
     el("div", { class: "buttons" }, sync), status, (last && tickedList(last.ticked)) || "");
 }
 
+// ---------- language ----------
+
+// The languages the page offers: English plus every translation the pack ships.
+function packLanguages(pack) {
+  return ["en", ...(pack.languages || []).filter((lang, i, all) => lang && lang !== "en" && all.indexOf(lang) === i)];
+}
+
+function languageName(code) {
+  try {
+    const name = new Intl.DisplayNames([code], { type: "language" }).of(code);
+    if (name) return name;
+  } catch (_) { /* unknown tag or no Intl.DisplayNames */ }
+  return code;
+}
+
+// Chooses the language (saved, browser's exact match, else English), shows the selector when
+// the pack has another language, and fetches the catalogue; a failed fetch warns and stays English.
+async function applyLanguage(pack) {
+  const available = packLanguages(pack);
+  const language = pickLanguage(remembered("cairn:lang"), navigator.languages || [navigator.language], available);
+  state.language = language;
+  state.catalogue = null;
+  const select = $("#language-select");
+  $("#language-wrap").hidden = available.length < 2;
+  select.replaceChildren(...available.map((code) => el("option", { value: code }, languageName(code))));
+  select.value = language;
+  document.documentElement.lang = language;
+  if (language === "en") return;
+  try {
+    state.catalogue = await api("GET", `${modeUrl()}/i18n/${encodeURIComponent(language)}`);
+  } catch (err) {
+    console.warn(`Could not load the ${language} translation; showing English.`, err);
+    state.language = "en";
+    select.value = "en";
+    document.documentElement.lang = "en";
+  }
+}
+
 async function loadPack(ref) {
   const [gameId, modeId] = ref.split("/");
   state.pack = await api("GET", `/api/games/${encodeURIComponent(gameId)}/modes/${encodeURIComponent(modeId)}`);
   applyGameLook(state.pack.game);
+  await applyLanguage(state.pack);
+  if (state.catalogue) localise(state.pack, state.catalogue);
   state.categories = new Map(state.pack.categories.map((c) => [c.id, c]));
   const view = loadView();
   // Categories added to the pack since the view was saved get their default
@@ -1992,6 +2038,10 @@ async function init() {
   for (const b of document.querySelectorAll("#view-tabs button")) {
     b.addEventListener("click", () => setView(b.dataset.view));
   }
+  $("#language-select").addEventListener("change", (e) => {
+    remember("cairn:lang", e.target.value);
+    location.reload();
+  });
   $("#spoiler-select").addEventListener("change", (e) => {
     const target = e.target.value;
     if (levelIndex(target) > levelIndex(state.reveal)

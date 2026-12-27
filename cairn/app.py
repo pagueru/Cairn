@@ -859,7 +859,7 @@ def create_app(
     def asset_version() -> str:
         """Short hash of the UI files, so their URLs change whenever they do."""
         digest = hashlib.sha256()
-        for name in ("app.js", "style.css"):
+        for name in ("app.js", "i18n.js", "style.css"):
             digest.update((web_dir / name).read_bytes())
         return digest.hexdigest()[:12]
 
@@ -868,8 +868,11 @@ def create_app(
         # Cache-Control headers existed) can't serve it for the new address.
         v = asset_version()
         html = (web_dir / "index.html").read_text(encoding="utf-8")
-        return html.replace('href="style.css"', f'href="style.css?v={v}"').replace(
-            'src="app.js"', f'src="app.js?v={v}"')
+        return (
+            html.replace('href="style.css"', f'href="style.css?v={v}"')
+            .replace('src="i18n.js"', f'src="i18n.js?v={v}"')
+            .replace('src="app.js"', f'src="app.js?v={v}"')
+        )
 
     @app.get("/")
     def index() -> HTMLResponse:
