@@ -20,6 +20,7 @@ const state = {
   visible: new Set(), // category ids shown on the map
   variant: "",
   hideFound: false,
+  hideLater: true, // hide pins in regions past the reveal level
   editMode: false,
   moving: null, // marker key being relocated
   layers: new Map(), // marker key -> Leaflet layer
@@ -90,7 +91,7 @@ function storageKey() {
 function saveView() {
   try {
     localStorage.setItem(storageKey(), JSON.stringify({
-      visible: [...state.visible], known: [...state.categories.keys()], variant: state.variant, hideFound: state.hideFound, mapId: state.mapId, view: state.view,
+      visible: [...state.visible], known: [...state.categories.keys()], variant: state.variant, hideFound: state.hideFound, hideLater: state.hideLater, mapId: state.mapId, view: state.view,
     }));
   } catch (_) { /* storage unavailable */ }
 }
@@ -613,6 +614,7 @@ function isShown(marker) {
 
 function renderMarkers() {
   if (!map) return;
+  $("#hide-later-wrap").hidden = !(state.pack.spoiler_areas || []).some((a) => isHidden(a.spoiler));
   // A popup open now (say, one just opened before the zoom crossed into pins) stays open.
   const open = [...state.layers].find(([, layer]) => layer.isPopupOpen());
   markerLayer.clearLayers();
@@ -854,6 +856,7 @@ function renderSidebar() {
     sel.value = state.variant;
   }
   $("#hide-found").checked = state.hideFound;
+  $("#hide-later").checked = state.hideLater;
 
   const spoilers = state.pack.spoilers;
   const hasAreas = (state.pack.spoiler_areas || []).length > 0;
@@ -1029,9 +1032,10 @@ function isHidden(spoiler) {
   return spoiler != null && levelIndex(spoiler) > levelIndex(state.reveal);
 }
 
-// A pin in a region that opens later stays out of sight unless it is already marked found.
+// A pin in a region that opens later stays out of sight unless it is already marked found or
+// the player turned that hiding off.
 function isSpoilerHidden(marker) {
-  return isHidden(marker.spoiler) && !state.found.has(doneKey(marker));
+  return state.hideLater && isHidden(marker.spoiler) && !state.found.has(doneKey(marker));
 }
 
 // Redraw any open search results after the reveal level changed.
@@ -1888,6 +1892,7 @@ async function loadPack(ref) {
     .map((c) => c.id));
   state.variant = view && state.pack.variant && state.pack.variant.values.includes(view.variant) ? view.variant : "";
   state.hideFound = Boolean(view && view.hideFound);
+  state.hideLater = !(view && view.hideLater === false);  // on unless turned off
   const mapIds = state.pack.maps.map((m) => m.id);
   state.mapId = view && mapIds.includes(view.mapId) ? view.mapId : (mapIds[0] || null);
   state.view = view && ["checklist", "history"].includes(view.view) ? view.view : "map";
@@ -1998,6 +2003,7 @@ async function init() {
   });
   $("#variant-select").addEventListener("change", (e) => { state.variant = e.target.value; saveView(); renderMarkers(); });
   $("#hide-found").addEventListener("change", (e) => { state.hideFound = e.target.checked; saveView(); renderMarkers(); });
+  $("#hide-later").addEventListener("change", (e) => { state.hideLater = e.target.checked; saveView(); renderMarkers(); refreshSearchResults(); });
   $("#show-all").addEventListener("click", () => { state.visible = new Set(state.categories.keys()); saveView(); renderSidebar(); renderProgress(); renderMarkers(); });
   $("#show-none").addEventListener("click", () => { state.visible = new Set(); saveView(); renderSidebar(); renderProgress(); renderMarkers(); });
   setupBackup();
