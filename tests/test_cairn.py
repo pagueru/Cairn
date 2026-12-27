@@ -251,6 +251,28 @@ def test_translation_broken_file_is_ignored(client, packs, caplog):
     assert client.get(f"{BASE}/i18n/pt-BR").json() == {"marker:forage/leek": {"name": "Alho"}}
 
 
+def test_translation_file_with_bom_is_read(client, packs):
+    d = packs / "valley" / "main" / "i18n"; d.mkdir()
+    (d / "pt-BR.json").write_text('{"marker:forage/leek": {"name": "Alho"}}', encoding="utf-8-sig")
+    assert client.get(f"{BASE}/i18n/pt-BR").json() == {"marker:forage/leek": {"name": "Alho"}}
+
+
+def test_translation_drops_unencodable_text_and_deep_json(client, packs, caplog):
+    d = packs / "valley" / "main" / "i18n"; d.mkdir()
+    (d / "pt-BR.json").write_text(
+        '{"marker:forage/leek": {"name": "Alho", "notes": "a\\ud800"}, "bad\\ud800": {"name": "x"}}',
+        encoding="utf-8",
+    )
+    with caplog.at_level("WARNING"):
+        r = client.get(f"{BASE}/i18n/pt-BR")
+    assert r.status_code == 200 and r.json() == {"marker:forage/leek": {"name": "Alho"}}
+    (d / "pt-BR.json").write_text("[" * 5000 + "]" * 5000, encoding="utf-8")
+    with caplog.at_level("WARNING"):
+        r = client.get(f"{BASE}/i18n/pt-BR")
+    assert r.status_code == 200 and r.json() == {}
+    assert any("pt-BR.json" in m for m in caplog.messages)
+
+
 def test_translation_ignores_bad_entries_and_fields(client, packs):
     d = packs / "valley" / "main" / "i18n"; d.mkdir()
     (d / "pt-BR.json").write_text(json.dumps({
@@ -271,7 +293,8 @@ def test_translation_unknown_language_is_404(client, packs):
     d = packs / "valley" / "main" / "i18n"; d.mkdir()
     (d / "pt-BR.json").write_text("{}", encoding="utf-8")
     assert client.get(f"{BASE}/i18n/fr").status_code == 404
-    assert client.get(f"{BASE}/i18n/..%2Fmode").status_code == 404
+    r = client.get(f"{BASE}/i18n/..%5Cmode")
+    assert r.status_code == 404 and "translation for valley/main" in r.json()["detail"]
     assert client.get(f"{BASE}/i18n/pt-BR.local").status_code == 404
 
 
@@ -280,7 +303,7 @@ def test_pack_without_translations_lists_none(client):
     assert client.get(f"{BASE}/i18n/pt-BR").status_code == 404
 
 
-def test_translation_does_not_change_the_pack(client, packs):
+def test_translation_does_not_change_the_pack(client, packs, tmp_path):
     before = {k: v for k, v in client.get(BASE).json().items() if k != "languages"}
     keys_before = load_game(packs / "valley").modes["main"].tracked_keys()
     d = packs / "valley" / "main" / "i18n"; d.mkdir()
@@ -290,7 +313,8 @@ def test_translation_does_not_change_the_pack(client, packs):
         "marker:forage/leek": {"name": "Alho"},
         "check:story/move-in": {"name": "Entrar"},
     }), encoding="utf-8")
-    after = client.get(BASE).json()
+    fresh = TestClient(create_app(packs, tmp_path / "fresh.db", editing=True))
+    after = fresh.get(BASE).json()
     assert after["languages"] == ["pt-BR"]
     assert {k: v for k, v in after.items() if k != "languages"} == before
     assert load_game(packs / "valley").modes["main"].tracked_keys() == keys_before

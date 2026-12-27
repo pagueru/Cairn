@@ -40,11 +40,20 @@ def languages(mode_dir: Path) -> list[str]:
     return sorted(found)
 
 
+def _utf8_ok(text: str) -> bool:
+    """False for text JSON can carry but UTF-8 cannot, such as lone surrogates."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _read_file(path: Path) -> dict[str, dict[str, str]]:
     """One translation file as {key: {field: text}}; a broken file is logged and counts as empty."""
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError) as e:
         log.warning("%s: translation ignored: %s", path, e)
         return {}
     if not isinstance(raw, dict):
@@ -52,12 +61,12 @@ def _read_file(path: Path) -> dict[str, dict[str, str]]:
         return {}
     out: dict[str, dict[str, str]] = {}
     for key, entry in raw.items():
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or not _utf8_ok(key):
             continue
         fields = {
             field: value
             for field, value in entry.items()
-            if field in FIELDS and isinstance(value, str) and value.strip()
+            if field in FIELDS and isinstance(value, str) and value.strip() and _utf8_ok(value)
         }
         if fields:
             out[key] = fields
