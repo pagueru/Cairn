@@ -3,11 +3,12 @@
 // The page never sends translated text back: forms read english(), and localiseMarker()
 // re-applies the catalogue to what the server returns after a create, edit or move.
 
-// The saved language if available, else the browser's first exact match, else English.
+// The saved language if available, else English if the browser prefers it, else the browser's first exact match.
 function pickLanguage(saved, browserLanguages, available) {
   const offered = Array.isArray(available) ? available : [];
   if (saved && offered.includes(saved)) return saved;
   for (const language of browserLanguages || []) {
+    if (/^en(-|$)/i.test(language)) return "en";
     if (offered.includes(language)) return language;
   }
   return "en";

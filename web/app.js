@@ -1973,8 +1973,6 @@ function applyInterface(table) {
 
 // ---------- language ----------
 
-// ---------- language ----------
-
 // Dates and name sorting use the chosen language when it isn't English; in English the browser's own locale.
 function pageLocale() {
   return state.language && state.language !== "en" ? state.language : undefined;

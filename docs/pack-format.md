@@ -265,9 +265,13 @@ A translation file is a JSON object keyed by the pack's keys, each with the fiel
 
 Only these fields are read; other keys are ignored. A field that is missing, not a string, or blank is ignored too, so the public file's text, then the English text, shows instead. In `pt-BR.local.json` each field wins over the public `pt-BR.json` field by field. Translation text is plain text, never HTML.
 
+A translation stays until its file changes: it is applied on top of the English text each time the pack loads, so editing a translated pin's `name` or `notes` in the app changes the English text, and the page keeps showing the translation from the file.
+
 Translations never change the pack or progress: item keys, save facts and marker files stay as they are. Game names, map names, credits, licences and links stay in English. A broken translation file is logged and ignored, and the page falls back to English.
 
 The mode route (`GET /api/games/<game-id>/modes/<mode-id>`) lists the mode's `languages`, and `GET /api/games/<game-id>/modes/<mode-id>/i18n/<lang>` serves one language's catalogue (404 for a language the mode does not have). Never commit a `.local.json` file: `.gitignore` covers `packs/*/*/i18n/*.local.json`, and pack updates never ship or replace one. A translation file's name must be a valid language tag: two or three letters, an optional script of four letters, and an optional region of two letters or three digits (`pt-BR`, `es`, `zh-Hant`, `es-419`). A file named otherwise, such as `pt_BR.json` or `pt-BR-old`, is ignored with a warning in the log.
+
+The page's own interface text lives in `web/i18n/<lang>.json`: a flat JSON object keyed by the English phrase, such as `{"Save": "Salvar"}`. A phrase that is missing or empty stays in English.
 
 ## Spoiler hiding
 
