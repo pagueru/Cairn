@@ -20,6 +20,9 @@ spawns mallards and Pekin ducks alike. SPAWN_GROUPS below says which entries eac
 group can produce; groups for poisoned, rabid, spirit or generic animals are left
 out on purpose, and so are the legendary animals, which have their own map markers.
 The legendary fish have no points in hm.json; they keep their own pins.
+
+The red swamp crayfish has no spawn group either: its points are the crayfish holes of
+data/singleplayer.json, the one Story mode list used here.
 """
 
 from __future__ import annotations
@@ -152,6 +155,9 @@ SPAWN_GROUPS = {
 HORSE_PREFIX = "ANIMAL_HORSE_WILD_"
 # data/plants.json keys that differ from the compendium plant ids (checklists/plants.yaml).
 PLANT_IDS = {"black_berry": "blackberry", "black_currant": "blackcurrant", "wild_carrots": "wild-carrot"}
+# data/singleplayer.json group with the red swamp crayfish's holes.
+CRAYFISH_HOLES = "sp_crayfish_holes"
+
 # data/hm.json "fish" keys -> compendium fish item ids (checklists/fish.yaml).
 FISH = {
     "fish_bluegill": ["bluegill"],
@@ -209,6 +215,11 @@ def main(rdomap: Path, packs: Path) -> None:
     for group, items in SPAWN_GROUPS.items():
         for item in items:
             animals.setdefault(item, []).extend((p["x"], p["y"]) for p in spawns.get(group, []))
+    story = json.loads((rdomap / "data" / "singleplayer.json").read_text(encoding="utf-8"))
+    holes = next((g["locations"] for g in story if g["key"] == CRAYFISH_HOLES), [])
+    if not holes:
+        sys.exit(f"singleplayer.json: no {CRAYFISH_HOLES}")
+    animals["red-swamp-crayfish"] = [(p["x"], p["y"]) for p in holes]
     write(out / "animals.locations.json", animals, checklist_ids(out / "animals.yaml"))
 
     horses: dict[str, list] = {}
