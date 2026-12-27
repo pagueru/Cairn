@@ -69,8 +69,8 @@ trappers, which the Story scripts name by region instead (see Trappers above). P
 
 ## Compendium spawn locations (used)
 
-`tools/import_rdr2_compendium_locations.py` reads two more RDOMap files (Unlicense, commit
-`edae49df`, 2026-11-14) into `packs/rdr2/story/checklists/{animals,horses,plants}.locations.json`:
+`tools/import_rdr2_compendium_locations.py` reads three more RDOMap files (Unlicense, commit
+`edae49df`, 2026-11-14) into `packs/rdr2/story/checklists/{animals,horses,plants,fish}.locations.json`:
 
 - `data/animal_spawns.json`: 152 spawn groups, about 71,000 static spawn points (`x` = lat,
   `y` = lng, Cairn's RDR2 map units). A group is a kind of spawn point, not a species
@@ -80,7 +80,15 @@ trappers, which the Story scripts name by region instead (see Trappers above). P
   146 of 178 animals and 10 of 19 horse breeds (the `ANIMAL_HORSE_WILD_*` groups) get points.
 - `data/plants.json`: 31 plants, about 6,300 points; 30 match the story compendium (the
   Online-only one is skipped). Orchids are not in it; they have their own markers.
+- `data/hm.json`: its `"fish"` group holds 15 common fish, 2,488 points as `lat`/`lng`.
+  RDOMap hands them straight to its heatmap on the same map as the other files, so they are
+  in the same units: every point falls inside the map bounds (`[-144, 0]` to `[0, 176]`), 14
+  of the 15 legendary fish pins have a point within 1 unit, and half the points sit within
+  0.25 units of an animal spawn from `animal_spawns.json`. The importer's `FISH` table maps
+  the 15 keys to compendium fish ids; all 15 are common fish in `fish.yaml`. Legendary fish
+  have no points there and keep their pins. After merging, 2,482 points.
 
 These are **Red Dead Online** spawns. The world is the same as Story mode and most spawns
 match, but not all (Online has no Guarma). Points within 0.25 map units of one another are
-merged (about 23 pixels at the closest zoom), which leaves about 75,000 animal points.
+merged (about 23 pixels at the closest zoom), which leaves about 75,000 animal points and
+2,482 fish points.
