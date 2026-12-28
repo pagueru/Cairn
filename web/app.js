@@ -1118,8 +1118,16 @@ function setupSidebarToggle() {
 
 const SETTINGS_KEY = "cairn:settings-open";
 
+let sidebarScroll = 0; // where the sidebar was before Settings took its place
+
+// Open, Settings replaces what is under the search box, so the sidebar is the only thing that scrolls.
 function openSettings(open) {
+  const sidebar = $("#sidebar");
+  const was = sidebar.classList.contains("settings-open");
+  if (open && !was) sidebarScroll = sidebar.scrollTop;
+  sidebar.classList.toggle("settings-open", open);
   $("#settings-body").hidden = !open;
+  if (open !== was) sidebar.scrollTop = open ? 0 : sidebarScroll;
   $("#settings-toggle").setAttribute("aria-expanded", String(open));
 }
 
