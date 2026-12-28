@@ -504,7 +504,7 @@ function applyStyle() {
 function renderStylePicker() {
   const cfg = currentMap();
   const styles = cfg ? cfg.styles || [] : [];
-  $("#style-wrap").hidden = !styles.length || state.view !== "map";
+  $("#style-wrap").hidden = !styles.length || !mapShown();
   if (!styles.length) return;
   const sel = $("#style-select");
   // On an image map the first choice is the image alone.
@@ -701,6 +701,7 @@ async function toggleFound(marker) {
   renderWhereBlock();
   renderProgress();
   renderNearby();
+  if (state.view === "checklist") renderChecklists();  // it is open beside the map
 }
 
 function renderProgress() {
@@ -836,14 +837,14 @@ function renderSidebar() {
     b.hidden = !tabs[b.dataset.view];
     b.setAttribute("aria-pressed", String(b.dataset.view === state.view));
   }
-  $("#map-controls").hidden = maps.length === 0 || state.view !== "map";
-  $("#map-wrap").hidden = maps.length < 2 || state.view !== "map";
+  $("#map-controls").hidden = !mapShown();
+  $("#map-wrap").hidden = maps.length < 2 || !mapShown();
   renderStylePicker();
   $("#map-select").replaceChildren(...maps.map((m) => el("option", { value: m.id }, m.name)));
   if (state.mapId) $("#map-select").value = state.mapId;
 
   const variant = state.pack.variant;
-  $("#variant-wrap").hidden = !variant || state.view !== "map";
+  $("#variant-wrap").hidden = !variant || !mapShown();
   if (variant) {
     $("#variant-label").textContent = variant.label;
     const sel = $("#variant-select");
@@ -1032,6 +1033,19 @@ function isHidden(spoiler) {
   return spoiler !== null && levelIndex(spoiler) > levelIndex(state.reveal);
 }
 
+// The checklist opens beside the map, or in its place: this browser's choice, and always in its
+// place where both don't fit.
+const LIST_PLACE_KEY = "cairn:checklist-place";
+const roomForBoth = window.matchMedia("(min-width: 1000px)");
+
+function listBeside() {
+  return roomForBoth.matches && state.pack.maps.length > 0 && remembered(LIST_PLACE_KEY) !== "full";
+}
+
+function mapShown() {
+  return state.pack.maps.length > 0 && (state.view === "map" || (state.view === "checklist" && listBeside()));
+}
+
 function setView(view) {
   state.view = view;
   saveView();
@@ -1049,9 +1063,10 @@ function applyView() {
   const showHistory = state.view === "history";
   $("#checklist").hidden = !showList;
   $("#history").hidden = !showHistory;
-  $("#map").hidden = showList || showHistory || !hasMaps;
+  document.body.classList.toggle("list-beside", showList && listBeside());
+  $("#map").hidden = !mapShown();
   $("#no-map").hidden = showList || showHistory || hasMaps;
-  if (!showList && !showHistory && map) map.invalidateSize();
+  if (mapShown() && map) map.invalidateSize();
   if (showList) renderChecklists();
   if (showHistory) renderHistory();
 }
@@ -1121,6 +1136,17 @@ function setupSettings() {
     remember(THEME_KEY, e.target.value);
     applyTheme(state.pack.game.theme || {});
   });
+  $("#list-place-select").value = remembered(LIST_PLACE_KEY) === "full" ? "full" : "beside";
+  $("#list-place-select").addEventListener("change", (e) => {
+    remember(LIST_PLACE_KEY, e.target.value);
+    redrawView();
+  });
+  roomForBoth.addEventListener("change", redrawView);
+}
+
+// The same view again, after what decides its layout changed.
+function redrawView() {
+  if (state.pack) setView(state.view);
 }
 
 // The names follow the language on screen; the game's own colours come first.
@@ -1453,7 +1479,7 @@ function clearWhere() {
 // The checklist's "Show where to find it on the map" link: turns the entry on, switches to the
 // map and fits its spots.
 function showLocations(list, item) {
-  if (state.view !== "map") setView("map");
+  if (!mapShown()) setView("map");
   document.body.classList.remove("sidebar-open");
   turnOnWhere(list, item, { fit: true });
 }
@@ -1616,7 +1642,7 @@ function renderWhereGroups() {
 
 function renderWhereBlock() {
   const root = $("#where");
-  const lists = state.pack && state.view === "map" && state.pack.maps.length ? whereLists() : [];
+  const lists = state.pack && mapShown() ? whereLists() : [];
   const show = lists.length > 0;
   root.hidden = !show;
   if (!show) {
@@ -1869,8 +1895,17 @@ function renderChecklists() {
   const root = $("#checklist");
   const open = new Set([...root.querySelectorAll("details[open]")].map((d) => d.dataset.key));
   const firstRender = !root.childElementCount;
+  // The pin of each entry that has one (a category's pins can belong to a checklist).
+  const pins = new Map();
+  for (const marker of state.pack.markers) {
+    if (ownerOf(marker.category) && !pins.has(doneKey(marker))) pins.set(doneKey(marker), marker);
+  }
   const summary = state.summary.checklists || {};
-  root.replaceChildren(...state.pack.checklists.map((list) => {
+  const head = listBeside() ? el("div", { class: "checklist-head" }, el("span", {}, t("Checklist")), el("button", {
+    type: "button", id: "checklist-close", "aria-label": t("Close the checklist"), title: t("Close the checklist"),
+    onclick: () => { setView("map"); document.querySelector('#view-tabs [data-view="checklist"]').focus(); },
+  }, "×")) : "";
+  root.replaceChildren(head, ...state.pack.checklists.map((list) => {
     const ls = summary[list.id] || { done: 0, total: 0, sections: {} };
     return el("section", { class: "list", id: `list-${list.id}` },
       el("h2", {}, list.name, el("span", { class: "count" }, `${ls.done} / ${ls.total}`)),
@@ -1919,6 +1954,9 @@ function renderChecklists() {
               secret || !(list.located || []).includes(item.id) || !state.pack.maps.length ? null
                 : el("button", { type: "button", class: "link where-button", onclick: () => showLocations(list, item) },
                   t("Show where to find it on the map")),
+              secret || !pins.has(item.key) ? null
+                : el("button", { type: "button", class: "link where-button marker-button", onclick: () => showMarker(pins.get(item.key)) },
+                  t("Show on the map")),
               secret ? null : noteBox(item.key));
           })));
       }));
@@ -2337,7 +2375,7 @@ async function renderHistory() {
 }
 
 function showMarker(marker) {
-  if (state.view !== "map") setView("map");
+  if (!mapShown()) setView("map");
   if (!state.visible.has(marker.category)) toggleCategory(marker.category);
   if (marker.map !== state.mapId) {
     $("#map-select").value = marker.map;
@@ -2727,7 +2765,11 @@ async function init() {
   });
   $("#edit-wrap").hidden = !canEdit();
   for (const b of document.querySelectorAll("#view-tabs button")) {
-    b.addEventListener("click", () => setView(b.dataset.view));
+    b.addEventListener("click", () => {
+      const view = b.dataset.view;
+      // Beside the map, the Checklist tab also closes it.
+      setView(view === "checklist" && state.view === view && listBeside() ? "map" : view);
+    });
   }
   $("#language-select").addEventListener("change", (e) => {
     remember("cairn:lang", e.target.value);
