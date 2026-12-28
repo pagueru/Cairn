@@ -11,9 +11,9 @@ const context = vm.createContext({});
 vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: "web/where.js" });
 const { WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots,
   wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden, whereInPolygon, whereInHiddenRegion,
-  whereAreas, whereHeatPoints, whereHeatStops, whereHeatLookup, WHERE_HEAT_DARK, WHERE_HEAT_LIGHT } =
+  whereAreas, whereHeatPoints, whereHeatLookup, whereHeatReference, WHERE_HEAT_STOPS, WHERE_HEAT_MAX_ALPHA } =
   vm.runInContext(
-    "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots, wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden, whereInPolygon, whereInHiddenRegion, whereAreas, whereHeatPoints, whereHeatStops, whereHeatLookup, WHERE_HEAT_DARK, WHERE_HEAT_LIGHT })",
+    "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots, wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden, whereInPolygon, whereInHiddenRegion, whereAreas, whereHeatPoints, whereHeatLookup, whereHeatReference, WHERE_HEAT_STOPS, WHERE_HEAT_MAX_ALPHA })",
     context,
   );
 
@@ -500,15 +500,38 @@ assert.deepEqual(plain(whereHeatPoints(heatEntries, "m1", new Set(), [newAustin]
 assert.deepEqual(plain(whereHeatPoints(heatEntries, "m2", new Set(), [])), [[5, 5]]);
 assert.deepEqual(plain(whereHeatPoints([], "m1", new Set(), [])), []);
 
-// The heat palette follows the page background: light pages get deeper tones, dark ones glow.
-assert.equal(whereHeatStops("#e9ecef"), WHERE_HEAT_LIGHT);
-assert.equal(whereHeatStops("#111418"), WHERE_HEAT_DARK);
-assert.equal(whereHeatStops("#"), WHERE_HEAT_DARK);
-assert.notEqual(WHERE_HEAT_LIGHT[0][1], WHERE_HEAT_DARK[0][1]);
-const lookup = whereHeatLookup(WHERE_HEAT_DARK);
+// Heat colours: one ramp for the beige map, transparent at zero, no alpha floor on the edge,
+// and capped opacity so the terrain stays readable under the hottest colour.
+assert.equal(WHERE_HEAT_STOPS.length, 5);
+assert.equal(WHERE_HEAT_STOPS[0][1], "#1d4ed8");
+assert.equal(WHERE_HEAT_MAX_ALPHA, 0.6);
+const lookup = whereHeatLookup();
 assert.equal(lookup.length, 256 * 4);
-assert.deepEqual(plain(Array.from(lookup.slice(0, 4))), [0, 0, 0, 0]);  // no intensity, no colour
+assert.deepEqual(plain(Array.from(lookup.slice(0, 4))), [0, 0, 0, 0]);
+assert.ok(lookup[1 * 4 + 3] <= 8);  // no 0.12 floor halo (index 1 would have been 30)
 assert.ok(lookup[255 * 4 + 3] > lookup[32 * 4 + 3]);  // denser is more opaque
+assert.ok(lookup[255 * 4 + 3] <= Math.ceil(255 * 0.6));  // capped around 0.6
+
+// Normalisation uses a high percentile of the drawn intensities: many points keep most of
+// the map below full colour (only the densest few per cent reach red)...
+const many = new Array(1000);
+for (let i = 0; i < 1000; i++) many[i] = i < 900 ? 150 : i < 950 ? 200 : i < 970 ? 240 : 255;
+const refMany = whereHeatReference(many, 0.95);
+assert.equal(refMany, 200);
+assert.ok(refMany < 255);
+let full = 0;
+for (let i = 0; i < 1000; i++) if (many[i] >= refMany) full++;
+assert.ok(full <= 1000 * 0.1, `${full} of 1000 pixels reached full colour`);
+// ...while a rare entry with few, low points still maps its peak to a visible colour.
+const few = new Array(100);
+for (let i = 0; i < 100; i++) few[i] = 1 + (i % 20);
+const refFew = whereHeatReference(few, 0.97);
+assert.ok(refFew > 0);
+let peak = 0;
+for (let i = 0; i < 100; i++) peak = Math.max(peak, few[i]);
+assert.ok(peak >= refFew);
+assert.ok(Math.round((255 * peak) / refFew) >= 255);
+assert.equal(whereHeatReference(new Array(16).fill(0), 0.97), 0);
 
 // Drawing in heat mode keeps habitat areas and drops the point dots; in points mode both show.
 context.state = {

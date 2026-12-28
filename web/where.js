@@ -202,26 +202,12 @@ function whereHeatPoints(active, mapId, hidden, regions) {
   return out;
 }
 
-// Colour ramps for the heat map: brighter tones over a dark page, deeper ones over a light
-// page, so the heat stays readable in both themes.
-const WHERE_HEAT_DARK = [
-  [0, "#38bdf8"], [0.35, "#22c55e"], [0.6, "#facc15"], [0.8, "#f97316"], [1, "#ef4444"],
+// Colour ramp for the heat map: the map background is beige in every theme, so one ramp
+// works in both. Low density is blue, the densest areas reach red.
+const WHERE_HEAT_STOPS = [
+  [0, "#1d4ed8"], [0.35, "#15803d"], [0.6, "#ca8a04"], [0.8, "#c2410c"], [1, "#b91c1c"],
 ];
-const WHERE_HEAT_LIGHT = [
-  [0, "#1d4ed8"], [0.35, "#15803d"], [0.6, "#a16207"], [0.8, "#c2410c"], [1, "#b91c1c"],
-];
-
-function whereRelativeLuminance(hex) {
-  const match = /^#([0-9a-f]{6})$/i.exec(String(hex || "").trim());
-  if (!match) return 0;
-  const channels = [0, 2, 4].map((i) => parseInt(match[1].slice(i, i + 2), 16) / 255)
-    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-}
-
-function whereHeatStops(bg) {
-  return whereRelativeLuminance(bg) > 0.5 ? WHERE_HEAT_LIGHT : WHERE_HEAT_DARK;
-}
+const WHERE_HEAT_MAX_ALPHA = 0.6;
 
 function whereHexRgb(hex) {
   const match = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
@@ -229,10 +215,11 @@ function whereHexRgb(hex) {
   return [0, 2, 4].map((i) => parseInt(match[1].slice(i, i + 2), 16));
 }
 
-// 256 RGBA entries for intensities 0..255; the heat canvas accumulates alpha as intensity.
-function whereHeatLookup(stops) {
+// 256 RGBA entries for intensities 0..255; tamely rises from transparent (no halo) to
+// WHERE_HEAT_MAX_ALPHA so the terrain stays readable under the hottest colour.
+function whereHeatLookup(stops = WHERE_HEAT_STOPS, maxAlpha = WHERE_HEAT_MAX_ALPHA) {
   const out = new Uint8ClampedArray(256 * 4);
-  const colours = (stops || WHERE_HEAT_DARK).map(([at, hex]) => ({ at, rgb: whereHexRgb(hex) }));
+  const colours = stops.map(([at, hex]) => ({ at, rgb: whereHexRgb(hex) }));
   for (let i = 1; i < 256; i++) {
     const t = i / 255;
     let hi = 0;
@@ -243,7 +230,32 @@ function whereHeatLookup(stops) {
     out[i * 4] = Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * k);
     out[i * 4 + 1] = Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * k);
     out[i * 4 + 2] = Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * k);
-    out[i * 4 + 3] = Math.round(255 * Math.min(0.86, 0.12 + t * 0.9));
+    out[i * 4 + 3] = Math.round(255 * maxAlpha * Math.pow(t, 0.55));
   }
   return out;
+}
+
+// The intensity that maps to full colour: a high percentile of the nonzero readings,
+// not the maximum, so a dense cluster sets the top and isolated peaks do not wash out
+// the rest. 0 when nothing was drawn or every reading is zero.
+function whereHeatReference(values, percentile = 0.97) {
+  let max = 0, kept = 0;
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (v > 0) { kept++; if (v > max) max = v; }
+  }
+  if (!kept || !(max > 0)) return 0;
+  const histogram = new Uint32Array(256);
+  const scale = 255 / max;
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (v > 0) histogram[Math.min(255, Math.round(v * scale))]++;
+  }
+  const wanted = Math.max(1, Math.ceil(kept * percentile));
+  let seen = 0;
+  for (let bin = 0; bin < 256; bin++) {
+    seen += histogram[bin];
+    if (seen >= wanted) return Math.max(1e-9, (bin / 255) * max);
+  }
+  return max;
 }

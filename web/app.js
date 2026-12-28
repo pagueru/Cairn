@@ -41,10 +41,12 @@ let whereQuery = ""; // the block's search, in memory only
 let whereGroupChoice = {}; // the reader's explicit group switches, { id: true|false }
 let whereDisplay = "heat"; // "heat" draws the summed heat map; "points" draws the dots
 let whereHeatCanvas = null; // the single canvas summing the active entries' visible points
-let whereHeatLow = null; // half-size intensity canvas reused on each draw
-let whereHeatFrame = 0; // pending animation frame after map movement
-let whereHeatLookupBg = null; // page background the heat palette was built for
-let whereHeatLookupTable = null;
+let whereHeatLow = null; // half-size colour canvas reused on each draw
+let whereHeatAcc = null; // float density grid, one value per low-resolution pixel
+let whereHeatImage = null; // ImageData reused for the colour grid
+let whereHeatFrame = 0; // pending animation frame after the map settles
+let whereHeatRef = 0; // intensity mapped to full colour, kept while panning
+let whereHeatKey = ""; // data, filters and zoom the reference was computed for
 
 // ---------- helpers ----------
 
@@ -170,7 +172,8 @@ function setupMap() {
   nearbyPanel = null;
   map.on("moveend", renderNearby);
   map.on("zoomend moveend", onMapMoved);
-  map.on("move zoom zoomend moveend resize viewreset", scheduleWhereHeat);
+  map.on("moveend zoomend resize viewreset", scheduleWhereHeat);
+  map.on("zoomstart zoomanim", hideWhereHeat);
   if (nearbyOpen()) openNearby();
   drawWhereLayers();
 }
@@ -1329,7 +1332,7 @@ function whereHiddenRegions(mapId = state.mapId) {
 }
 
 // The chip's hover title counts the spots the reader sees now, not hidden groups or regions.
-function whereTitle(rec, hidden = whereHidden(state.where, whereGroupChoice), regions = whereHiddenRegions()) {
+function whereTitle(rec, hidden = whereHidden(state.where, whereGroupChoice), regions = whereHiddenRegions(rec.map)) {
   if (!rec.points) return t("Loading…");
   const n = whereDotCount(rec, hidden, regions);
   const areas = whereAreas(rec, regions).length;
@@ -1355,7 +1358,7 @@ function detachWhereLayers() {
   for (const rec of state.where) removeWhereLayer(rec);
 }
 
-function drawWhereLayer(rec, hidden = whereHidden(state.where, whereGroupChoice), regions = whereHiddenRegions()) {
+function drawWhereLayer(rec, hidden = whereHidden(state.where, whereGroupChoice), regions = whereHiddenRegions(rec.map)) {
   if (!map || rec.layer || !rec.points || rec.map !== state.mapId) return;
   const showPoints = whereDisplay !== "heat";
   const dots = showPoints ? whereDots(rec, hidden, regions) : [];
@@ -1384,12 +1387,19 @@ function drawWhereLayer(rec, hidden = whereHidden(state.where, whereGroupChoice)
 
 // ---------- where: the combined heat map ----------
 
-const WHERE_HEAT_RADIUS = 16; // CSS pixels: the glow around each point
-const WHERE_HEAT_SCALE = 0.5; // intensity grid resolution, relative to CSS pixels
+const WHERE_HEAT_PAD = 0.35; // extra canvas around the view so a drag shows no blank strip
 
 function removeWhereHeat() {
   if (whereHeatFrame) { cancelAnimationFrame(whereHeatFrame); whereHeatFrame = 0; }
   if (whereHeatCanvas) { whereHeatCanvas.remove(); whereHeatCanvas = null; }
+  whereHeatRef = 0;
+  whereHeatKey = "";
+}
+
+// The animated zoom scales the whole map pane; hiding the canvas until zoomend redraws it
+// avoids a frozen or stretched heat layer mid-animation.
+function hideWhereHeat() {
+  if (whereHeatCanvas) whereHeatCanvas.style.visibility = "hidden";
 }
 
 function whereHeatPane() {
@@ -1416,28 +1426,20 @@ function ensureWhereHeatCanvas() {
   return canvas;
 }
 
-function whereHeatStamp(radius) {
-  const size = Math.max(2, Math.ceil(radius * 2));
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  gradient.addColorStop(0, "rgba(0, 0, 0, 0.55)");
-  gradient.addColorStop(0.45, "rgba(0, 0, 0, 0.28)");
-  gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, size, size);
-  return canvas;
-}
-
-function whereHeatLookupNow() {
-  const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
-  if (bg !== whereHeatLookupBg) {
-    whereHeatLookupBg = bg;
-    whereHeatLookupTable = whereHeatLookup(whereHeatStops(bg));
+// A soft round kernel in low-resolution pixels: offsets and weights for each covered pixel.
+function whereHeatKernel(radius, weight) {
+  const R = Math.max(1, Math.round(radius));
+  const dx = [], dy = [], w = [];
+  for (let y = -R; y <= R; y++) {
+    for (let x = -R; x <= R; x++) {
+      const d = Math.hypot(x, y) / R;
+      if (d >= 1) continue;
+      dx.push(x);
+      dy.push(y);
+      w.push(weight * (d < 0.45 ? 1 : (1 - (d - 0.45) / 0.55) * 0.45));
+    }
   }
-  return whereHeatLookupTable;
+  return { radius: R, dx, dy, w };
 }
 
 function scheduleWhereHeat() {
@@ -1458,7 +1460,8 @@ function refreshWhereHeat() {
 }
 
 // Sums every visible point of the active entries on this map into one canvas anchored to the
-// map pane: it follows drag and zoom, sits below pins and areas, and takes no pointer events.
+// map pane, with a border around the view so drags stay covered. It redraws after the map
+// settles, sits below pins and areas, and takes no pointer events.
 function renderWhereHeat() {
   if (!map) return;
   if (whereDisplay !== "heat") { removeWhereHeat(); return; }
@@ -1468,47 +1471,77 @@ function renderWhereHeat() {
   const size = map.getSize();
   if (!points.length || size.x < 1 || size.y < 1) { removeWhereHeat(); return; }
   const canvas = ensureWhereHeatCanvas();
-  const width = Math.round(size.x), height = Math.round(size.y);
-  if (canvas.width !== width) canvas.width = width;
-  if (canvas.height !== height) canvas.height = height;
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
-  L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
+  canvas.style.visibility = "visible";
+  const padX = Math.round(size.x * WHERE_HEAT_PAD);
+  const padY = Math.round(size.y * WHERE_HEAT_PAD);
+  const cssW = size.x + 2 * padX, cssH = size.y + 2 * padY;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const pixelW = Math.max(1, Math.round(cssW * dpr));
+  const pixelH = Math.max(1, Math.round(cssH * dpr));
+  if (canvas.width !== pixelW) canvas.width = pixelW;
+  if (canvas.height !== pixelH) canvas.height = pixelH;
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+  L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([-padX, -padY]));
 
-  const lw = Math.max(1, Math.ceil(width * WHERE_HEAT_SCALE));
-  const lh = Math.max(1, Math.ceil(height * WHERE_HEAT_SCALE));
+  const zoom = map.getZoom();
+  const minZoom = (currentMap() || {}).min_zoom ?? 0;
+  const z = Math.max(0, zoom - minZoom);
+  const radiusCss = Math.min(24, 8 + z * 2.6);
+  const weight = Math.min(0.4, 0.14 + z * 0.04);
+  const lowScale = Math.min(0.8, 0.5 * Math.sqrt(dpr));
+  const lw = Math.max(1, Math.ceil(cssW * lowScale));
+  const lh = Math.max(1, Math.ceil(cssH * lowScale));
   if (!whereHeatLow) whereHeatLow = document.createElement("canvas");
   if (whereHeatLow.width !== lw) whereHeatLow.width = lw;
   if (whereHeatLow.height !== lh) whereHeatLow.height = lh;
   const lowCtx = whereHeatLow.getContext("2d");
-  lowCtx.clearRect(0, 0, lw, lh);
-  lowCtx.globalCompositeOperation = "lighter";
-  const stamp = whereHeatStamp(Math.max(2, WHERE_HEAT_RADIUS * WHERE_HEAT_SCALE));
-  const r = stamp.width / 2;
+  if (!whereHeatAcc || whereHeatAcc.length !== lw * lh) whereHeatAcc = new Float32Array(lw * lh);
+  const acc = whereHeatAcc;
+  acc.fill(0);
+  const kernel = whereHeatKernel(radiusCss * lowScale, weight);
+  const R = kernel.radius, kdx = kernel.dx, kdy = kernel.dy, kw = kernel.w, kn = kdx.length;
   for (const point of points) {
     const p = map.latLngToContainerPoint(point);
-    const x = p.x * WHERE_HEAT_SCALE, y = p.y * WHERE_HEAT_SCALE;
-    if (x < -r || y < -r || x > lw + r || y > lh + r) continue;
-    lowCtx.drawImage(stamp, x - r, y - r);
+    const x = Math.round((p.x + padX) * lowScale), y = Math.round((p.y + padY) * lowScale);
+    if (x < -R || y < -R || x > lw + R || y > lh + R) continue;
+    for (let k = 0; k < kn; k++) {
+      const xx = x + kdx[k], yy = y + kdy[k];
+      if (xx < 0 || yy < 0 || xx >= lw || yy >= lh) continue;
+      acc[yy * lw + xx] += kw[k];
+    }
   }
-  lowCtx.globalCompositeOperation = "source-over";
-  const pixels = lowCtx.getImageData(0, 0, lw, lh);
+  const key = [
+    state.mapId, zoom, [...hidden].sort().join(","), regions.length,
+    state.where.map((r) => `${r.key}:${r.token ?? 0}:${r.map || ""}:${r.points ? r.points.length : 0}`).join(","),
+  ].join("|");
+  if (key !== whereHeatKey || !whereHeatRef) {
+    whereHeatRef = whereHeatReference(acc, 0.95);
+    if (!whereHeatRef) { removeWhereHeat(); return; }
+    whereHeatKey = key;
+  }
+  if (!whereHeatImage || whereHeatImage.width !== lw || whereHeatImage.height !== lh) {
+    whereHeatImage = lowCtx.createImageData(lw, lh);
+  }
+  const pixels = whereHeatImage;
   const data = pixels.data;
-  const lookup = whereHeatLookupNow();
-  for (let i = 0; i < data.length; i += 4) {
-    const a = data[i + 3];
-    if (!a) continue;
-    const k = a * 4;
-    data[i] = lookup[k];
-    data[i + 1] = lookup[k + 1];
-    data[i + 2] = lookup[k + 2];
-    data[i + 3] = lookup[k + 3];
+  const lookup = whereHeatLookup();
+  const inv = 255 / whereHeatRef;
+  for (let i = 0, j = 0; i < acc.length; i++, j += 4) {
+    const v = acc[i];
+    if (!(v > 0)) { data[j + 3] = 0; continue; }
+    const k = Math.min(255, Math.max(1, Math.round(v * inv))) * 4;
+    data[j] = lookup[k];
+    data[j + 1] = lookup[k + 1];
+    data[j + 2] = lookup[k + 2];
+    data[j + 3] = lookup[k + 3];
   }
   lowCtx.putImageData(pixels, 0, 0);
   const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, width, height);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, pixelW, pixelH);
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(whereHeatLow, 0, 0, width, height);
+  ctx.drawImage(whereHeatLow, 0, 0, pixelW, pixelH);
 }
 
 function drawWhereLayers() {
@@ -1533,10 +1566,10 @@ function redrawWhereLayers(hidden, regions = whereHiddenRegions()) {
 }
 
 // Updates the chips' hover titles after the visible spots change.
-function refreshWhereTitles(hidden, regions = whereHiddenRegions()) {
+function refreshWhereTitles(hidden) {
   for (const rec of state.where) {
     const chip = document.querySelector(`.where-chip[data-chip-key="${CSS.escape(rec.key)}"]`);
-    if (chip) chip.title = whereTitle(rec, hidden, regions);
+    if (chip) chip.title = whereTitle(rec, hidden, whereHiddenRegions(rec.map));
   }
 }
 
