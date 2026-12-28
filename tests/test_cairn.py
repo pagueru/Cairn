@@ -3157,6 +3157,35 @@ def test_local_areas_alone_tolerate_wrong_types_and_need_maps(
     assert c.get(f"{BASE}/locations/story/c").status_code == HTTPStatus.NOT_FOUND
 
 
+def test_item_with_only_empty_groups_is_warned(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An entry whose groups have no points is skipped with a warning, never silently."""
+    checklists = _area_pack(tmp_path / "packs")
+    (checklists / "story.locations.local.json").write_text(
+        json.dumps(
+            {
+                "source": "example.org",
+                "groups": [{"id": "a", "name": "A"}],
+                "items": {
+                    "a": {"groups": {"a": []}},
+                    "b": {"groups": {"a": [[1, 2]]}},
+                },
+            }
+        )
+    )
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="cairn"):
+        mode = load_game(tmp_path / "packs/valley").modes["main"]
+    assert mode.checklists["story"].located == ["b"]
+    assert any(
+        r.name == "cairn"
+        and "story.locations.local.json" in r.getMessage()
+        and "areas need [lat, lng] points; skipped" in r.getMessage()
+        for r in caplog.records
+    )
+
+
 def test_local_groups_are_served(tmp_path: Path) -> None:
     """Named local point groups are served in file order; items without them get an empty list."""
     checklists = _area_pack(tmp_path / "packs")

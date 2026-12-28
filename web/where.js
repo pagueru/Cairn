@@ -67,40 +67,83 @@ function whereHidden(active, choices) {
   return hidden;
 }
 
+// Whether a [lat, lng] point is inside a polygon of [lat, lng] vertices, or on its edge
+// (ray casting; matches cairn/packs.py's _in_polygon).
+function whereInPolygon(point, polygon) {
+  if (!Array.isArray(point) || !Array.isArray(polygon) || polygon.length < 3) return false;
+  const lat = point[0], lng = point[1];
+  let inside = false;
+  for (let i = 0; i < polygon.length; i++) {
+    const [y1, x1] = polygon[i];
+    const [y2, x2] = polygon[(i + 1) % polygon.length];
+    const onEdge = Math.abs((x2 - x1) * (lat - y1) - (y2 - y1) * (lng - x1)) < 1e-9
+      && Math.min(x1, x2) - 1e-9 <= lng && lng <= Math.max(x1, x2) + 1e-9
+      && Math.min(y1, y2) - 1e-9 <= lat && lat <= Math.max(y1, y2) + 1e-9;
+    if (onEdge) return true;
+    if ((y1 > lat) !== (y2 > lat) && lng < ((x2 - x1) * (lat - y1)) / (y2 - y1) + x1) inside = !inside;
+  }
+  return inside;
+}
+
+// Whether a spot falls in one of the regions hidden now (polygons, or spoiler-area objects).
+function whereInHiddenRegion(point, regions) {
+  for (const region of regions || []) {
+    const polygon = Array.isArray(region) ? region : region && region.polygon;
+    if (polygon && whereInPolygon(point, polygon)) return true;
+  }
+  return false;
+}
+
 // The points an entry draws now as [{ point, group }]. An entry with groups draws the points
 // of its groups (its own points would repeat them), skipping any group id in `hidden`; an entry
-// without groups keeps its own points, with group null.
-function whereDots(rec, hidden) {
+// without groups keeps its own points, with group null. Spots inside `regions` are left out.
+function whereDots(rec, hidden, regions) {
   const groups = rec && rec.groups;
   const out = [];
   if (!groups || !groups.length) {
-    for (const point of (rec && rec.points) || []) out.push({ point, group: null });
+    for (const point of (rec && rec.points) || []) {
+      if (!whereInHiddenRegion(point, regions)) out.push({ point, group: null });
+    }
     return out;
   }
   for (const group of groups) {
     if (hidden && hidden.has(group.id)) continue;
-    for (const point of group.points || []) out.push({ point, group });
+    for (const point of group.points || []) {
+      if (!whereInHiddenRegion(point, regions)) out.push({ point, group });
+    }
   }
   return out;
 }
 
 // How many points an entry draws now, without building the list.
-function whereDotCount(rec, hidden) {
+function whereDotCount(rec, hidden, regions) {
   const groups = rec && rec.groups;
-  if (!groups || !groups.length) return ((rec && rec.points) || []).length;
+  const hiddenRegion = (point) => whereInHiddenRegion(point, regions);
+  if (!groups || !groups.length) {
+    const points = (rec && rec.points) || [];
+    return regions && regions.length ? points.filter((point) => !hiddenRegion(point)).length : points.length;
+  }
   let count = 0;
   for (const group of groups) {
-    if (!(hidden && hidden.has(group.id))) count += (group.points || []).length;
+    if (hidden && hidden.has(group.id)) continue;
+    const points = group.points || [];
+    count += regions && regions.length ? points.filter((point) => !hiddenRegion(point)).length : points.length;
   }
   return count;
 }
 
+// The habitat areas of an entry, leaving out those inside the regions hidden now.
+function whereAreas(rec, regions) {
+  const areas = (rec && rec.areas) || [];
+  return regions && regions.length ? areas.filter((area) => !whereInHiddenRegion(area, regions)) : areas;
+}
+
 // Every visible spot of an entry: its drawn points then its habitat areas. Missing lists count
 // as empty; the areas do not depend on hidden groups.
-function whereSpots(rec, hidden) {
+function whereSpots(rec, hidden, regions) {
   const out = [];
-  for (const dot of whereDots(rec, hidden)) out.push(dot.point);
-  for (const area of (rec && rec.areas) || []) out.push(area);
+  for (const dot of whereDots(rec, hidden, regions)) out.push(dot.point);
+  for (const area of whereAreas(rec, regions)) out.push(area);
   return out;
 }
 
@@ -109,12 +152,14 @@ function whereSpots(rec, hidden) {
 // Group ids in `hidden` are skipped. `maxDistance` is one reach for both kinds, or { point, area }.
 // Points win a tie; within a kind the first layer in order wins.
 // `distance(point, at)` gives the spacing, in whichever units the caller measures.
-function nearestWherePoint(layers, at, distance, maxDistance, hidden) {
+// Spots inside `regions` are skipped too.
+function nearestWherePoint(layers, at, distance, maxDistance, hidden, regions) {
   const reach = typeof maxDistance === "number"
     ? { point: maxDistance, area: maxDistance }
     : (maxDistance || {});
   let best = null;
   const consider = (layer, point, kind, group) => {
+    if (whereInHiddenRegion(point, regions)) return;
     const d = distance(point, at);
     if (!(d <= reach[kind])) return;
     const closer = !best || d < best.distance;
@@ -144,4 +189,61 @@ function wherePopupHabitat(hit) {
     label: layer.areasLabel || null,
     source: layer.areasSource || null,
   };
+}
+
+// Every point the heat map sums now: the visible dots of the active entries on one map,
+// after hidden groups and hidden regions.
+function whereHeatPoints(active, mapId, hidden, regions) {
+  const out = [];
+  for (const rec of active || []) {
+    if (!rec || !rec.points || rec.map !== mapId) continue;
+    for (const dot of whereDots(rec, hidden, regions)) out.push(dot.point);
+  }
+  return out;
+}
+
+// Colour ramps for the heat map: brighter tones over a dark page, deeper ones over a light
+// page, so the heat stays readable in both themes.
+const WHERE_HEAT_DARK = [
+  [0, "#38bdf8"], [0.35, "#22c55e"], [0.6, "#facc15"], [0.8, "#f97316"], [1, "#ef4444"],
+];
+const WHERE_HEAT_LIGHT = [
+  [0, "#1d4ed8"], [0.35, "#15803d"], [0.6, "#a16207"], [0.8, "#c2410c"], [1, "#b91c1c"],
+];
+
+function whereRelativeLuminance(hex) {
+  const match = /^#([0-9a-f]{6})$/i.exec(String(hex || "").trim());
+  if (!match) return 0;
+  const channels = [0, 2, 4].map((i) => parseInt(match[1].slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function whereHeatStops(bg) {
+  return whereRelativeLuminance(bg) > 0.5 ? WHERE_HEAT_LIGHT : WHERE_HEAT_DARK;
+}
+
+function whereHexRgb(hex) {
+  const match = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if (!match) return [0, 0, 0];
+  return [0, 2, 4].map((i) => parseInt(match[1].slice(i, i + 2), 16));
+}
+
+// 256 RGBA entries for intensities 0..255; the heat canvas accumulates alpha as intensity.
+function whereHeatLookup(stops) {
+  const out = new Uint8ClampedArray(256 * 4);
+  const colours = (stops || WHERE_HEAT_DARK).map(([at, hex]) => ({ at, rgb: whereHexRgb(hex) }));
+  for (let i = 1; i < 256; i++) {
+    const t = i / 255;
+    let hi = 0;
+    while (hi < colours.length - 1 && colours[hi + 1].at < t) hi++;
+    const a = colours[hi];
+    const b = colours[Math.min(hi + 1, colours.length - 1)];
+    const k = Math.min(1, Math.max(0, (t - a.at) / ((b.at - a.at) || 1)));
+    out[i * 4] = Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * k);
+    out[i * 4 + 1] = Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * k);
+    out[i * 4 + 2] = Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * k);
+    out[i * 4 + 3] = Math.round(255 * Math.min(0.86, 0.12 + t * 0.9));
+  }
+  return out;
 }

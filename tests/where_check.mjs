@@ -10,9 +10,10 @@ const file = path.join(here, "..", "web", "where.js");
 const context = vm.createContext({});
 vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: "web/where.js" });
 const { WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots,
-  wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden } =
+  wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden, whereInPolygon, whereInHiddenRegion,
+  whereAreas, whereHeatPoints, whereHeatStops, whereHeatLookup, WHERE_HEAT_DARK, WHERE_HEAT_LIGHT } =
   vm.runInContext(
-    "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots, wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden })",
+    "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots, wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden, whereInPolygon, whereInHiddenRegion, whereAreas, whereHeatPoints, whereHeatStops, whereHeatLookup, WHERE_HEAT_DARK, WHERE_HEAT_LIGHT })",
     context,
   );
 
@@ -235,12 +236,15 @@ class FakeNode {
 }
 
 context.Node = FakeNode;
+context.whereDisplay = "points";
 context.document = {
   createElement: (tag) => new FakeNode(tag),
   createTextNode: (text) => ({ text }),
 };
 vm.runInContext(
-  `${functionSource(appSource, "el")}\n${functionSource(appSource, "openWhereAt")}\n${functionSource(appSource, "drawWhereLayer")}`,
+  `${functionSource(appSource, "el")}\n${functionSource(appSource, "levelIndex")}\n`
+  + `${functionSource(appSource, "isHidden")}\n${functionSource(appSource, "whereHiddenRegions")}\n`
+  + `${functionSource(appSource, "openWhereAt")}\n${functionSource(appSource, "drawWhereLayer")}`,
   context,
   { filename: "web/app.js (el, openWhereAt and drawWhereLayer)" },
 );
@@ -395,5 +399,132 @@ context.drawWhereLayer(allHidden, new Set());
 assert.ok(allHidden.layer);
 assert.deepEqual(plain(dotFills(allHidden.layer)), ["#123"]);
 assert.equal(context.map.added.length, addedBefore + 1);
+
+// Hidden regions (spoiler areas): points and areas inside them leave the spots, the counts,
+// the hits and the title's habitat count. Polygon edges count as inside, like the server.
+const newAustin = [[-141, 0], [-96, 0], [-96, 93], [-141, 93]];
+assert.equal(whereInPolygon([-100, 50], newAustin), true);
+assert.equal(whereInPolygon([-50, 50], newAustin), false);
+assert.equal(whereInPolygon([-141, 50], newAustin), true);  // on an edge
+assert.equal(whereInPolygon([-96, 93], newAustin), true);  // on a corner
+assert.equal(whereInPolygon([-50, 50], [[-141, 0], [-96, 0]]), false);  // too short
+assert.equal(whereInHiddenRegion([-100, 50], [newAustin]), true);
+assert.equal(whereInHiddenRegion([-100, 50], [{ map: "m1", spoiler: "ep1", polygon: newAustin }]), true);
+assert.equal(whereInHiddenRegion([-50, 50], [newAustin]), false);
+assert.equal(whereInHiddenRegion([-50, 50], []), false);
+
+const located = {
+  points: [[-100, 50], [-50, 50]], areas: [[-110, 10], [-40, 40]], groups: [],
+};
+assert.deepEqual(plain(whereDots(located, new Set(), [newAustin]).map((d) => d.point)), [[-50, 50]]);
+assert.equal(whereDotCount(located, new Set(), [newAustin]), 1);
+assert.deepEqual(plain(whereAreas(located, [newAustin])), [[-40, 40]]);
+assert.deepEqual(plain(whereSpots(located, new Set(), [newAustin])), [[-50, 50], [-40, 40]]);
+const groupedLocated = {
+  points: [], areas: [[-110, 10]],
+  groups: [{ id: "g", name: "G", points: [[-100, 50], [-50, 50]] }],
+};
+assert.deepEqual(plain(whereDots(groupedLocated, new Set(), [newAustin]).map((d) => d.point)), [[-50, 50]]);
+assert.equal(whereDotCount(groupedLocated, new Set(), [newAustin]), 1);
+const box = [[-1, -1], [-1, 1], [1, 1], [1, -1]];
+assert.equal(nearestWherePoint([{ key: "a", points: [[0, 0], [5, 0]], areas: [[0, 0]] }],
+  [5, 0], distance, 100, new Set(), [box]).point[0], 5);
+
+// The hover title only says "0 spots" when there are spots; an area-only entry counts areas.
+const whereTitle = vm.runInContext(`(${functionSource(appSource, "whereTitle")})`, context);
+assert.equal(whereTitle({ name: "Crane", points: [], areas: [[0, 0]] }, new Set(), []),
+  "Crane: 1 habitat area");
+assert.equal(whereTitle({ name: "Crane", points: [], areas: [[0, 0], [1, 1], [2, 2]] }, new Set(), []),
+  "Crane: 3 habitat areas");
+assert.equal(whereTitle({ name: "Crane", points: [], areas: [[-110, 10], [-40, 40]] }, new Set(), [newAustin]),
+  "Crane: 1 habitat area");
+assert.equal(whereTitle({ name: "Crane", points: [[1, 1], [2, 2], [3, 3]], areas: [[4, 4], [5, 5]] }, new Set(), []),
+  "Crane: 3 spots, 2 habitat areas");
+assert.equal(whereTitle({ name: "Crane", points: [[1, 1], [2, 2]] }, new Set(), []),
+  "Crane: 2 spots where it can turn up");
+
+// The app hides the regions of spoiler levels past the reveal level while the box is on.
+context.state = {
+  mapId: "world",
+  reveal: "ch1",
+  hideLater: true,
+  pack: {
+    spoilers: { levels: [{ id: "ch1" }, { id: "ep1" }] },
+    spoiler_areas: [
+      { map: "world", spoiler: "ep1", polygon: newAustin },
+      { map: "other", spoiler: "ep1", polygon: newAustin },
+    ],
+  },
+};
+assert.deepEqual(plain(context.whereHiddenRegions()), [newAustin]);
+context.state.hideLater = false;
+assert.deepEqual(plain(context.whereHiddenRegions()), []);
+context.state.hideLater = true;
+context.state.mapId = "other";
+assert.deepEqual(plain(context.whereHiddenRegions()), [newAustin]);
+context.state.reveal = "ep1";
+assert.deepEqual(plain(context.whereHiddenRegions()), []);
+
+// Drawing skips points and areas inside the hidden regions too.
+context.map.added.length = 0;
+context.state = {
+  mapId: "m1",
+  where: [{
+    key: "crane", name: "Crane", colour: "#abc", map: "m1", points: [[-100, 50], [-50, 50]],
+    areas: [[-110, 10], [-40, 40]],
+  }],
+};
+const crane = context.state.where[0];
+context.drawWhereLayer(crane, new Set(), [newAustin]);
+assert.ok(crane.layer);
+assert.equal(crane.layer.marks.filter((m) => m.opts.radius === 4).length, 1);
+assert.equal(crane.layer.marks.filter((m) => m.opts.radius === 11).length, 1);
+const onlyHidden = { key: "hidden", name: "Hidden", colour: "#abc", map: "m1", points: [[-100, 50]], areas: [] };
+context.drawWhereLayer(onlyHidden, new Set(), [newAustin]);
+assert.equal(onlyHidden.layer, undefined);
+
+// The heat map sums the visible points of every active entry on the map shown, after hidden
+// groups and hidden regions; entries on other maps and still loading add nothing.
+const heatEntries = [
+  { key: "a", map: "m1", points: [[1, 1], [2, 2]], areas: [[9, 9]] },
+  { key: "b", map: "m1", points: [], groups: [
+    { id: "g1", name: "G1", points: [[3, 3], [-100, 50]] },
+    { id: "g2", name: "G2", points: [[4, 4]] },
+  ] },
+  { key: "c", map: "m2", points: [[5, 5]] },
+  { key: "d", map: "m1", points: null },
+];
+assert.deepEqual(plain(whereHeatPoints(heatEntries, "m1", new Set(), [])), [[1, 1], [2, 2], [3, 3], [-100, 50], [4, 4]]);
+assert.deepEqual(plain(whereHeatPoints(heatEntries, "m1", new Set(["g2"]), [])), [[1, 1], [2, 2], [3, 3], [-100, 50]]);
+assert.deepEqual(plain(whereHeatPoints(heatEntries, "m1", new Set(), [newAustin])), [[1, 1], [2, 2], [3, 3], [4, 4]]);
+assert.deepEqual(plain(whereHeatPoints(heatEntries, "m2", new Set(), [])), [[5, 5]]);
+assert.deepEqual(plain(whereHeatPoints([], "m1", new Set(), [])), []);
+
+// The heat palette follows the page background: light pages get deeper tones, dark ones glow.
+assert.equal(whereHeatStops("#e9ecef"), WHERE_HEAT_LIGHT);
+assert.equal(whereHeatStops("#111418"), WHERE_HEAT_DARK);
+assert.equal(whereHeatStops("#"), WHERE_HEAT_DARK);
+assert.notEqual(WHERE_HEAT_LIGHT[0][1], WHERE_HEAT_DARK[0][1]);
+const lookup = whereHeatLookup(WHERE_HEAT_DARK);
+assert.equal(lookup.length, 256 * 4);
+assert.deepEqual(plain(Array.from(lookup.slice(0, 4))), [0, 0, 0, 0]);  // no intensity, no colour
+assert.ok(lookup[255 * 4 + 3] > lookup[32 * 4 + 3]);  // denser is more opaque
+
+// Drawing in heat mode keeps habitat areas and drops the point dots; in points mode both show.
+context.state = {
+  mapId: "m1",
+  where: [{
+    key: "herd", name: "Herd", map: "m1", colour: "#abc", points: [[1, 1]],
+    areas: [[9, 9]],
+  }],
+};
+const heatEntry = context.state.where[0];
+context.whereDisplay = "heat";
+context.drawWhereLayer(heatEntry, new Set(), []);
+assert.equal(heatEntry.layer.marks.filter((m) => m.opts.radius === 4).length, 0);
+assert.equal(heatEntry.layer.marks.filter((m) => m.opts.radius === 11).length, 1);
+const heatOnly = { key: "only", name: "Only", map: "m1", colour: "#abc", points: [[1, 1]], areas: [] };
+context.drawWhereLayer(heatOnly, new Set(), []);
+assert.equal(heatOnly.layer, undefined);
 
 console.log("where checks passed");

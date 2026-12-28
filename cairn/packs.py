@@ -858,6 +858,8 @@ def _valid_local_areas(
     group_points: dict[str, list[list[float]]] = {}
     if "groups" in entry:
         group_points = _valid_local_group_points(entry["groups"], group_ids, where)
+        # Empty group lists place nothing; an entry left with no points is warned and skipped.
+        group_points = {group_id: pts for group_id, pts in group_points.items() if pts}
     if not points and not group_points:
         log.warning("%s: areas need [lat, lng] points; skipped", where)
         return None

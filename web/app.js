@@ -39,6 +39,12 @@ let whereToken = 0; // each fetch gets one, so a late answer never draws
 let whereLoadSeq = 0; // bumped when a mode is left
 let whereQuery = ""; // the block's search, in memory only
 let whereGroupChoice = {}; // the reader's explicit group switches, { id: true|false }
+let whereDisplay = "heat"; // "heat" draws the summed heat map; "points" draws the dots
+let whereHeatCanvas = null; // the single canvas summing the active entries' visible points
+let whereHeatLow = null; // half-size intensity canvas reused on each draw
+let whereHeatFrame = 0; // pending animation frame after map movement
+let whereHeatLookupBg = null; // page background the heat palette was built for
+let whereHeatLookupTable = null;
 
 // ---------- helpers ----------
 
@@ -128,6 +134,7 @@ function setupMap() {
   const cfg = currentMap();
   if (map) {
     detachWhereLayers();
+    removeWhereHeat();
     map.remove();
     map = null;
     baseLayer = null;
@@ -163,6 +170,7 @@ function setupMap() {
   nearbyPanel = null;
   map.on("moveend", renderNearby);
   map.on("zoomend moveend", onMapMoved);
+  map.on("move zoom zoomend moveend resize viewreset", scheduleWhereHeat);
   if (nearbyOpen()) openNearby();
   drawWhereLayers();
 }
@@ -710,6 +718,11 @@ async function toggleFound(marker) {
   }
   pruneWhere();
   renderWhereBlock();
+  if (state.reveal !== before) {
+    const hidden = whereHidden(state.where, whereGroupChoice);
+    redrawWhereLayers(hidden);
+    refreshWhereTitles(hidden);
+  }
   renderProgress();
   renderNearby();
   if (state.view === "checklist") renderChecklists();  // it is open beside the map
@@ -1092,7 +1105,10 @@ function applyView() {
   document.body.classList.toggle("list-beside", showList && listBeside());
   $("#map").hidden = !mapShown();
   $("#no-map").hidden = showList || showHistory || hasMaps;
-  if (mapShown() && map) map.invalidateSize();
+  if (mapShown() && map) {
+    map.invalidateSize();
+    refreshWhereHeat();
+  }
   if (showList) renderChecklists();
   if (showHistory) renderHistory();
 }
@@ -1161,6 +1177,7 @@ function setupSettings() {
   $("#theme-select").addEventListener("change", (e) => {
     remember(THEME_KEY, e.target.value);
     applyTheme(state.pack.game.theme || {});
+    refreshWhereHeat();
   });
   $("#list-place-select").value = remembered(LIST_PLACE_KEY) === "full" ? "full" : "beside";
   $("#list-place-select").addEventListener("change", (e) => {
@@ -1252,6 +1269,25 @@ function saveWhereGroups() {
   } catch (_) { /* storage unavailable */ }
 }
 
+function whereDisplayKey() {
+  return `cairn:${modeRef()}:where-display`;
+}
+
+// The display the reader chose for this mode; the heat map is the default.
+function savedWhereDisplay() {
+  try {
+    return localStorage.getItem(whereDisplayKey()) === "points" ? "points" : "heat";
+  } catch (_) {
+    return "heat";
+  }
+}
+
+function saveWhereDisplay() {
+  try {
+    localStorage.setItem(whereDisplayKey(), whereDisplay);
+  } catch (_) { /* storage unavailable */ }
+}
+
 // Checklist entries with points that the reader can see now, sorted by their shown name.
 function whereLists() {
   const out = [];
@@ -1283,11 +1319,25 @@ function whereEntry(listId, itemId) {
   return null;
 }
 
-// The chip's hover title counts the spots the reader sees now, not hidden groups.
-function whereTitle(rec, hidden = whereHidden(state.where, whereGroupChoice)) {
+// Regions on this map that are still closed to the reader, while "Hide regions not open yet"
+// is on; their polygons are left out of the spots, the title counts and the clicks.
+function whereHiddenRegions(mapId = state.mapId) {
+  if (!state.hideLater || !state.pack) return [];
+  return (state.pack.spoiler_areas || [])
+    .filter((area) => area.map === mapId && isHidden(area.spoiler))
+    .map((area) => area.polygon);
+}
+
+// The chip's hover title counts the spots the reader sees now, not hidden groups or regions.
+function whereTitle(rec, hidden = whereHidden(state.where, whereGroupChoice), regions = whereHiddenRegions()) {
   if (!rec.points) return t("Loading…");
-  const n = whereDotCount(rec, hidden);
-  const areas = (rec.areas || []).length;
+  const n = whereDotCount(rec, hidden, regions);
+  const areas = whereAreas(rec, regions).length;
+  if (areas && !n) {
+    return areas === 1
+      ? t("{item}: {m} habitat area", { item: rec.name, m: areas })
+      : t("{item}: {m} habitat areas", { item: rec.name, m: areas });
+  }
   if (areas) {
     return t("{item}: {n} spots, {m} habitat areas", { item: rec.name, n, m: areas });
   }
@@ -1305,10 +1355,11 @@ function detachWhereLayers() {
   for (const rec of state.where) removeWhereLayer(rec);
 }
 
-function drawWhereLayer(rec, hidden = whereHidden(state.where, whereGroupChoice)) {
+function drawWhereLayer(rec, hidden = whereHidden(state.where, whereGroupChoice), regions = whereHiddenRegions()) {
   if (!map || rec.layer || !rec.points || rec.map !== state.mapId) return;
-  const dots = whereDots(rec, hidden);
-  const areas = rec.areas || [];
+  const showPoints = whereDisplay !== "heat";
+  const dots = showPoints ? whereDots(rec, hidden, regions) : [];
+  const areas = whereAreas(rec, regions);
   if (!dots.length && !areas.length) return;
   const marks = [];
   // Habitat areas first, so the points draw on top of them.
@@ -1328,32 +1379,164 @@ function drawWhereLayer(rec, hidden = whereHidden(state.where, whereGroupChoice)
       fillColor: filled ? rec.colour : "#fff", fillOpacity: 0.85, interactive: false,
     }));
   }
-  rec.layer = L.layerGroup(marks).addTo(map);
+  if (marks.length) rec.layer = L.layerGroup(marks).addTo(map);
+}
+
+// ---------- where: the combined heat map ----------
+
+const WHERE_HEAT_RADIUS = 16; // CSS pixels: the glow around each point
+const WHERE_HEAT_SCALE = 0.5; // intensity grid resolution, relative to CSS pixels
+
+function removeWhereHeat() {
+  if (whereHeatFrame) { cancelAnimationFrame(whereHeatFrame); whereHeatFrame = 0; }
+  if (whereHeatCanvas) { whereHeatCanvas.remove(); whereHeatCanvas = null; }
+}
+
+function whereHeatPane() {
+  let pane = map.getPane("whereHeat");
+  if (!pane) {
+    pane = map.createPane("whereHeat");
+    pane.style.zIndex = "380";
+    pane.style.pointerEvents = "none";
+  }
+  return pane;
+}
+
+function ensureWhereHeatCanvas() {
+  if (whereHeatCanvas && whereHeatCanvas.isConnected) return whereHeatCanvas;
+  const canvas = document.createElement("canvas");
+  canvas.className = "where-heat";
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.style.position = "absolute";
+  canvas.style.left = "0";
+  canvas.style.top = "0";
+  canvas.style.pointerEvents = "none";
+  whereHeatPane().append(canvas);
+  whereHeatCanvas = canvas;
+  return canvas;
+}
+
+function whereHeatStamp(radius) {
+  const size = Math.max(2, Math.ceil(radius * 2));
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  gradient.addColorStop(0, "rgba(0, 0, 0, 0.55)");
+  gradient.addColorStop(0.45, "rgba(0, 0, 0, 0.28)");
+  gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+  return canvas;
+}
+
+function whereHeatLookupNow() {
+  const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+  if (bg !== whereHeatLookupBg) {
+    whereHeatLookupBg = bg;
+    whereHeatLookupTable = whereHeatLookup(whereHeatStops(bg));
+  }
+  return whereHeatLookupTable;
+}
+
+function scheduleWhereHeat() {
+  if (whereDisplay !== "heat" || !map || whereHeatFrame) return;
+  whereHeatFrame = requestAnimationFrame(() => {
+    whereHeatFrame = 0;
+    renderWhereHeat();
+  });
+}
+
+function refreshWhereHeat() {
+  if (whereDisplay !== "heat") { removeWhereHeat(); return; }
+  if (!map || !state.where.some((rec) => rec.points && rec.map === state.mapId)) {
+    removeWhereHeat();
+    return;
+  }
+  renderWhereHeat();
+}
+
+// Sums every visible point of the active entries on this map into one canvas anchored to the
+// map pane: it follows drag and zoom, sits below pins and areas, and takes no pointer events.
+function renderWhereHeat() {
+  if (!map) return;
+  if (whereDisplay !== "heat") { removeWhereHeat(); return; }
+  const hidden = whereHidden(state.where, whereGroupChoice);
+  const regions = whereHiddenRegions();
+  const points = whereHeatPoints(state.where, state.mapId, hidden, regions);
+  const size = map.getSize();
+  if (!points.length || size.x < 1 || size.y < 1) { removeWhereHeat(); return; }
+  const canvas = ensureWhereHeatCanvas();
+  const width = Math.round(size.x), height = Math.round(size.y);
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+  L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
+
+  const lw = Math.max(1, Math.ceil(width * WHERE_HEAT_SCALE));
+  const lh = Math.max(1, Math.ceil(height * WHERE_HEAT_SCALE));
+  if (!whereHeatLow) whereHeatLow = document.createElement("canvas");
+  if (whereHeatLow.width !== lw) whereHeatLow.width = lw;
+  if (whereHeatLow.height !== lh) whereHeatLow.height = lh;
+  const lowCtx = whereHeatLow.getContext("2d");
+  lowCtx.clearRect(0, 0, lw, lh);
+  lowCtx.globalCompositeOperation = "lighter";
+  const stamp = whereHeatStamp(Math.max(2, WHERE_HEAT_RADIUS * WHERE_HEAT_SCALE));
+  const r = stamp.width / 2;
+  for (const point of points) {
+    const p = map.latLngToContainerPoint(point);
+    const x = p.x * WHERE_HEAT_SCALE, y = p.y * WHERE_HEAT_SCALE;
+    if (x < -r || y < -r || x > lw + r || y > lh + r) continue;
+    lowCtx.drawImage(stamp, x - r, y - r);
+  }
+  lowCtx.globalCompositeOperation = "source-over";
+  const pixels = lowCtx.getImageData(0, 0, lw, lh);
+  const data = pixels.data;
+  const lookup = whereHeatLookupNow();
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    if (!a) continue;
+    const k = a * 4;
+    data[i] = lookup[k];
+    data[i + 1] = lookup[k + 1];
+    data[i + 2] = lookup[k + 2];
+    data[i + 3] = lookup[k + 3];
+  }
+  lowCtx.putImageData(pixels, 0, 0);
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, width, height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(whereHeatLow, 0, 0, width, height);
 }
 
 function drawWhereLayers() {
   if (!map) return;
   const hidden = whereHidden(state.where, whereGroupChoice);
+  const regions = whereHiddenRegions();
   for (const rec of state.where) {
-    if (rec.points && rec.map === state.mapId) drawWhereLayer(rec, hidden);
+    if (rec.points && rec.map === state.mapId) drawWhereLayer(rec, hidden, regions);
     else if (rec.layer) removeWhereLayer(rec);
   }
+  refreshWhereHeat();
 }
 
 // Rebuilds the active layers from the data in memory: no server call, no map movement and no
 // change to any entry's colour or order.
-function redrawWhereLayers(hidden) {
+function redrawWhereLayers(hidden, regions = whereHiddenRegions()) {
   for (const rec of state.where) {
     removeWhereLayer(rec);
-    if (rec.points && rec.map === state.mapId) drawWhereLayer(rec, hidden);
+    if (rec.points && rec.map === state.mapId) drawWhereLayer(rec, hidden, regions);
   }
+  refreshWhereHeat();
 }
 
 // Updates the chips' hover titles after the visible spots change.
-function refreshWhereTitles(hidden) {
+function refreshWhereTitles(hidden, regions = whereHiddenRegions()) {
   for (const rec of state.where) {
     const chip = document.querySelector(`.where-chip[data-chip-key="${CSS.escape(rec.key)}"]`);
-    if (chip) chip.title = whereTitle(rec, hidden);
+    if (chip) chip.title = whereTitle(rec, hidden, regions);
   }
 }
 
@@ -1366,6 +1549,15 @@ function toggleWhereGroup(id, on) {
   const hidden = whereHidden(state.where, whereGroupChoice);
   redrawWhereLayers(hidden);
   refreshWhereTitles(hidden);
+}
+
+// Switches this mode between the summed heat map and the point dots, remembering the choice.
+function toggleWhereDisplay() {
+  whereDisplay = whereDisplay === "heat" ? "points" : "heat";
+  saveWhereDisplay();
+  const button = document.querySelector("#where .where-display");
+  if (button) button.textContent = whereDisplay === "heat" ? t("Show points") : t("Show heat map");
+  redrawWhereLayers(whereHidden(state.where, whereGroupChoice));
 }
 
 function closeWherePopup() {
@@ -1385,7 +1577,7 @@ function switchWhereMap(mapId) {
 
 function fitWhere(rec) {
   if (!map || rec.map !== state.mapId || !rec.points) return;
-  const spots = whereSpots(rec, whereHidden(state.where, whereGroupChoice));
+  const spots = whereSpots(rec, whereHidden(state.where, whereGroupChoice), whereHiddenRegions());
   if (!spots.length) return;
   map.fitBounds(L.latLngBounds(spots), { padding: [40, 40], maxZoom: map.getMaxZoom() - 2 });
 }
@@ -1393,7 +1585,8 @@ function fitWhere(rec) {
 function wherePointInView(rec) {
   if (!map || rec.map !== state.mapId || !rec.points) return false;
   const bounds = map.getBounds();
-  return whereSpots(rec, whereHidden(state.where, whereGroupChoice)).some((p) => bounds.contains(p));
+  const regions = whereHiddenRegions();
+  return whereSpots(rec, whereHidden(state.where, whereGroupChoice), regions).some((p) => bounds.contains(p));
 }
 
 // Drops active entries that no longer exist or are hidden now (story level, progress reset).
@@ -1406,6 +1599,7 @@ function pruneWhere() {
   state.where = kept;
   closeWherePopup();
   saveWhere();
+  refreshWhereHeat();
 }
 
 // Draws the spots of one active entry; an answer that arrives after it was turned off or after
@@ -1441,6 +1635,7 @@ async function loadWherePoints(rec) {
   if (!rec.restored) switchWhereMap(rec.map);
   renderWhereGroups();
   drawWhereLayer(rec);
+  refreshWhereHeat();
   const chip = document.querySelector(`.where-chip[data-chip-key="${CSS.escape(rec.key)}"]`);
   if (chip) chip.title = whereTitle(rec);
   if (!rec.restored && (rec.fitOnLoad || !wherePointInView(rec))) fitWhere(rec);
@@ -1482,6 +1677,7 @@ function turnOffWhere(key) {
   removeWhereLayer(rec);
   state.where = removeWhere(state.where, key);
   saveWhere();
+  refreshWhereHeat();
   renderWhereBlock();
 }
 
@@ -1497,6 +1693,7 @@ function clearWhere() {
   for (const rec of state.where) removeWhereLayer(rec);
   state.where = [];
   saveWhere();
+  refreshWhereHeat();
   renderWhereBlock();
   const next = document.querySelector("#where .where-search");
   if (next) next.focus();
@@ -1536,13 +1733,14 @@ function restoreWhere() {
 function openWhereAt(e) {
   if (!map || !state.where.length) return;
   const hidden = whereHidden(state.where, whereGroupChoice);
+  const regions = whereHiddenRegions();
   const layers = state.where.filter((rec) => rec.points && rec.map === state.mapId);
   if (!layers.length) return;
   const at = e.containerPoint;
   const distance = (point) => map.latLngToContainerPoint(point).distanceTo(at);
   const hits = [];
   for (const rec of layers) {
-    const hit = nearestWherePoint([rec], at, distance, { point: 10, area: 14 }, hidden);
+    const hit = nearestWherePoint([rec], at, distance, { point: 10, area: 14 }, hidden, regions);
     if (hit) hits.push(hit);
   }
   if (!hits.length) return;
@@ -1716,7 +1914,13 @@ function renderWhereBlock() {
     }
   });
 
-  body.append(chips, el("div", { class: "where-groups" }), search, el("div", { class: "where-lists" }));
+  const displayToggle = el("button", {
+    type: "button",
+    class: "where-display",
+    onclick: toggleWhereDisplay,
+  }, whereDisplay === "heat" ? t("Show points") : t("Show heat map"));
+  body.append(chips, el("div", { class: "where-toolbar" }, displayToggle),
+    el("div", { class: "where-groups" }), search, el("div", { class: "where-lists" }));
   renderWhereGroups();
   renderWhereLists();
   for (const box of root.querySelectorAll(".where-items")) {
@@ -1883,6 +2087,9 @@ async function setReveal(levelId) {
   }
   $("#spoiler-select").value = state.reveal;
   pruneWhere();
+  const hidden = whereHidden(state.where, whereGroupChoice);
+  redrawWhereLayers(hidden);
+  refreshWhereTitles(hidden);
   renderChecklists();
   renderMarkers();  // pins and "Left near here"
   refreshSearchResults();
@@ -2671,9 +2878,11 @@ async function loadPack(ref) {
   whereLoadSeq++;
   closeWherePopup();
   detachWhereLayers();
+  removeWhereHeat();
   state.where = [];
   whereQuery = "";
   whereGroupChoice = savedWhereGroups();
+  whereDisplay = savedWhereDisplay();
   setupMap();
   restoreWhere();
   applyView();
@@ -2777,7 +2986,15 @@ async function init() {
   });
   $("#variant-select").addEventListener("change", (e) => { state.variant = e.target.value; saveView(); renderMarkers(); });
   $("#hide-found").addEventListener("change", (e) => { state.hideFound = e.target.checked; saveView(); renderMarkers(); });
-  $("#hide-later").addEventListener("change", (e) => { state.hideLater = e.target.checked; saveView(); renderMarkers(); refreshSearchResults(); });
+  $("#hide-later").addEventListener("change", (e) => {
+    state.hideLater = e.target.checked;
+    saveView();
+    renderMarkers();
+    const hidden = whereHidden(state.where, whereGroupChoice);
+    redrawWhereLayers(hidden);
+    refreshWhereTitles(hidden);
+    refreshSearchResults();
+  });
   $("#show-all").addEventListener("click", () => { state.visible = new Set(state.categories.keys()); saveView(); renderSidebar(); renderProgress(); renderMarkers(); });
   $("#show-none").addEventListener("click", () => { state.visible = new Set(); saveView(); renderSidebar(); renderProgress(); renderMarkers(); });
   setupBackup();
@@ -2790,6 +3007,9 @@ async function init() {
     state.found = new Set();
     state.sources = {};
     pruneWhere();
+    const hidden = whereHidden(state.where, whereGroupChoice);
+    redrawWhereLayers(hidden);
+    refreshWhereTitles(hidden);
     renderSidebar();
     renderProgress();
     renderMarkers();
