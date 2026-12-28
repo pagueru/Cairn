@@ -278,5 +278,19 @@
   "Loading…": "Carregando…",
   "Done": "Feito",
   "{n} entry with points": "{n} entrada com pontos",
-  "{n} entries with points": "{n} entradas com pontos"
+  "{n} entries with points": "{n} entradas com pontos",
+  "Settings": "Configurações",
+  "needs attention": "precisa de atenção",
+  "Theme": "Tema",
+  "The game's colours": "Cores do jogo",
+  "Night Owl": "Night Owl",
+  "Claude Code": "Claude Code",
+  "Dark": "Escuro",
+  "Graphite": "Grafite",
+  "Slate": "Ardósia",
+  "Moss": "Musgo",
+  "Plum": "Ameixa",
+  "Teal": "Petróleo",
+  "Monochrome": "Monocromo",
+  "Light": "Claro"
 }

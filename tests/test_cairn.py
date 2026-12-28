@@ -404,6 +404,7 @@ def test_interface_translation_has_no_stale_phrases():
     assert table and all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in table.items())
     literals = _js_string_literals((web / "app.js").read_text(encoding="utf-8"))
     literals |= _js_string_literals((web / "i18n.js").read_text(encoding="utf-8"))
+    literals |= _js_string_literals((web / "themes.js").read_text(encoding="utf-8"))
     html_values = _html_static_text((web / "index.html").read_text(encoding="utf-8"))
     server_plain, server_shapes = _server_phrases()
     stale = [key for key in table if not _is_known_phrase(key, literals, html_values, server_plain, server_shapes)]
@@ -549,6 +550,13 @@ def test_i18n_js_checks_pass():
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_where_js_checks_pass():
     script = Path(__file__).resolve().parent / "where_check.mjs"
+    done = subprocess.run(["node", str(script)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_themes_js_checks_pass():
+    script = Path(__file__).resolve().parent / "themes_check.mjs"
     done = subprocess.run(["node", str(script)], capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
 
@@ -1466,9 +1474,11 @@ def test_ui_assets_get_versioned_urls(client):
     assert i18n and i18n.group(1) == js.group(1)
     where = _re.search(r'src="where\.js\?v=([0-9a-f]{12})"', html)
     assert where and where.group(1) == js.group(1)
+    themes = _re.search(r'src="themes\.js\?v=([0-9a-f]{12})"', html)
+    assert themes and themes.group(1) == js.group(1)
     expected = hashlib.sha256(
         (web / "app.js").read_bytes() + (web / "i18n.js").read_bytes() + (web / "where.js").read_bytes()
-        + (web / "style.css").read_bytes()
+        + (web / "themes.js").read_bytes() + (web / "style.css").read_bytes()
     ).hexdigest()[:12]
     assert js.group(1) == expected
     assert client.get(f"/app.js?v={js.group(1)}").status_code == 200
