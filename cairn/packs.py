@@ -732,12 +732,17 @@ def _valid_local_groups(raw: Any, where: str) -> list[dict[str, Any]]:
         if not isinstance(on, bool):
             log.warning("%s: groups: %s: on must be true or false; using true", where, group_id)
             on = True
+        fill = group.get("fill", False)
+        if not isinstance(fill, bool):
+            log.warning("%s: groups: %s: fill must be true or false; using false", where, group_id)
+            fill = False
         groups.append(
             {
                 "id": group_id,
                 "name": name,
                 "on": on,
                 "note": note if isinstance(note, str) else None,
+                "fill": fill,
             }
         )
     return groups

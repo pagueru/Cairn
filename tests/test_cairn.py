@@ -2973,7 +2973,7 @@ def test_local_groups_are_served(tmp_path: Path) -> None:
                 "source": "example.org",
                 "groups": [
                     {"id": "a", "name": "A"},
-                    {"id": "b", "name": "B", "on": False, "note": "text"},
+                    {"id": "b", "name": "B", "on": False, "note": "text", "fill": True},
                     {"id": "c", "name": "C"},
                 ],
                 "items": {
@@ -2982,7 +2982,7 @@ def test_local_groups_are_served(tmp_path: Path) -> None:
                     "c": {
                         "label": "Both",
                         "points": [[7, 8]],
-                        "groups": {"c": [[9, 10]], "a": [[11, 12]]},
+                        "groups": {"c": [[9, 10]], "a": [[11, 12]], "b": [[13, 14]]},
                     },
                 },
             }
@@ -3001,7 +3001,9 @@ def test_local_groups_are_served(tmp_path: Path) -> None:
         "areas": [],
         "areas_label": None,
         "areas_source": None,
-        "groups": [{"id": "a", "name": "A", "on": True, "note": None, "points": [[1, 2]]}],
+        "groups": [
+            {"id": "a", "name": "A", "on": True, "note": None, "fill": False, "points": [[1, 2]]},
+        ],
     }
     assert get("b") == {
         "map": "m",
@@ -3018,8 +3020,16 @@ def test_local_groups_are_served(tmp_path: Path) -> None:
         "areas_label": "Both",
         "areas_source": "example.org",
         "groups": [
-            {"id": "a", "name": "A", "on": True, "note": None, "points": [[11, 12]]},
-            {"id": "c", "name": "C", "on": True, "note": None, "points": [[9, 10]]},
+            {"id": "a", "name": "A", "on": True, "note": None, "fill": False, "points": [[11, 12]]},
+            {
+                "id": "b",
+                "name": "B",
+                "on": False,
+                "note": "text",
+                "fill": True,
+                "points": [[13, 14]],
+            },
+            {"id": "c", "name": "C", "on": True, "note": None, "fill": False, "points": [[9, 10]]},
         ],
     }
 
@@ -3039,15 +3049,22 @@ def test_broken_local_groups_are_skipped(
                     {"name": "Missing id"},
                     {"id": 7, "name": "Id not text"},
                     {"id": "", "name": "Empty id"},
-                    {"id": "ok", "name": "OK", "note": 5, "on": "yes"},
+                    {"id": "ok", "name": "OK", "note": 5, "on": "yes", "fill": "yes"},
                     {"id": "ok", "name": "Duplicate"},
                     {"id": "noname", "name": 9},
                     {"id": "bad", "name": "Bad"},
                     {"id": "off", "name": "Off", "on": False, "note": "text"},
+                    {"id": "solid", "name": "Solid", "fill": True},
                 ],
                 "items": {
                     "a": {
-                        "groups": {"ok": [[1, 2]], "nope": [[3, 4]], "bad": [[5]], "off": [[6, 7]]},
+                        "groups": {
+                            "ok": [[1, 2]],
+                            "nope": [[3, 4]],
+                            "bad": [[5]],
+                            "off": [[6, 7]],
+                            "solid": [[7, 7]],
+                        },
                     },
                     "b": {"label": "Old", "points": [[8, 9]], "groups": [[10, 11]]},
                     "c": {"groups": {"bad": [[1]], "off": [[12, 13]]}},
@@ -3064,14 +3081,36 @@ def test_broken_local_groups_are_skipped(
         c_item = c.get(f"{BASE}/locations/story/c").json()
     assert mode.checklists["story"].located == ["a", "b", "c"]
     assert a["groups"] == [
-        {"id": "ok", "name": "OK", "on": True, "note": None, "points": [[1, 2]]},
-        {"id": "off", "name": "Off", "on": False, "note": "text", "points": [[6, 7]]},
+        {"id": "ok", "name": "OK", "on": True, "note": None, "fill": False, "points": [[1, 2]]},
+        {
+            "id": "off",
+            "name": "Off",
+            "on": False,
+            "note": "text",
+            "fill": False,
+            "points": [[6, 7]],
+        },
+        {
+            "id": "solid",
+            "name": "Solid",
+            "on": True,
+            "note": None,
+            "fill": True,
+            "points": [[7, 7]],
+        },
     ]
     assert b["areas"] == [[8, 9]]
     assert b["areas_label"] == "Old"
     assert b["groups"] == []
     assert c_item["groups"] == [
-        {"id": "off", "name": "Off", "on": False, "note": "text", "points": [[12, 13]]},
+        {
+            "id": "off",
+            "name": "Off",
+            "on": False,
+            "note": "text",
+            "fill": False,
+            "points": [[12, 13]],
+        },
     ]
     messages = [r.getMessage() for r in caplog.records if r.name == "cairn"]
     assert all("story.locations.local.json" in m for m in messages), messages
@@ -3082,6 +3121,7 @@ def test_broken_local_groups_are_skipped(
         "name must be a string",
         "note must be a string",
         "on must be true or false",
+        "fill must be true or false",
         "unknown group",
         "groups must map group ids",
         "points must be [lat, lng] pairs",

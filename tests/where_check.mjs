@@ -240,15 +240,16 @@ context.document = {
   createTextNode: (text) => ({ text }),
 };
 vm.runInContext(
-  `${functionSource(appSource, "el")}\n${functionSource(appSource, "openWhereAt")}`,
+  `${functionSource(appSource, "el")}\n${functionSource(appSource, "openWhereAt")}\n${functionSource(appSource, "drawWhereLayer")}`,
   context,
-  { filename: "web/app.js (el and openWhereAt)" },
+  { filename: "web/app.js (el, openWhereAt and drawWhereLayer)" },
 );
 
 const popups = [];
 context.map = {
   latLngToContainerPoint: (p) => ({ distanceTo: (at) => Math.hypot(p[0] - at[0], p[1] - at[1]) }),
   openPopup: (popup) => { popups.push(popup); },
+  added: [],
 };
 context.L = {
   popup: () => {
@@ -257,6 +258,11 @@ context.L = {
     popup.setContent = (content) => { popup.content = content; return popup; };
     popup.on = () => popup;
     return popup;
+  },
+  circleMarker: (point, opts) => ({ point, opts }),
+  layerGroup: (marks) => {
+    const layer = { marks, addTo: (m) => { m.added.push(layer); return layer; } };
+    return layer;
   },
 };
 context.t = (english, values) => english.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name) =>
@@ -346,5 +352,48 @@ popups.length = 0;
 vm.runInContext("openWhereAt({ containerPoint: [0, 0] })", context);
 assert.deepEqual(popups[0].content.children.map((child) => child.className), ["where-popup-row", "where-popup-habitat"]);
 assert.deepEqual([...context.wherePopupGroups], []);
+
+// Drawing: a dot is white as today when it has no group or its group has fill false, and filled
+// with the entry colour when its group has fill true, whatever its position; an entry with all
+// points hidden and no areas keeps no layer and gets it back when a group is shown.
+context.map.added.length = 0;
+context.state = {
+  mapId: "m1",
+  where: [
+    { key: "mixed", name: "Mixed herd", colour: "#abc", map: "m1", points: [], areas: [[9, 9]],
+      groups: [
+        { id: "g-keep", name: "Keep group", on: true, note: null, fill: false, points: [[1, 1]] },
+        { id: "g-solid", name: "Solid group", on: true, note: null, fill: true, points: [[2, 2]] },
+      ] },
+    { key: "only-filled", name: "Only filled", colour: "#def", map: "m1", points: [], areas: [],
+      groups: [{ id: "g-solo", name: "Solo group", on: true, note: null, fill: true, points: [[3, 3]] }] },
+    { key: "plain", name: "Plain entry", colour: "#987", map: "m1", points: [[5, 5]], areas: [] },
+    { key: "all-hidden", name: "All hidden", colour: "#123", map: "m1", points: [], areas: [],
+      groups: [{ id: "g-off", name: "Off group", on: true, note: null, fill: true, points: [[4, 4]] }] },
+  ],
+};
+const dotFills = (layer) => layer.marks.filter((m) => m.opts.radius === 4).map((m) => m.opts.fillColor);
+const mixedEntry = context.state.where[0];
+context.drawWhereLayer(mixedEntry, new Set());
+assert.deepEqual(plain(dotFills(mixedEntry.layer)), ["#fff", "#abc"]);
+assert.equal(mixedEntry.layer.marks.filter((m) => m.opts.radius === 11).length, 1);
+// The only group has fill true: filled with the colour even though it is the first group.
+const onlyFilled = context.state.where[1];
+context.drawWhereLayer(onlyFilled, new Set());
+assert.deepEqual(plain(dotFills(onlyFilled.layer)), ["#def"]);
+// An entry without groups keeps white dots.
+const plainEntry = context.state.where[2];
+context.drawWhereLayer(plainEntry, new Set());
+assert.deepEqual(plain(dotFills(plainEntry.layer)), ["#fff"]);
+// Everything hidden and no areas: no layer is drawn; showing a group draws it.
+const allHidden = context.state.where[3];
+const addedBefore = context.map.added.length;
+context.drawWhereLayer(allHidden, new Set(["g-off"]));
+assert.equal(allHidden.layer, undefined);
+assert.equal(context.map.added.length, addedBefore);
+context.drawWhereLayer(allHidden, new Set());
+assert.ok(allHidden.layer);
+assert.deepEqual(plain(dotFills(allHidden.layer)), ["#123"]);
+assert.equal(context.map.added.length, addedBefore + 1);
 
 console.log("where checks passed");

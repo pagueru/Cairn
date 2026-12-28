@@ -1224,21 +1224,20 @@ function drawWhereLayer(rec, hidden = whereHidden(state.where, whereGroupChoice)
   if (!dots.length && !areas.length) return;
   const marks = [];
   // Habitat areas first, so the points draw on top of them.
-  // A faint dashed ring in the entry's colour for each area.
+  // A faint dashed ring in the colour of the entry for each area.
   for (const p of areas) {
     marks.push(L.circleMarker(p, {
       radius: 11, weight: 2, dashArray: "4 4", color: rec.colour, opacity: 0.95, fillColor: rec.colour, fillOpacity: 0.12,
       interactive: false,
     }));
   }
-  // The entry's first group, and entries without groups, draw white with the entry's colour as
-  // a ring, so they don't pass for the map's own markers; the other groups fill with the colour.
-  const firstGroup = rec.groups && rec.groups.length ? rec.groups[0] : null;
+  // A point whose group has fill true is filled with the colour of the entry; the rest and
+  // points without groups draw white with the colour as a ring, whatever their position.
   for (const { point, group } of dots) {
-    const plain = !group || group === firstGroup;
+    const filled = Boolean(group && group.fill);
     marks.push(L.circleMarker(point, {
       radius: 4, weight: 2, color: rec.colour, opacity: 0.9,
-      fillColor: plain ? "#fff" : rec.colour, fillOpacity: 0.85, interactive: false,
+      fillColor: filled ? rec.colour : "#fff", fillOpacity: 0.85, interactive: false,
     }));
   }
   rec.layer = L.layerGroup(marks).addTo(map);
@@ -1549,12 +1548,28 @@ function renderWhereLists() {
 }
 
 // The group checkboxes under the chips: one per group id, shared by every active entry; the
-// labels and notes are local data, added as text and never translated.
+// labels and notes are local data, added as text and never translated. The boxes are rebuilt
+// only when the list or the checked state changed, so keyboard focus survives an answer.
 function renderWhereGroups() {
   const host = document.querySelector("#where .where-groups");
   if (!host) return;
+  const groups = whereGroups(state.where);
   const hidden = whereHidden(state.where, whereGroupChoice);
-  host.replaceChildren(...whereGroups(state.where).map((group) => {
+  const boxes = [...host.querySelectorAll("input[data-where-group]")];
+  const same = boxes.length === groups.length && groups.every((group, i) => {
+    const box = boxes[i];
+    const label = box.closest(".where-group");
+    const name = label && label.querySelector("span");
+    return box.dataset.whereGroup === group.id
+      && box.checked === !hidden.has(group.id)
+      && Boolean(name) && label.title === (group.note || "")
+      && name.textContent === group.name;
+  });
+  if (same) {
+    host.hidden = !groups.length;
+    return;
+  }
+  host.replaceChildren(...groups.map((group) => {
     const box = el("input", { type: "checkbox", "data-where-group": group.id });
     box.checked = !hidden.has(group.id);
     box.addEventListener("change", () => toggleWhereGroup(group.id, box.checked));
