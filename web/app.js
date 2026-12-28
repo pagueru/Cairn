@@ -426,20 +426,13 @@ function renderGameMenu(overview, keepFocus = false) {
 
 // ---------- each game's look ----------
 
-const THEME_VARS = ["bg", "panel", "panel_2", "border", "text", "muted", "accent", "on_accent"];
 const STEAM_ART = "https://cdn.cloudflare.steamstatic.com/steam/apps";
 
 // The game's colours (game.yaml theme:) and, for a game on Steam, its logo and banner,
 // which the browser loads from Steam's CDN. A game without a theme keeps Cairn's colours.
 function applyGameLook(game) {
   const root = document.documentElement.style;
-  const theme = game.theme || {};
-  for (const key of THEME_VARS) {
-    const name = `--${key.replace("_", "-")}`;
-    if (theme[key]) root.setProperty(name, theme[key]); else root.removeProperty(name);
-  }
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = theme.bg || "#16181c";
+  applyTheme(game.theme || {});
 
   const app = game.platforms && game.platforms.steam && game.platforms.steam.app_id;
   const logo = $("#game-logo");
@@ -1119,6 +1112,41 @@ function setupSidebarToggle() {
   narrow.addEventListener("change", update);
   sidebarToggleUpdate = update;
   update();
+}
+
+// ---------- settings (the group pinned to the foot of the sidebar) ----------
+
+const SETTINGS_KEY = "cairn:settings-open";
+
+function openSettings(open) {
+  $("#settings-body").hidden = !open;
+  $("#settings-toggle").setAttribute("aria-expanded", String(open));
+}
+
+// Says on the closed group that something inside it failed.
+function settingsAlert(on) {
+  $("#settings-alert").hidden = !on;
+}
+
+function setupSettings() {
+  openSettings(remembered(SETTINGS_KEY) === "1");
+  $("#settings-toggle").addEventListener("click", () => {
+    const open = $("#settings-body").hidden;
+    openSettings(open);
+    remember(SETTINGS_KEY, open ? "1" : "0");
+  });
+  $("#theme-select").addEventListener("change", (e) => {
+    remember(THEME_KEY, e.target.value);
+    applyTheme(state.pack.game.theme || {});
+  });
+}
+
+// The names follow the language on screen; the game's own colours come first.
+function showThemes() {
+  const select = $("#theme-select");
+  select.replaceChildren(el("option", { value: "" }, t("The game's colours")),
+    ...Object.entries(THEMES).map(([id, theme]) => el("option", { value: id }, t(theme.name))));
+  select.value = savedTheme() || "";
 }
 
 function openChecklist(id, itemKey = null) {
@@ -1937,6 +1965,7 @@ async function reloadProgress() {
 function renderSave() {
   const panel = $("#save-panel");
   panel.hidden = !state.save.available;
+  settingsAlert(Boolean(state.save.available && state.save.problem));
   if (!state.save.available) return;
   const body = $("#save-body");
   const last = state.save.last_import;
@@ -1998,6 +2027,7 @@ async function renderOneDrive() {
   const heading = el("h3", {}, "OneDrive");
   const accountError = status.account && status.account.error;
   const notice = oneDriveNotice;
+  if (notice) openSettings(true);
   oneDriveNotice = null;
   const noticeLine = (text, error) => el("p", { class: error ? "hint error" : "hint", id: "onedrive-status" }, text);
   if (!status.connected) {
@@ -2086,6 +2116,7 @@ async function pickSave(input) {
 }
 
 async function uploadSave(chosen) {
+  openSettings(true);  // a save can be dropped with the group closed
   const status = $("#save-status");
   status.textContent = t("Reading the save…");
   try {
@@ -2097,9 +2128,11 @@ async function uploadSave(chosen) {
     const r = await res.json();
     if (!res.ok) throw new Error(typeof r.detail === "string" ? r.detail : res.statusText);
     await refreshAfterImport();
+    $("#save-status").scrollIntoView({ block: "nearest" });
     $("#save-status").textContent += r.added.length ? "" : " " + t("Nothing new.");
   } catch (err) {
     $("#save-status").textContent = t("Import failed: {error}", { error: tMessage(err.message) });
+    settingsAlert(true);
   }
 }
 
@@ -2421,6 +2454,7 @@ function renderSteam() {
       $("#steam-status").textContent += r.added.length ? "" : " " + t("Nothing new.");
     } catch (err) {
       status.textContent = t("Sync failed: {error}", { error: tMessage(err.message) });
+      settingsAlert(true);
       e.target.disabled = false;
     }
   } }, t("Sync now"));
@@ -2438,7 +2472,7 @@ function renderSteam() {
 // Elements whose text is pack data or filled by the page itself. Their own static
 // attributes are still translated; nothing inside them is.
 const STATIC_SKIP = "#categories, #checklist, #history, #sources, #game-menu, #mode-tabs, #search-results, "
-  + "#map-select, #style-select, #variant-select, #spoiler-select, #language-select, #steam-body, #save-body, "
+  + "#map-select, #style-select, #variant-select, #spoiler-select, #language-select, #theme-select, #steam-body, #save-body, "
   + "#overall-text, #overall-pct, #backup-status, #signin-error, #me-name, #game-name, #variant-label, #spoiler-label";
 const STATIC_ATTRS = ["title", "placeholder", "aria-label"];
 
@@ -2564,6 +2598,7 @@ async function loadPack(ref) {
   state.language = language;
   state.catalogue = catalogue;
   showLanguage(pack, language);
+  showThemes();
   applyGameLook(pack.game);
   state.categories = new Map(state.pack.categories.map((c) => [c.id, c]));
   const view = loadView();
@@ -2740,6 +2775,7 @@ async function init() {
     $("#map").classList.toggle("editing", state.editMode);
   });
   setupSidebarToggle();
+  setupSettings();
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && state.moving) { state.moving = null; setHint(null); }
   });

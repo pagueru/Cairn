@@ -210,7 +210,7 @@ button:disabled { opacity: .5; cursor: default; }
 }
 .steam-button:hover { background: #1b2838; }
 
-footer { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+#settings footer { display: flex; flex-direction: column; gap: 8px; }
 #sources { font-size: 11px; color: var(--muted); }
 #sources a { color: var(--muted); }
 
@@ -244,7 +244,7 @@ footer { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
 .leaflet-popup-content { margin: 12px 14px; min-width: 220px; }
 .leaflet-container a.leaflet-popup-close-button { color: var(--muted); }
 .leaflet-container { font: inherit; }
-.leaflet-control-attribution { background: #000a !important; color: var(--muted); }
+.leaflet-control-attribution { background: color-mix(in srgb, var(--panel) 80%, transparent) !important; color: var(--muted); }
 .leaflet-control-attribution a { color: var(--muted); }
 
 .popup h3 { margin: 0 0 2px; font-size: 15px; }
@@ -436,6 +436,16 @@ button.link:hover { color: var(--accent); }
 .group-toggle:hover { color: var(--text); }
 .group-toggle .chevron { display: inline-block; width: 10px; transition: transform .15s; }
 .group-toggle[aria-expanded="false"] .chevron { transform: rotate(-90deg); }
+
+/* Settings: pinned to the foot of the sidebar, opening upwards */
+#settings {
+  position: sticky; bottom: -12px; z-index: 5; margin: auto -16px -12px; padding: 10px 16px 12px;
+  background: var(--panel); border-top: 1px solid var(--border);
+}
+#settings > h2 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+#settings-toggle { width: 100%; }
+#settings-body { gap: 16px; padding-top: 12px; max-height: min(70vh, 560px); overflow-y: auto; }
+.settings-alert { float: right; color: var(--danger); text-transform: none; letter-spacing: 0; }
 
 /* The current game: its logo (or name) is the button that opens the game picker. */
 #game-switch {

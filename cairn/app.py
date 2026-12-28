@@ -959,7 +959,7 @@ def create_app(
     def asset_version() -> str:
         """Short hash of the UI files, so their URLs change whenever they do."""
         digest = hashlib.sha256()
-        for name in ("app.js", "i18n.js", "where.js", "style.css"):
+        for name in ("app.js", "i18n.js", "where.js", "themes.js", "style.css"):
             digest.update((web_dir / name).read_bytes())
         return digest.hexdigest()[:12]
 
@@ -972,6 +972,7 @@ def create_app(
             html.replace('href="style.css"', f'href="style.css?v={v}"')
             .replace('src="i18n.js"', f'src="i18n.js?v={v}"')
             .replace('src="where.js"', f'src="where.js?v={v}"')
+            .replace('src="themes.js"', f'src="themes.js?v={v}"')
             .replace('src="app.js"', f'src="app.js?v={v}"')
         )
 
