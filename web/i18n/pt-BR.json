@@ -293,5 +293,10 @@
   "Plum": "Ameixa",
   "Teal": "Petróleo",
   "Monochrome": "Monocromo",
-  "Light": "Claro"
+  "Light": "Claro",
+  "Open the checklist": "Abrir a lista",
+  "Beside the map": "À direita do mapa",
+  "In place of the map": "No lugar do mapa",
+  "Close the checklist": "Fechar a lista",
+  "Show on the map": "Mostrar no mapa"
 }
