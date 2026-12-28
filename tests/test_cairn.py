@@ -3024,6 +3024,7 @@ def test_local_habitat_areas_are_served_beside_the_points(tmp_path: Path) -> Non
         "areas": [],
         "areas_label": None,
         "areas_source": None,
+        "groups": [],
     }
     assert get("b")["points"] == [[3, 4]]
     assert get("b")["areas"] == [[5, 6]]
@@ -3033,6 +3034,7 @@ def test_local_habitat_areas_are_served_beside_the_points(tmp_path: Path) -> Non
         "areas": [[7, 8]],
         "areas_label": "Snakes",
         "areas_source": "example.org",
+        "groups": [],
     }
     assert checklist_api["located"] == ["a", "b", "c"]
     # The route re-reads the local file per change and skips it when broken or gone after load.
@@ -3041,6 +3043,7 @@ def test_local_habitat_areas_are_served_beside_the_points(tmp_path: Path) -> Non
     assert broken["areas"] == []
     assert broken["areas_label"] is None
     assert broken["areas_source"] is None
+    assert broken["groups"] == []
     local.unlink()
     assert get("b")["points"] == [[3, 4]]
     assert get("b")["areas"] == []
@@ -3117,6 +3120,7 @@ def test_local_areas_alone_tolerate_wrong_types_and_need_maps(
         "areas": [[7, 8]],
         "areas_label": None,
         "areas_source": None,
+        "groups": [],
     }
     # A mode with no default map ignores the local file with a warning, never a pack error.
     no_maps = _area_pack(tmp_path / "nomaps", maps=False)
@@ -3141,6 +3145,200 @@ def test_local_areas_alone_tolerate_wrong_types_and_need_maps(
     )
     c = TestClient(create_app(tmp_path / "nomaps", tmp_path / "db.sqlite"))
     assert c.get(f"{BASE}/locations/story/c").status_code == HTTPStatus.NOT_FOUND
+
+
+def test_local_groups_are_served(tmp_path: Path) -> None:
+    """Named local point groups are served in file order; items without them get an empty list."""
+    checklists = _area_pack(tmp_path / "packs")
+    (checklists / "story.locations.json").write_text(json.dumps({"b": [[30, 40]]}))
+    (checklists / "story.locations.local.json").write_text(
+        json.dumps(
+            {
+                "source": "example.org",
+                "groups": [
+                    {"id": "a", "name": "A"},
+                    {"id": "b", "name": "B", "on": False, "note": "text", "fill": True},
+                    {"id": "c", "name": "C"},
+                ],
+                "items": {
+                    "a": {"groups": {"b": [], "a": [[1, 2]]}},
+                    "b": {"label": "Old", "points": [[5, 6]]},
+                    "c": {
+                        "label": "Both",
+                        "points": [[7, 8]],
+                        "groups": {"c": [[9, 10]], "a": [[11, 12]], "b": [[13, 14]]},
+                    },
+                },
+            }
+        )
+    )
+    c = TestClient(create_app(tmp_path / "packs", tmp_path / "db.sqlite"))
+    checklist_api = next(item for item in c.get(BASE).json()["checklists"] if item["id"] == "story")
+    assert checklist_api["located"] == ["a", "b", "c"]
+
+    def get(item_id: str) -> dict:
+        return c.get(f"{BASE}/locations/story/{item_id}").json()
+
+    assert get("a") == {
+        "map": "m",
+        "points": [],
+        "areas": [],
+        "areas_label": None,
+        "areas_source": None,
+        "groups": [
+            {"id": "a", "name": "A", "on": True, "note": None, "fill": False, "points": [[1, 2]]},
+        ],
+    }
+    assert get("b") == {
+        "map": "m",
+        "points": [[30, 40]],
+        "areas": [[5, 6]],
+        "areas_label": "Old",
+        "areas_source": "example.org",
+        "groups": [],
+    }
+    assert get("c") == {
+        "map": "m",
+        "points": [],
+        "areas": [[7, 8]],
+        "areas_label": "Both",
+        "areas_source": "example.org",
+        "groups": [
+            {"id": "a", "name": "A", "on": True, "note": None, "fill": False, "points": [[11, 12]]},
+            {
+                "id": "b",
+                "name": "B",
+                "on": False,
+                "note": "text",
+                "fill": True,
+                "points": [[13, 14]],
+            },
+            {"id": "c", "name": "C", "on": True, "note": None, "fill": False, "points": [[9, 10]]},
+        ],
+    }
+
+
+def test_broken_local_groups_are_skipped(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Bad local group data is skipped with a warning; valid groups and old areas still work."""
+    checklists = _area_pack(tmp_path / "packs")
+    local = checklists / "story.locations.local.json"
+    local.write_text(
+        json.dumps(
+            {
+                "source": "example.org",
+                "groups": [
+                    "not an object",
+                    {"name": "Missing id"},
+                    {"id": 7, "name": "Id not text"},
+                    {"id": "", "name": "Empty id"},
+                    {"id": "ok", "name": "OK", "note": 5, "on": "yes", "fill": "yes"},
+                    {"id": "ok", "name": "Duplicate"},
+                    {"id": "noname", "name": 9},
+                    {"id": "bad", "name": "Bad"},
+                    {"id": "off", "name": "Off", "on": False, "note": "text"},
+                    {"id": "solid", "name": "Solid", "fill": True},
+                ],
+                "items": {
+                    "a": {
+                        "groups": {
+                            "ok": [[1, 2]],
+                            "nope": [[3, 4]],
+                            "bad": [[5]],
+                            "off": [[6, 7]],
+                            "solid": [[7, 7]],
+                        },
+                    },
+                    "b": {"label": "Old", "points": [[8, 9]], "groups": [[10, 11]]},
+                    "c": {"groups": {"bad": [[1]], "off": [[12, 13]]}},
+                },
+            }
+        )
+    )
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="cairn"):
+        mode = load_game(tmp_path / "packs/valley").modes["main"]
+        c = TestClient(create_app(tmp_path / "packs", tmp_path / "db.sqlite"))
+        a = c.get(f"{BASE}/locations/story/a").json()
+        b = c.get(f"{BASE}/locations/story/b").json()
+        c_item = c.get(f"{BASE}/locations/story/c").json()
+    assert mode.checklists["story"].located == ["a", "b", "c"]
+    assert a["groups"] == [
+        {"id": "ok", "name": "OK", "on": True, "note": None, "fill": False, "points": [[1, 2]]},
+        {
+            "id": "off",
+            "name": "Off",
+            "on": False,
+            "note": "text",
+            "fill": False,
+            "points": [[6, 7]],
+        },
+        {
+            "id": "solid",
+            "name": "Solid",
+            "on": True,
+            "note": None,
+            "fill": True,
+            "points": [[7, 7]],
+        },
+    ]
+    assert b["areas"] == [[8, 9]]
+    assert b["areas_label"] == "Old"
+    assert b["groups"] == []
+    assert c_item["groups"] == [
+        {
+            "id": "off",
+            "name": "Off",
+            "on": False,
+            "note": "text",
+            "fill": False,
+            "points": [[12, 13]],
+        },
+    ]
+    messages = [r.getMessage() for r in caplog.records if r.name == "cairn"]
+    assert all("story.locations.local.json" in m for m in messages), messages
+    for part in (
+        "entry must be an object",
+        "id must be a non-empty string",
+        "duplicate id",
+        "name must be a string",
+        "note must be a string",
+        "on must be true or false",
+        "fill must be true or false",
+        "unknown group",
+        "groups must map group ids",
+        "points must be [lat, lng] pairs",
+    ):
+        assert any(part in m for m in messages), part
+    # Top-level groups of the wrong type are ignored; the old items still work.
+    for raw in ({}, "nope", 5):
+        local.write_text(
+            json.dumps(
+                {
+                    "source": "example.org",
+                    "groups": raw,
+                    "items": {
+                        "a": {"groups": {"g": [[1, 2]]}},
+                        "b": {"label": "Old", "points": [[5, 6]]},
+                    },
+                }
+            )
+        )
+        caplog.clear()
+        with caplog.at_level("WARNING", logger="cairn"):
+            mode = load_game(tmp_path / "packs/valley").modes["main"]
+            c = TestClient(create_app(tmp_path / "packs", tmp_path / "db.sqlite"))
+            b = c.get(f"{BASE}/locations/story/b").json()
+        assert mode.checklists["story"].located == ["b"]
+        assert b["areas"] == [[5, 6]]
+        assert b["groups"] == []
+        assert any(
+            r.name == "cairn"
+            and "story.locations.local.json" in r.getMessage()
+            and "groups must be a list" in r.getMessage()
+            for r in caplog.records
+        )
 
 
 def test_rdr2_compendium_locations():

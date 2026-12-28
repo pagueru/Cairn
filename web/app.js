@@ -34,9 +34,11 @@ let baseLayer = null;
 let markerLayer = null;
 let hintEl = null;
 let wherePopup = null; // popup open on a clicked spot
+let wherePopupGroups = new Set(); // ids of the groups shown in that popup
 let whereToken = 0; // each fetch gets one, so a late answer never draws
 let whereLoadSeq = 0; // bumped when a mode is left
 let whereQuery = ""; // the block's search, in memory only
+let whereGroupChoice = {}; // the reader's explicit group switches, { id: true|false }
 
 // ---------- helpers ----------
 
@@ -1163,6 +1165,31 @@ function saveWhere() {
   } catch (_) { /* storage unavailable */ }
 }
 
+function whereGroupsKey() {
+  return `cairn:${modeRef()}:where-groups`;
+}
+
+// Only the reader's explicit group choices are kept, { id: true|false }, true meaning shown;
+// anything unreadable is ignored, so the group's own switch applies.
+function savedWhereGroups() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(whereGroupsKey()) || "{}");
+    const out = {};
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      for (const [id, on] of Object.entries(raw)) if (typeof on === "boolean") out[id] = on;
+    }
+    return out;
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveWhereGroups() {
+  try {
+    localStorage.setItem(whereGroupsKey(), JSON.stringify(whereGroupChoice));
+  } catch (_) { /* storage unavailable */ }
+}
+
 // Checklist entries with points that the reader can see now, sorted by their shown name.
 function whereLists() {
   const out = [];
@@ -1194,15 +1221,17 @@ function whereEntry(listId, itemId) {
   return null;
 }
 
-function whereTitle(rec) {
+// The chip's hover title counts the spots the reader sees now, not hidden groups.
+function whereTitle(rec, hidden = whereHidden(state.where, whereGroupChoice)) {
   if (!rec.points) return t("Loading…");
+  const n = whereDotCount(rec, hidden);
   const areas = (rec.areas || []).length;
   if (areas) {
-    return t("{item}: {n} spots, {m} habitat areas", { item: rec.name, n: rec.points.length, m: areas });
+    return t("{item}: {n} spots, {m} habitat areas", { item: rec.name, n, m: areas });
   }
-  return rec.points.length === 1
-    ? t("{item}: {n} spot where it can turn up", { item: rec.name, n: rec.points.length })
-    : t("{item}: {n} spots where it can turn up", { item: rec.name, n: rec.points.length });
+  return n === 1
+    ? t("{item}: {n} spot where it can turn up", { item: rec.name, n })
+    : t("{item}: {n} spots where it can turn up", { item: rec.name, n });
 }
 
 function removeWhereLayer(rec) {
@@ -1214,34 +1243,74 @@ function detachWhereLayers() {
   for (const rec of state.where) removeWhereLayer(rec);
 }
 
-function drawWhereLayer(rec) {
-  if (!map || rec.layer || !rec.points || !whereSpots(rec).length || rec.map !== state.mapId) return;
-  rec.layer = L.layerGroup([
-    // Habitat areas first, so the points draw on top of them.
-    // A faint dashed ring in the entry's colour for each area.
-    ...(rec.areas || []).map((p) => L.circleMarker(p, {
+function drawWhereLayer(rec, hidden = whereHidden(state.where, whereGroupChoice)) {
+  if (!map || rec.layer || !rec.points || rec.map !== state.mapId) return;
+  const dots = whereDots(rec, hidden);
+  const areas = rec.areas || [];
+  if (!dots.length && !areas.length) return;
+  const marks = [];
+  // Habitat areas first, so the points draw on top of them.
+  // A faint dashed ring in the colour of the entry for each area.
+  for (const p of areas) {
+    marks.push(L.circleMarker(p, {
       radius: 11, weight: 2, dashArray: "4 4", color: rec.colour, opacity: 0.95, fillColor: rec.colour, fillOpacity: 0.12,
       interactive: false,
-    })),
-    // White with the entry's colour as a ring, so they don't pass for the map's own markers.
-    ...(rec.points || []).map((p) => L.circleMarker(p, {
-      radius: 4, weight: 2, color: rec.colour, opacity: 0.9, fillColor: "#fff", fillOpacity: 0.85, interactive: false,
-    })),
-  ]).addTo(map);
+    }));
+  }
+  // A point whose group has fill true is filled with the colour of the entry; the rest and
+  // points without groups draw white with the colour as a ring, whatever their position.
+  for (const { point, group } of dots) {
+    const filled = Boolean(group && group.fill);
+    marks.push(L.circleMarker(point, {
+      radius: 4, weight: 2, color: rec.colour, opacity: 0.9,
+      fillColor: filled ? rec.colour : "#fff", fillOpacity: 0.85, interactive: false,
+    }));
+  }
+  rec.layer = L.layerGroup(marks).addTo(map);
 }
 
 function drawWhereLayers() {
   if (!map) return;
+  const hidden = whereHidden(state.where, whereGroupChoice);
   for (const rec of state.where) {
-    if (rec.points && rec.map === state.mapId && whereSpots(rec).length) drawWhereLayer(rec);
+    if (rec.points && rec.map === state.mapId) drawWhereLayer(rec, hidden);
     else if (rec.layer) removeWhereLayer(rec);
   }
+}
+
+// Rebuilds the active layers from the data in memory: no server call, no map movement and no
+// change to any entry's colour or order.
+function redrawWhereLayers(hidden) {
+  for (const rec of state.where) {
+    removeWhereLayer(rec);
+    if (rec.points && rec.map === state.mapId) drawWhereLayer(rec, hidden);
+  }
+}
+
+// Updates the chips' hover titles after the visible spots change.
+function refreshWhereTitles(hidden) {
+  for (const rec of state.where) {
+    const chip = document.querySelector(`.where-chip[data-chip-key="${CSS.escape(rec.key)}"]`);
+    if (chip) chip.title = whereTitle(rec, hidden);
+  }
+}
+
+// One group checkbox changed: remember the choice, redraw from memory and keep the list where
+// it is. A popup showing that group closes when the group is hidden.
+function toggleWhereGroup(id, on) {
+  whereGroupChoice[id] = on;
+  saveWhereGroups();
+  if (!on && wherePopup && wherePopupGroups.has(id)) closeWherePopup();
+  const hidden = whereHidden(state.where, whereGroupChoice);
+  redrawWhereLayers(hidden);
+  refreshWhereTitles(hidden);
 }
 
 function closeWherePopup() {
   if (!wherePopup) return;
   const popup = wherePopup;
   wherePopup = null;
+  wherePopupGroups = new Set();
   if (map) map.closePopup(popup);
 }
 
@@ -1253,15 +1322,16 @@ function switchWhereMap(mapId) {
 }
 
 function fitWhere(rec) {
-  const spots = whereSpots(rec);
-  if (!map || rec.map !== state.mapId || !rec.points || !spots.length) return;
+  if (!map || rec.map !== state.mapId || !rec.points) return;
+  const spots = whereSpots(rec, whereHidden(state.where, whereGroupChoice));
+  if (!spots.length) return;
   map.fitBounds(L.latLngBounds(spots), { padding: [40, 40], maxZoom: map.getMaxZoom() - 2 });
 }
 
 function wherePointInView(rec) {
   if (!map || rec.map !== state.mapId || !rec.points) return false;
   const bounds = map.getBounds();
-  return whereSpots(rec).some((p) => bounds.contains(p));
+  return whereSpots(rec, whereHidden(state.where, whereGroupChoice)).some((p) => bounds.contains(p));
 }
 
 // Drops active entries that no longer exist or are hidden now (story level, progress reset).
@@ -1302,10 +1372,12 @@ async function loadWherePoints(rec) {
   rec.areas = data.areas || [];
   rec.areasLabel = data.areas_label || null;
   rec.areasSource = data.areas_source || null;
+  rec.groups = data.groups || [];
   rec.map = data.map || state.mapId;
   rec.loading = false;
   // What was restored from storage never switches the map or moves the reader's view.
   if (!rec.restored) switchWhereMap(rec.map);
+  renderWhereGroups();
   drawWhereLayer(rec);
   const chip = document.querySelector(`.where-chip[data-chip-key="${CSS.escape(rec.key)}"]`);
   if (chip) chip.title = whereTitle(rec);
@@ -1331,7 +1403,7 @@ function turnOnWhere(list, item, { fit = false } = {}) {
   const { active, dropped } = addWhere(state.where, {
     listId: list.id, itemId: item.id, key: item.key, name: item.name, listName: list.name,
     token: ++whereToken, loading: true, points: null, areas: null, areasLabel: null, areasSource: null,
-    map: null, layer: null, fitOnLoad: fit, restored: false,
+    groups: null, map: null, layer: null, fitOnLoad: fit, restored: false,
   }, WHERE_COLOURS, WHERE_LIMIT);
   if (dropped.length) closeWherePopup();
   for (const old of dropped) removeWhereLayer(old);
@@ -1390,7 +1462,7 @@ function restoreWhere() {
       listId: found.list.id, itemId: found.item.id, key: found.item.key, name: found.item.name,
       listName: found.list.name, colour: saved.colour || null,
       token: ++whereToken, loading: true, points: null, areas: null, areasLabel: null, areasSource: null,
-      map: null, layer: null, fitOnLoad: false, restored: true,
+      groups: null, map: null, layer: null, fitOnLoad: false, restored: true,
     }, WHERE_COLOURS, WHERE_LIMIT).active;
   }
   saveWhere();
@@ -1401,13 +1473,14 @@ function restoreWhere() {
 // there, and its "Turn off". One handler, so 15,000 points stay as one non-interactive layer.
 function openWhereAt(e) {
   if (!map || !state.where.length) return;
-  const layers = state.where.filter((rec) => rec.points && whereSpots(rec).length && rec.map === state.mapId);
+  const hidden = whereHidden(state.where, whereGroupChoice);
+  const layers = state.where.filter((rec) => rec.points && rec.map === state.mapId);
   if (!layers.length) return;
   const at = e.containerPoint;
   const distance = (point) => map.latLngToContainerPoint(point).distanceTo(at);
   const hits = [];
   for (const rec of layers) {
-    const hit = nearestWherePoint([rec], at, distance, { point: 10, area: 14 });
+    const hit = nearestWherePoint([rec], at, distance, { point: 10, area: 14 }, hidden);
     if (hit) hits.push(hit);
   }
   if (!hits.length) return;
@@ -1424,6 +1497,8 @@ function openWhereAt(e) {
           "aria-label": t("Turn off {name}", { name: rec.name }),
           onclick: () => { closeWherePopup(); turnOffWhere(rec.key); },
         }, t("Turn off"))),
+      // The group name of a hit is local data, shown as plain text; areas have no group.
+      hit.group ? el("div", { class: "where-popup-group meta" }, hit.group.name) : null,
       // The habitat text is shown only when the click landed on an area, not on a point.
       habitat
         ? el("div", { class: "where-popup-habitat" },
@@ -1436,7 +1511,12 @@ function openWhereAt(e) {
   }));
   const popup = L.popup({ maxWidth: 280 }).setLatLng(hits[0].point).setContent(content);
   wherePopup = popup;
-  popup.on("remove", () => { if (wherePopup === popup) wherePopup = null; });
+  wherePopupGroups = new Set(hits.filter((hit) => hit.group).map((hit) => hit.group.id));
+  popup.on("remove", () => {
+    if (wherePopup !== popup) return;
+    wherePopup = null;
+    wherePopupGroups = new Set();
+  });
   map.openPopup(popup);
 }
 
@@ -1493,6 +1573,37 @@ function renderWhereLists() {
   host.replaceChildren(...nodes);
 }
 
+// The group checkboxes under the chips: one per group id, shared by every active entry; the
+// labels and notes are local data, added as text and never translated. The boxes are rebuilt
+// only when the list or the checked state changed, so keyboard focus survives an answer.
+function renderWhereGroups() {
+  const host = document.querySelector("#where .where-groups");
+  if (!host) return;
+  const groups = whereGroups(state.where);
+  const hidden = whereHidden(state.where, whereGroupChoice);
+  const boxes = [...host.querySelectorAll("input[data-where-group]")];
+  const same = boxes.length === groups.length && groups.every((group, i) => {
+    const box = boxes[i];
+    const label = box.closest(".where-group");
+    const name = label && label.querySelector("span");
+    return box.dataset.whereGroup === group.id
+      && box.checked === !hidden.has(group.id)
+      && Boolean(name) && label.title === (group.note || "")
+      && name.textContent === group.name;
+  });
+  if (same) {
+    host.hidden = !groups.length;
+    return;
+  }
+  host.replaceChildren(...groups.map((group) => {
+    const box = el("input", { type: "checkbox", "data-where-group": group.id });
+    box.checked = !hidden.has(group.id);
+    box.addEventListener("change", () => toggleWhereGroup(group.id, box.checked));
+    return el("label", { class: "where-group", title: group.note || null }, box, el("span", {}, group.name));
+  }));
+  host.hidden = !host.children.length;
+}
+
 function renderWhereBlock() {
   const root = $("#where");
   const lists = state.pack && state.view === "map" && state.pack.maps.length ? whereLists() : [];
@@ -1543,7 +1654,8 @@ function renderWhereBlock() {
     }
   });
 
-  body.append(chips, search, el("div", { class: "where-lists" }));
+  body.append(chips, el("div", { class: "where-groups" }), search, el("div", { class: "where-lists" }));
+  renderWhereGroups();
   renderWhereLists();
   for (const box of root.querySelectorAll(".where-items")) {
     const list = box.closest(".where-list");
@@ -2480,6 +2592,7 @@ async function loadPack(ref) {
   detachWhereLayers();
   state.where = [];
   whereQuery = "";
+  whereGroupChoice = savedWhereGroups();
   setupMap();
   restoreWhere();
   applyView();

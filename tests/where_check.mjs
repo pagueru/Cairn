@@ -10,9 +10,9 @@ const file = path.join(here, "..", "web", "where.js");
 const context = vm.createContext({});
 vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: "web/where.js" });
 const { WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots,
-  wherePopupHabitat } =
+  wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden } =
   vm.runInContext(
-    "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots, wherePopupHabitat })",
+    "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots, wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden })",
     context,
   );
 
@@ -131,6 +131,78 @@ assert.deepEqual(plain(wherePopupHabitat({ kind: "area", layer: {} })), { label:
 assert.deepEqual(plain(wherePopupHabitat({ kind: "area", layer: { areasLabel: "Forest" } })),
   { label: "Forest", source: null });
 
+// Groups: one per id across the active entries, in first-appearance order, keeping each
+// entry's own order; entries without groups add nothing.
+const groupedEntries = [
+  { key: "a", groups: [
+    { id: "g-glow", name: "Glimmer herd", on: true, note: "Along the cliffs", points: [[1, 1]], colour: "ignored" },
+    { id: "g-mist", name: "Mist pack", on: false, note: null, points: [[2, 2]] },
+  ] },
+  { key: "b", groups: [
+    { id: "g-dusk", name: "Dusk roost", on: true, note: "At nightfall", points: [[3, 3]] },
+    { id: "g-glow", name: "Glimmer herd", on: true, note: "Along the cliffs", points: [[4, 4]] },
+  ] },
+  { key: "c", points: [[9, 9]] },
+];
+assert.deepEqual(plain(whereGroups(groupedEntries)), [
+  { id: "g-glow", name: "Glimmer herd", on: true, note: "Along the cliffs" },
+  { id: "g-mist", name: "Mist pack", on: false, note: null },
+  { id: "g-dusk", name: "Dusk roost", on: true, note: "At nightfall" },
+]);
+assert.deepEqual(plain(whereGroups([])), []);
+assert.deepEqual(plain(whereGroups(null)), []);
+assert.deepEqual(plain(whereGroups([{ key: "c", points: [[9, 9]] }])), []);
+
+// Hidden ids: the reader's explicit choice wins over the group's own on; without a choice, on
+// applies. A malformed choice is ignored.
+assert.deepEqual([...whereHidden(groupedEntries, {})], ["g-mist"]);
+assert.deepEqual([...whereHidden(groupedEntries, { "g-mist": true, "g-glow": false })], ["g-glow"]);
+assert.deepEqual([...whereHidden(groupedEntries, { "g-mist": "no", "g-dusk": null, "g-glow": false })], ["g-glow", "g-mist"]);
+assert.deepEqual([...whereHidden([], {})], []);
+
+// Dots: when an entry has groups, its groups' points (skipping hidden ids) replace its own
+// points, each tagged with its group; an entry without groups keeps its points with group null.
+const glowGroup = groupedEntries[0].groups[0];
+const mistGroup = groupedEntries[0].groups[1];
+const allDots = whereDots(groupedEntries[0], new Set());
+assert.deepEqual(plain(allDots.map((d) => [d.point, d.group.id])), [[[1, 1], "g-glow"], [[2, 2], "g-mist"]]);
+assert.equal(allDots[0].group.name, "Glimmer herd");
+assert.equal(allDots[0].group, glowGroup);
+const shownDots = whereDots(groupedEntries[0], new Set(["g-mist"]));
+assert.deepEqual(plain(shownDots.map((d) => [d.point, d.group.id])), [[[1, 1], "g-glow"]]);
+assert.deepEqual(plain(whereDots(groupedEntries[0], new Set(["g-glow", "g-mist"]))), []);
+const replaced = { points: [[0, 0]], groups: [{ id: "g-glow", name: "Glimmer herd", on: true, note: null, points: [[1, 1]] }] };
+assert.deepEqual(plain(whereDots(replaced, new Set()).map((d) => d.point)), [[1, 1]]);
+assert.equal(whereDotCount(replaced, new Set()), 1);
+assert.equal(whereDotCount(replaced, new Set(["g-glow"])), 0);
+assert.deepEqual(plain(whereDots({ points: [[7, 7]], groups: [], areas: [] }, new Set())), [{ point: [7, 7], group: null }]);
+assert.equal(whereDotCount({ points: [[7, 7], [8, 8]], groups: [] }, new Set()), 2);
+assert.deepEqual(plain(whereDots({ points: [[7, 7]], groups: [] })), [{ point: [7, 7], group: null }]);
+assert.deepEqual(plain(whereDots({}, new Set())), []);
+assert.deepEqual(plain(whereDots(null, new Set())), []);
+assert.deepEqual(plain(whereDots({ groups: [{ id: "g", name: "G", points: null }] }, new Set())), []);
+
+// Spots: the visible dots' points then the areas, independent of groups.
+assert.deepEqual(plain(whereSpots(groupedEntries[0], new Set())), [[1, 1], [2, 2]]);
+assert.deepEqual(plain(whereSpots({ ...groupedEntries[0], areas: [[9, 9]] }, new Set(["g-mist"]))), [[1, 1], [9, 9]]);
+assert.deepEqual(plain(whereSpots({ ...groupedEntries[0], areas: [[9, 9]] }, new Set(["g-glow", "g-mist"]))), [[9, 9]]);
+assert.deepEqual(plain(whereSpots(replaced, new Set())), [[1, 1]]);
+
+// Hits skip hidden groups and carry the group (null for plain points and areas).
+const groupedLayer = { key: "g", points: [], areas: [], groups: [
+  { id: "g-glow", name: "Glimmer herd", on: true, note: null, points: [[0, 0]] },
+  { id: "g-mist", name: "Mist pack", on: true, note: null, points: [[0, 2]] },
+] };
+const groupHit = nearestWherePoint([groupedLayer], [0, 1], distance, 10, new Set());
+assert.equal(groupHit.group.id, "g-glow");
+assert.equal(groupHit.group.name, "Glimmer herd");
+assert.deepEqual(plain(groupHit.point), [0, 0]);
+assert.equal(nearestWherePoint([groupedLayer], [0, 1], distance, 10, new Set(["g-glow"])).group.id, "g-mist");
+assert.equal(nearestWherePoint([groupedLayer], [0, 0], distance, 10, new Set(["g-glow", "g-mist"])), null);
+assert.equal(nearestWherePoint([{ ...groupedLayer, points: [[0, 0]] }], [0, 0], distance, 10, new Set()).group.id, "g-glow");
+assert.equal(nearestWherePoint(layers, [9, 10], distance, 10).group, null);
+assert.equal(areaHit.group, null);
+
 // Popup regression: run the real el() and openWhereAt() from web/app.js against a tiny fake DOM,
 // so a nested array passed to el() cannot turn into "[object HTMLDivElement]" text.
 const appSource = fs.readFileSync(path.join(here, "..", "web", "app.js"), "utf8");
@@ -168,15 +240,16 @@ context.document = {
   createTextNode: (text) => ({ text }),
 };
 vm.runInContext(
-  `${functionSource(appSource, "el")}\n${functionSource(appSource, "openWhereAt")}`,
+  `${functionSource(appSource, "el")}\n${functionSource(appSource, "openWhereAt")}\n${functionSource(appSource, "drawWhereLayer")}`,
   context,
-  { filename: "web/app.js (el and openWhereAt)" },
+  { filename: "web/app.js (el, openWhereAt and drawWhereLayer)" },
 );
 
 const popups = [];
 context.map = {
   latLngToContainerPoint: (p) => ({ distanceTo: (at) => Math.hypot(p[0] - at[0], p[1] - at[1]) }),
   openPopup: (popup) => { popups.push(popup); },
+  added: [],
 };
 context.L = {
   popup: () => {
@@ -186,12 +259,19 @@ context.L = {
     popup.on = () => popup;
     return popup;
   },
+  circleMarker: (point, opts) => ({ point, opts }),
+  layerGroup: (marks) => {
+    const layer = { marks, addTo: (m) => { m.added.push(layer); return layer; } };
+    return layer;
+  },
 };
 context.t = (english, values) => english.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name) =>
   (values && Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : whole));
 context.closeWherePopup = () => {};
 context.turnOffWhere = () => {};
 context.wherePopup = null;
+context.wherePopupGroups = new Set();
+context.whereGroupChoice = {};
 context.state = {
   mapId: "m1",
   where: [
@@ -225,5 +305,95 @@ assert.equal(nodeText(popupNode.children[3]), "Area entryTurn off");
 assert.equal(popupNode.children[4].children.length, 2);
 assert.deepEqual(popupNode.children[4].children.map(nodeText),
   ["Habitat area: Forest in general", "Source: Local notes"]);
+
+// Grouped hits: under the entry name, the hit group's name as text; an area hit keeps the
+// habitat text and has no group line, even when its entry has groups. A hidden group is skipped.
+popups.length = 0;
+context.wherePopup = null;
+context.wherePopupGroups = new Set();
+context.whereGroupChoice = {};
+context.state = {
+  mapId: "m1",
+  where: [
+    { key: "herd", name: "Herd entry", colour: "#444", points: [], areas: [], areasLabel: null, areasSource: null, map: "m1",
+      groups: [
+        { id: "g-glow", name: "Glimmer herd", on: true, note: "Along the cliffs", points: [[1, 0]] },
+        { id: "g-mist", name: "Mist pack", on: true, note: null, points: [[1.5, 0]] },
+      ] },
+    { key: "ring", name: "Ring entry", colour: "#555", points: [], areas: [[2, 0]], areasLabel: "Reed bed", areasSource: null, map: "m1",
+      groups: [{ id: "g-ring", name: "Ring group", on: true, note: null, points: [[9, 9]] }] },
+  ],
+};
+vm.runInContext("openWhereAt({ containerPoint: [0, 0] })", context);
+assert.equal(popups.length, 1);
+const groupedPopup = popups[0].content;
+assert.ok(!nodeText(groupedPopup).includes("[object"), nodeText(groupedPopup));
+assert.deepEqual(groupedPopup.children.map((child) => child.className),
+  ["where-popup-row", "where-popup-group meta", "where-popup-row", "where-popup-habitat"]);
+assert.equal(nodeText(groupedPopup.children[0]), "Herd entryTurn off");
+assert.equal(groupedPopup.children[1].children.length, 1);
+assert.equal(nodeText(groupedPopup.children[1]), "Glimmer herd");
+assert.equal(nodeText(groupedPopup.children[2]), "Ring entryTurn off");
+assert.deepEqual(groupedPopup.children[3].children.map(nodeText), ["Habitat area: Reed bed in general"]);
+assert.deepEqual([...context.wherePopupGroups], ["g-glow"]);
+
+// With the first group hidden, the next visible group is hit; with both hidden, only the area.
+context.wherePopup = null;
+context.wherePopupGroups = new Set();
+context.whereGroupChoice = { "g-glow": false };
+popups.length = 0;
+vm.runInContext("openWhereAt({ containerPoint: [0, 0] })", context);
+assert.equal(nodeText(popups[0].content.children[1]), "Mist pack");
+assert.deepEqual([...context.wherePopupGroups], ["g-mist"]);
+context.wherePopup = null;
+context.wherePopupGroups = new Set();
+context.whereGroupChoice = { "g-glow": false, "g-mist": false };
+popups.length = 0;
+vm.runInContext("openWhereAt({ containerPoint: [0, 0] })", context);
+assert.deepEqual(popups[0].content.children.map((child) => child.className), ["where-popup-row", "where-popup-habitat"]);
+assert.deepEqual([...context.wherePopupGroups], []);
+
+// Drawing: a dot is white as today when it has no group or its group has fill false, and filled
+// with the entry colour when its group has fill true, whatever its position; an entry with all
+// points hidden and no areas keeps no layer and gets it back when a group is shown.
+context.map.added.length = 0;
+context.state = {
+  mapId: "m1",
+  where: [
+    { key: "mixed", name: "Mixed herd", colour: "#abc", map: "m1", points: [], areas: [[9, 9]],
+      groups: [
+        { id: "g-keep", name: "Keep group", on: true, note: null, fill: false, points: [[1, 1]] },
+        { id: "g-solid", name: "Solid group", on: true, note: null, fill: true, points: [[2, 2]] },
+      ] },
+    { key: "only-filled", name: "Only filled", colour: "#def", map: "m1", points: [], areas: [],
+      groups: [{ id: "g-solo", name: "Solo group", on: true, note: null, fill: true, points: [[3, 3]] }] },
+    { key: "plain", name: "Plain entry", colour: "#987", map: "m1", points: [[5, 5]], areas: [] },
+    { key: "all-hidden", name: "All hidden", colour: "#123", map: "m1", points: [], areas: [],
+      groups: [{ id: "g-off", name: "Off group", on: true, note: null, fill: true, points: [[4, 4]] }] },
+  ],
+};
+const dotFills = (layer) => layer.marks.filter((m) => m.opts.radius === 4).map((m) => m.opts.fillColor);
+const mixedEntry = context.state.where[0];
+context.drawWhereLayer(mixedEntry, new Set());
+assert.deepEqual(plain(dotFills(mixedEntry.layer)), ["#fff", "#abc"]);
+assert.equal(mixedEntry.layer.marks.filter((m) => m.opts.radius === 11).length, 1);
+// The only group has fill true: filled with the colour even though it is the first group.
+const onlyFilled = context.state.where[1];
+context.drawWhereLayer(onlyFilled, new Set());
+assert.deepEqual(plain(dotFills(onlyFilled.layer)), ["#def"]);
+// An entry without groups keeps white dots.
+const plainEntry = context.state.where[2];
+context.drawWhereLayer(plainEntry, new Set());
+assert.deepEqual(plain(dotFills(plainEntry.layer)), ["#fff"]);
+// Everything hidden and no areas: no layer is drawn; showing a group draws it.
+const allHidden = context.state.where[3];
+const addedBefore = context.map.added.length;
+context.drawWhereLayer(allHidden, new Set(["g-off"]));
+assert.equal(allHidden.layer, undefined);
+assert.equal(context.map.added.length, addedBefore);
+context.drawWhereLayer(allHidden, new Set());
+assert.ok(allHidden.layer);
+assert.deepEqual(plain(dotFills(allHidden.layer)), ["#123"]);
+assert.equal(context.map.added.length, addedBefore + 1);
 
 console.log("where checks passed");
