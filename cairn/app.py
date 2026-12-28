@@ -13,6 +13,7 @@ import threading
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote, urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -85,14 +86,18 @@ def _locations(path: str, _mtime: int) -> dict[str, list[list[float]]]:
 def _local_areas(
     path: str,
     _mtime: int,
-) -> tuple[str | None, dict[str, tuple[str | None, list[list[float]]]]]:
+) -> tuple[
+    str | None,
+    list[dict[str, Any]],
+    dict[str, tuple[str | None, list[list[float]], dict[str, list[list[float]]]]],
+]:
     """A checklist's local habitat areas file, read once per change; bad parts are skipped."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError) as e:
         log.warning("%s: %s; ignored", path, e)
-        return None, {}
-    return local_areas_from_json(data)
+        return None, [], {}
+    return local_areas_from_json(data, path)
 
 
 def _mtime(path: Path) -> int | None:
@@ -675,10 +680,10 @@ def create_app(
     @app.get(base + "/locations/{checklist_id}/{item_id}")
     def locations(game_id: str, mode_id: str, checklist_id: str, item_id: str,
                   user: User = Depends(current_user)) -> dict:
-        """Where a checklist entry can be found, with any local-only habitat areas.
+        """Where a checklist entry can be found, with any local-only habitat areas and groups.
 
         Points come from checklists/<id>.locations.json on the mode's default map;
-        areas, label and source come from checklists/<id>.locations.local.json.
+        areas, label, source and groups come from checklists/<id>.locations.local.json.
         """
         mode = get_mode(game_id, mode_id)
         checklist = mode.checklists.get(checklist_id)
@@ -693,18 +698,27 @@ def create_app(
         areas: list[list[float]] = []
         areas_label: str | None = None
         areas_source: str | None = None
+        groups: list[dict[str, Any]] = []
         if checklist.areas_file is not None and (mtime := _mtime(checklist.areas_file)) is not None:
-            source, entries = _local_areas(str(checklist.areas_file), mtime)
+            source, group_defs, entries = _local_areas(str(checklist.areas_file), mtime)
             entry = entries.get(item_id)
             if entry is not None:
-                areas_label, areas = entry
-                areas_source = source
+                label, item_points, item_group_points = entry
+                if item_points:
+                    areas_label, areas = label, item_points
+                    areas_source = source
+                groups = [
+                    {**group, "points": item_group_points[group["id"]]}
+                    for group in group_defs
+                    if item_group_points.get(group["id"])
+                ]
         return {
             "map": mode.default_map,
             "points": points,
             "areas": areas,
             "areas_label": areas_label,
             "areas_source": areas_source,
+            "groups": groups,
         }
 
     @app.get(base + "/export.csv")

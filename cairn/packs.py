@@ -701,34 +701,131 @@ def locations_from_json(data: Any) -> dict[str, list[list[float]]]:
     }
 
 
-def _valid_local_areas(entry: Any) -> tuple[str | None, list[list[float]]] | None:
-    """The (label, points) of a local habitat areas entry, or None when it is unusable."""
+def _valid_local_groups(raw: Any, where: str) -> list[dict[str, Any]]:
+    """Valid group definitions in file order; bad ones are warned and skipped."""
+    if not isinstance(raw, list):
+        log.warning("%s: groups must be a list; skipped", where)
+        return []
+    groups: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for group in raw:
+        if not isinstance(group, dict):
+            log.warning("%s: groups: entry must be an object; skipped", where)
+            continue
+        group_id = group.get("id")
+        if not isinstance(group_id, str) or not group_id:
+            log.warning("%s: groups: id must be a non-empty string; skipped", where)
+            continue
+        if group_id in seen:
+            log.warning("%s: groups: duplicate id %r; skipped", where, group_id)
+            continue
+        name = group.get("name")
+        if not isinstance(name, str):
+            log.warning("%s: groups: %s: name must be a string; skipped", where, group_id)
+            continue
+        seen.add(group_id)
+        note = group.get("note")
+        if note is not None and not isinstance(note, str):
+            log.warning("%s: groups: %s: note must be a string; using null", where, group_id)
+            note = None
+        on = group.get("on", True)
+        if not isinstance(on, bool):
+            log.warning("%s: groups: %s: on must be true or false; using true", where, group_id)
+            on = True
+        groups.append({
+            "id": group_id,
+            "name": name,
+            "on": on,
+            "note": note if isinstance(note, str) else None,
+        })
+    return groups
+
+
+def _valid_points(raw: Any) -> list[list[float]] | None:
+    """The points when raw is a list of [lat, lng] pairs (possibly empty), else None."""
+    if isinstance(raw, list) and all(_is_pos(p) for p in raw):
+        return raw
+    return None
+
+
+def _valid_local_group_points(
+    raw_groups: Any, group_ids: set[str], where: str
+) -> dict[str, list[list[float]]]:
+    """Valid {group id: points} of an entry's groups part; bad parts are warned and skipped."""
+    if not isinstance(raw_groups, dict):
+        log.warning("%s: groups must map group ids to [lat, lng] lists; skipped", where)
+        return {}
+    valid: dict[str, list[list[float]]] = {}
+    for group_id, raw in raw_groups.items():
+        if not isinstance(group_id, str) or group_id not in group_ids:
+            log.warning("%s: unknown group %r; skipped", where, group_id)
+            continue
+        points = _valid_points(raw)
+        if points is None:
+            log.warning("%s: group %r: points must be [lat, lng] pairs; skipped", where, group_id)
+            continue
+        valid[group_id] = points
+    return valid
+
+
+def _valid_local_areas(
+    entry: Any, group_ids: set[str], where: str
+) -> tuple[str | None, list[list[float]], dict[str, list[list[float]]]] | None:
+    """The (label, points, group points) of a local areas entry, or None when it is unusable."""
     if not isinstance(entry, dict):
-        return None
-    points = entry.get("points")
-    if not isinstance(points, list) or not points or not all(_is_pos(p) for p in points):
+        log.warning("%s: entry must be an object; skipped", where)
         return None
     label = entry.get("label")
-    return (label if isinstance(label, str) else None, points)
+    label = label if isinstance(label, str) else None
+    points: list[list[float]] = []
+    if "points" in entry:
+        points = _valid_points(entry["points"]) or []
+        if not points:
+            log.warning("%s: points must be a non-empty list of [lat, lng] pairs; skipped", where)
+    group_points: dict[str, list[list[float]]] = {}
+    if "groups" in entry:
+        group_points = _valid_local_group_points(entry["groups"], group_ids, where)
+    if not points and not group_points:
+        log.warning("%s: areas need [lat, lng] points; skipped", where)
+        return None
+    return label, points, group_points
+
+
+def _local_entry_has_points(
+    entry: tuple[str | None, list[list[float]], dict[str, list[list[float]]]],
+) -> bool:
+    """Whether a valid entry places its item somewhere, by its own points or a group's."""
+    _, points, group_points = entry
+    return bool(points) or any(group_points.values())
 
 
 def local_areas_from_json(
-    data: Any,
-) -> tuple[str | None, dict[str, tuple[str | None, list[list[float]]]]]:
-    """Valid source and entries from a local habitat areas file: {item id: (label, points)}."""
+    data: Any, where: str
+) -> tuple[
+    str | None,
+    list[dict[str, Any]],
+    dict[str, tuple[str | None, list[list[float]], dict[str, list[list[float]]]]],
+]:
+    """Valid source, groups and entries from a local areas file; bad parts are skipped."""
     if not isinstance(data, dict):
-        return None, {}
+        return None, [], {}
     raw_source = data.get("source")
     source = raw_source if isinstance(raw_source, str) else None
+    groups = _valid_local_groups(data["groups"], where) if "groups" in data else []
+    group_ids = {g["id"] for g in groups}
     items = data.get("items")
     if not isinstance(items, dict):
-        return source, {}
-    entries: dict[str, tuple[str | None, list[list[float]]]] = {}
+        return source, groups, {}
+    entries: dict[
+        str, tuple[str | None, list[list[float]], dict[str, list[list[float]]]]
+    ] = {}
     for item_id, entry in items.items():
-        valid = _valid_local_areas(entry)
-        if isinstance(item_id, str) and valid is not None:
+        if not isinstance(item_id, str):
+            continue
+        valid = _valid_local_areas(entry, group_ids, f"{where}: {item_id}")
+        if valid is not None:
             entries[item_id] = valid
-    return source, entries
+    return source, groups, entries
 
 
 def _load_local_areas(checklist: Checklist, path: Path) -> None:
@@ -750,12 +847,11 @@ def _load_local_areas(checklist: Checklist, path: Path) -> None:
         return
     ids = {i.id for i in checklist.items()}
     located = set(checklist.located)
-    for item_id, entry in items.items():
+    _, _, entries = local_areas_from_json(data, str(path))
+    for item_id in items:
         if item_id not in ids:
             log.warning("%s: unknown item %r; skipped", path, item_id)
-        elif _valid_local_areas(entry) is None:
-            log.warning("%s: %s: areas need [lat, lng] points; skipped", path, item_id)
-        else:
+        elif item_id in entries and _local_entry_has_points(entries[item_id]):
             located.add(item_id)
     checklist.areas_file = path
     checklist.located = sorted(located)
