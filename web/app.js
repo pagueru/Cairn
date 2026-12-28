@@ -1904,7 +1904,7 @@ function renderChecklists() {
   const head = listBeside() ? el("div", { class: "checklist-head" }, el("span", {}, t("Checklist")), el("button", {
     type: "button", id: "checklist-close", "aria-label": t("Close the checklist"), title: t("Close the checklist"),
     onclick: () => { setView("map"); document.querySelector('#view-tabs [data-view="checklist"]').focus(); },
-  }, "×")) : "";
+  })) : "";
   root.replaceChildren(head, ...state.pack.checklists.map((list) => {
     const ls = summary[list.id] || { done: 0, total: 0, sections: {} };
     return el("section", { class: "list", id: `list-${list.id}` },
