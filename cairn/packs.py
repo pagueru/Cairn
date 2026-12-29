@@ -821,6 +821,48 @@ def _valid_points(raw: Any) -> list[list[float]] | None:
     return None
 
 
+_MAX_GAME_HOUR = 24
+_LOCAL_POINT_LEN = 4
+
+
+def _is_time_window(start: Any, end: Any) -> bool:
+    """Whether start and end are game hours (0..24).
+
+    Equal non-zero hours are ambiguous: they mean neither a window nor no restriction,
+    so they are rejected.
+    """
+    if isinstance(start, bool) or isinstance(end, bool):
+        return False
+    if not (isinstance(start, int) and isinstance(end, int)):
+        return False
+    if not (0 <= start <= _MAX_GAME_HOUR and 0 <= end <= _MAX_GAME_HOUR):
+        return False
+    return start == 0 or start != end
+
+
+def _is_local_point(value: Any) -> bool:
+    """A local group point: [lat, lng], or [lat, lng, start, end] with its game-hour window.
+
+    A 2-tuple carries no time restriction; 0 and 0 mean any time, and end <= start crosses
+    midnight.
+    """
+    if _is_pos(value):
+        return True
+    return (
+        isinstance(value, list)
+        and len(value) == _LOCAL_POINT_LEN
+        and _is_pos(value[:2])
+        and _is_time_window(value[2], value[3])
+    )
+
+
+def _valid_local_points(raw: Any) -> list[list[float]] | None:
+    """The points when raw is a list of local points (possibly empty), else None."""
+    if isinstance(raw, list) and all(_is_local_point(p) for p in raw):
+        return raw
+    return None
+
+
 def _valid_local_group_points(
     raw_groups: Any, group_ids: set[str], where: str
 ) -> dict[str, list[list[float]]]:
@@ -833,12 +875,36 @@ def _valid_local_group_points(
         if not isinstance(group_id, str) or group_id not in group_ids:
             log.warning("%s: unknown group %r; skipped", where, group_id)
             continue
-        points = _valid_points(raw)
+        points = _valid_local_points(raw)
         if points is None:
-            log.warning("%s: group %r: points must be [lat, lng] pairs; skipped", where, group_id)
+            log.warning(
+                "%s: group %r: points must be [lat, lng] pairs or [lat, lng, start, end] with"
+                " hours 0..24; skipped",
+                where,
+                group_id,
+            )
             continue
         valid[group_id] = points
     return valid
+
+
+def _valid_local_notes(raw: Any, where: str) -> dict[str, str]:
+    """Valid {item id: note} from the local file's optional notes.
+
+    Bad ones are warned and skipped.
+    """
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        log.warning("%s: notes must map item ids to strings; skipped", where)
+        return {}
+    notes: dict[str, str] = {}
+    for item_id, note in raw.items():
+        if not isinstance(item_id, str) or not isinstance(note, str) or not note.strip():
+            log.warning("%s: notes: entry %r must be a non-empty string; skipped", where, item_id)
+            continue
+        notes[item_id] = note
+    return notes
 
 
 def _valid_local_areas(
@@ -880,17 +946,19 @@ def local_areas_from_json(
     str | None,
     list[dict[str, Any]],
     dict[str, tuple[str | None, list[list[float]], dict[str, list[list[float]]]]],
+    dict[str, str],
 ]:
-    """Valid source, groups and entries from a local areas file; bad parts are skipped."""
+    """Valid source, groups, entries and notes from a local areas file; bad parts are skipped."""
     if not isinstance(data, dict):
-        return None, [], {}
+        return None, [], {}, {}
     raw_source = data.get("source")
     source = raw_source if isinstance(raw_source, str) else None
     groups = _valid_local_groups(data["groups"], where) if "groups" in data else []
     group_ids = {g["id"] for g in groups}
+    notes = _valid_local_notes(data.get("notes"), where)
     items = data.get("items")
     if not isinstance(items, dict):
-        return source, groups, {}
+        return source, groups, {}, notes
     entries: dict[str, tuple[str | None, list[list[float]], dict[str, list[list[float]]]]] = {}
     for item_id, entry in items.items():
         if not isinstance(item_id, str):
@@ -898,7 +966,7 @@ def local_areas_from_json(
         valid = _valid_local_areas(entry, group_ids, f"{where}: {item_id}")
         if valid is not None:
             entries[item_id] = valid
-    return source, groups, entries
+    return source, groups, entries, notes
 
 
 def _load_local_areas(checklist: Checklist, path: Path) -> None:
@@ -920,12 +988,15 @@ def _load_local_areas(checklist: Checklist, path: Path) -> None:
         return
     ids = {i.id for i in checklist.items()}
     located = set(checklist.located)
-    _, _, entries = local_areas_from_json(data, str(path))
+    _, _, entries, notes = local_areas_from_json(data, str(path))
     for item_id in items:
         if item_id not in ids:
             log.warning("%s: unknown item %r; skipped", path, item_id)
         elif item_id in entries and _local_entry_has_points(entries[item_id]):
             located.add(item_id)
+    for item_id in notes:
+        if item_id not in ids:
+            log.warning("%s: notes: unknown item %r; skipped", path, item_id)
     checklist.areas_file = path
     checklist.located = sorted(located)
 

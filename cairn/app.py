@@ -90,13 +90,14 @@ def _local_areas(
     str | None,
     list[dict[str, Any]],
     dict[str, tuple[str | None, list[list[float]], dict[str, list[list[float]]]]],
+    dict[str, str],
 ]:
     """A checklist's local habitat areas file, read once per change; bad parts are skipped."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError) as e:
         log.warning("%s: %s; ignored", path, e)
-        return None, [], {}
+        return None, [], {}, {}
     return local_areas_from_json(data, path)
 
 
@@ -699,8 +700,10 @@ def create_app(
         areas_label: str | None = None
         areas_source: str | None = None
         groups: list[dict[str, Any]] = []
+        note: str | None = None
         if checklist.areas_file is not None and (mtime := _mtime(checklist.areas_file)) is not None:
-            source, group_defs, entries = _local_areas(str(checklist.areas_file), mtime)
+            source, group_defs, entries, notes = _local_areas(str(checklist.areas_file), mtime)
+            note = notes.get(item_id)
             entry = entries.get(item_id)
             if entry is not None:
                 label, item_points, item_group_points = entry
@@ -719,6 +722,7 @@ def create_app(
             "areas_label": areas_label,
             "areas_source": areas_source,
             "groups": groups,
+            "note": note,
         }
 
     @app.get(base + "/export.csv")

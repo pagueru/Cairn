@@ -3035,6 +3035,7 @@ def test_local_habitat_areas_are_served_beside_the_points(tmp_path: Path) -> Non
         "areas_label": None,
         "areas_source": None,
         "groups": [],
+        "note": None,
     }
     assert get("b")["points"] == [[3, 4]]
     assert get("b")["areas"] == [[5, 6]]
@@ -3045,6 +3046,7 @@ def test_local_habitat_areas_are_served_beside_the_points(tmp_path: Path) -> Non
         "areas_label": "Snakes",
         "areas_source": "example.org",
         "groups": [],
+        "note": None,
     }
     assert checklist_api["located"] == ["a", "b", "c"]
     # The route re-reads the local file per change and skips it when broken or gone after load.
@@ -3131,6 +3133,7 @@ def test_local_areas_alone_tolerate_wrong_types_and_need_maps(
         "areas_label": None,
         "areas_source": None,
         "groups": [],
+        "note": None,
     }
     # A mode with no default map ignores the local file with a warning, never a pack error.
     no_maps = _area_pack(tmp_path / "nomaps", maps=False)
@@ -3227,6 +3230,7 @@ def test_local_groups_are_served(tmp_path: Path) -> None:
         "groups": [
             {"id": "a", "name": "A", "on": True, "note": None, "fill": False, "points": [[1, 2]]},
         ],
+        "note": None,
     }
     assert get("b") == {
         "map": "m",
@@ -3235,6 +3239,7 @@ def test_local_groups_are_served(tmp_path: Path) -> None:
         "areas_label": "Old",
         "areas_source": "example.org",
         "groups": [],
+        "note": None,
     }
     assert get("c") == {
         "map": "m",
@@ -3254,7 +3259,49 @@ def test_local_groups_are_served(tmp_path: Path) -> None:
             },
             {"id": "c", "name": "C", "on": True, "note": None, "fill": False, "points": [[9, 10]]},
         ],
+        "note": None,
     }
+
+
+def test_local_group_points_keep_their_time_window_and_notes(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Local time windows ride on the points (0, 0 = any time), and notes reach the entry."""
+    checklists = _area_pack(tmp_path / "packs")
+    local = checklists / "story.locations.local.json"
+    local.write_text(
+        json.dumps(
+            {
+                "source": "example.org",
+                "groups": [{"id": "g", "name": "G"}],
+                "notes": {"a": "Persistent here", "nope": "Unknown", "b": " "},
+                "items": {
+                    "a": {"groups": {"g": [[1, 2, 0, 0], [3, 4, 20, 3], [5, 6]]}},
+                    "b": {"groups": {"g": [[7, 8, 5, 5], [9, 10, 25, 1]]}},
+                    "c": {"groups": {"g": [[11, 12, 8, 24], [13, 14, 0, 24]]}},
+                },
+            }
+        )
+    )
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="cairn"):
+        load_game(tmp_path / "packs/valley")
+    c = TestClient(create_app(tmp_path / "packs", tmp_path / "db.sqlite"))
+    story = next(item for item in c.get(BASE).json()["checklists"] if item["id"] == "story")
+    assert story["located"] == ["a", "c"]
+    a = c.get(f"{BASE}/locations/story/a").json()
+    assert a["groups"][0]["points"] == [[1, 2, 0, 0], [3, 4, 20, 3], [5, 6]]
+    assert a["note"] == "Persistent here"
+    # Equal non-zero hours and hours past 24 are bad windows: the group is skipped, not guessed.
+    assert c.get(f"{BASE}/locations/story/b").status_code == HTTPStatus.NOT_FOUND
+    c_entry = c.get(f"{BASE}/locations/story/c").json()
+    assert c_entry["groups"][0]["points"] == [[11, 12, 8, 24], [13, 14, 0, 24]]
+    assert c_entry["note"] is None
+    assert any("notes" in r.getMessage() and "nope" in r.getMessage() for r in caplog.records)
+    assert any("notes" in r.getMessage() and "'b'" in r.getMessage() for r in caplog.records)
+    assert any(
+        "group 'g'" in r.getMessage() and "skipped" in r.getMessage() for r in caplog.records
+    )
 
 
 def test_broken_local_groups_are_skipped(

@@ -59,6 +59,8 @@
   "Habitat area": "Área de hábitat",
   "Habitat area: {group} in general": "Área de hábitat: {group} em geral",
   "Source: {source}": "Fonte: {source}",
+  "Any time": "Qualquer horário",
+  "Hours: {start}h–{end}h": "Horário: {start}h–{end}h",
   "{item}: {n} spots, {m} habitat areas": "{item}: {n} locais, {m} áreas de hábitat",
   "{item}: {m} habitat area": "{item}: {m} área de hábitat",
   "{item}: {m} habitat areas": "{item}: {m} áreas de hábitat",

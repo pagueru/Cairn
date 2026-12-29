@@ -11,9 +11,10 @@ const context = vm.createContext({});
 vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: "web/where.js" });
 const { WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots,
   wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden, whereInPolygon, whereInHiddenRegion,
-  whereAreas, whereHeatPoints, whereHeatLookup, whereHeatReference, WHERE_HEAT_STOPS, WHERE_HEAT_MAX_ALPHA } =
+  whereAreas, whereHeatPoints, whereHeatLookup, whereHeatReference, WHERE_HEAT_STOPS, WHERE_HEAT_MAX_ALPHA,
+  wherePointTime, whereLatLng } =
   vm.runInContext(
-    "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots, wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden, whereInPolygon, whereInHiddenRegion, whereAreas, whereHeatPoints, whereHeatLookup, whereHeatReference, WHERE_HEAT_STOPS, WHERE_HEAT_MAX_ALPHA })",
+    "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots, wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden, whereInPolygon, whereInHiddenRegion, whereAreas, whereHeatPoints, whereHeatLookup, whereHeatReference, WHERE_HEAT_STOPS, WHERE_HEAT_MAX_ALPHA, wherePointTime, whereLatLng })",
     context,
   );
 
@@ -549,5 +550,55 @@ assert.equal(heatEntry.layer.marks.filter((m) => m.opts.radius === 11).length, 1
 const heatOnly = { key: "only", name: "Only", map: "m1", colour: "#abc", points: [[1, 1]], areas: [] };
 context.drawWhereLayer(heatOnly, new Set(), []);
 assert.equal(heatOnly.layer, undefined);
+
+// Local points may carry their game-hour window in slots 2 and 3; 0 and 0 means any time.
+assert.equal(wherePointTime([1, 2]), null);
+assert.deepEqual(plain(wherePointTime([1, 2, 0, 0])), { start: 0, end: 0 });
+assert.deepEqual(plain(wherePointTime([1, 2, 20, 3])), { start: 20, end: 3 });
+assert.deepEqual(plain(wherePointTime([1, 2, 8, 24])), { start: 8, end: 24 });
+assert.equal(wherePointTime([1, 2, 5, 5]), null);
+assert.equal(wherePointTime([1, 2, 25, 3]), null);
+assert.equal(wherePointTime([1, 2, "20", 3]), null);
+assert.deepEqual(plain(whereLatLng([1, 2, 20, 3])), [1, 2]);
+assert.deepEqual(plain(whereLatLng([3, 4])), [3, 4]);
+
+// A timed hit is found like any other point, and the dot is drawn at its [lat, lng] pair only.
+const timedLayer = { key: "t", points: [], groups: [{ id: "g", name: "G", points: [[0, 0, 20, 3]] }] };
+assert.equal(nearestWherePoint([timedLayer], [0, 1], distance, 10, new Set(), []).point[2], 20);
+context.whereDisplay = "points";
+context.state = {
+  mapId: "m1",
+  where: [{ key: "timed", name: "Timed", colour: "#abc", map: "m1", points: [[1, 1, 20, 3]], areas: [] }],
+};
+const timedEntry = context.state.where[0];
+context.drawWhereLayer(timedEntry, new Set(), []);
+assert.deepEqual(plain(timedEntry.layer.marks.map((m) => m.point)), [[1, 1]]);
+
+// Popup: a timed point shows its window, 0/0 shows "Any time", and the entry note comes last.
+// Public points and habitat areas have no time line.
+context.wherePopup = null;
+context.wherePopupGroups = new Set();
+context.whereGroupChoice = {};
+popups.length = 0;
+context.state = {
+  mapId: "m1",
+  where: [
+    { key: "timed", name: "Timed entry", colour: "#111", points: [], areas: [], areasLabel: null,
+      areasSource: null, map: "m1", note: "Persistent here",
+      groups: [{ id: "g", name: "G", on: true, note: null, points: [[0, 5, 20, 3]] }] },
+    { key: "anytime", name: "Any time entry", colour: "#222", points: [], areas: [], areasLabel: null,
+      areasSource: null, map: "m1",
+      groups: [{ id: "g2", name: "G2", on: true, note: null, points: [[0.5, 0, 0, 0]] }] },
+  ],
+};
+vm.runInContext("openWhereAt({ containerPoint: [0, 0] })", context);
+const timedPopup = popups[0].content;
+assert.deepEqual(timedPopup.children.map((child) => child.className), [
+  "where-popup-row", "where-popup-group meta", "where-popup-time meta",
+  "where-popup-row", "where-popup-group meta", "where-popup-time meta", "where-popup-note meta",
+]);
+assert.equal(nodeText(timedPopup.children[2]), "Any time");
+assert.equal(nodeText(timedPopup.children[5]), "Hours: 20h–3h");
+assert.equal(nodeText(timedPopup.children[6]), "Persistent here");
 
 console.log("where checks passed");
