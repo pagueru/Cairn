@@ -94,6 +94,22 @@ function whereInHiddenRegion(point, regions) {
   return false;
 }
 
+// The game's own time window of a local point: { start, end } in game hours 0..24, where 0 and
+// 0 means any time (a 4-item point). Public points, habitat areas and bad windows have none.
+function wherePointTime(point) {
+  if (!Array.isArray(point) || point.length < 4) return null;
+  const start = point[2], end = point[3];
+  if (!Number.isInteger(start) || !Number.isInteger(end)) return null;
+  if (start < 0 || start > 24 || end < 0 || end > 24) return null;
+  if (start !== 0 && start === end) return null;
+  return { start, end };
+}
+
+// The [lat, lng] pair Leaflet draws: a local point may carry its time window in slots 2 and 3.
+function whereLatLng(point) {
+  return [point[0], point[1]];
+}
+
 // The points an entry draws now as [{ point, group }]. An entry with groups draws the points
 // of its groups (its own points would repeat them), skipping any group id in `hidden`; an entry
 // without groups keeps its own points, with group null. Spots inside `regions` are left out.

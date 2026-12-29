@@ -444,7 +444,10 @@ button.link:hover { color: var(--accent); }
 .where-popup-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .where-popup-row .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #0006; }
 .where-popup-name { flex: 1; min-width: 0; }
+.where-notes { margin-bottom: 6px; }
+.where-note { margin: 0 0 4px; font-size: 12px; }
 .where-popup-group.meta { margin: 0 0 4px 18px; }
+.where-popup-time.meta, .where-popup-note.meta { margin: 0 0 4px 18px; }
 .where-popup-habitat { margin: 0 0 4px 18px; }
 .where-popup-habitat .meta { margin-bottom: 0; }
 

@@ -1377,7 +1377,7 @@ function drawWhereLayer(rec, hidden = whereHidden(state.where, whereGroupChoice)
   // points without groups draw white with the colour as a ring, whatever their position.
   for (const { point, group } of dots) {
     const filled = Boolean(group && group.fill);
-    marks.push(L.circleMarker(point, {
+    marks.push(L.circleMarker(whereLatLng(point), {
       radius: 4, weight: 2, color: rec.colour, opacity: 0.9,
       fillColor: filled ? rec.colour : "#fff", fillOpacity: 0.85, interactive: false,
     }));
@@ -1502,7 +1502,7 @@ function renderWhereHeat() {
   const kernel = whereHeatKernel(radiusCss * lowScale, weight);
   const R = kernel.radius, kdx = kernel.dx, kdy = kernel.dy, kw = kernel.w, kn = kdx.length;
   for (const point of points) {
-    const p = map.latLngToContainerPoint(point);
+    const p = map.latLngToContainerPoint(whereLatLng(point));
     const x = Math.round((p.x + padX) * lowScale), y = Math.round((p.y + padY) * lowScale);
     if (x < -R || y < -R || x > lw + R || y > lh + R) continue;
     for (let k = 0; k < kn; k++) {
@@ -1612,14 +1612,15 @@ function fitWhere(rec) {
   if (!map || rec.map !== state.mapId || !rec.points) return;
   const spots = whereSpots(rec, whereHidden(state.where, whereGroupChoice), whereHiddenRegions());
   if (!spots.length) return;
-  map.fitBounds(L.latLngBounds(spots), { padding: [40, 40], maxZoom: map.getMaxZoom() - 2 });
+  map.fitBounds(L.latLngBounds(spots.map(whereLatLng)), { padding: [40, 40], maxZoom: map.getMaxZoom() - 2 });
 }
 
 function wherePointInView(rec) {
   if (!map || rec.map !== state.mapId || !rec.points) return false;
   const bounds = map.getBounds();
   const regions = whereHiddenRegions();
-  return whereSpots(rec, whereHidden(state.where, whereGroupChoice), regions).some((p) => bounds.contains(p));
+  return whereSpots(rec, whereHidden(state.where, whereGroupChoice), regions)
+    .some((p) => bounds.contains(whereLatLng(p)));
 }
 
 // Drops active entries that no longer exist or are hidden now (story level, progress reset).
@@ -1662,11 +1663,13 @@ async function loadWherePoints(rec) {
   rec.areasLabel = data.areas_label || null;
   rec.areasSource = data.areas_source || null;
   rec.groups = data.groups || [];
+  rec.note = data.note || null;
   rec.map = data.map || state.mapId;
   rec.loading = false;
   // What was restored from storage never switches the map or moves the reader's view.
   if (!rec.restored) switchWhereMap(rec.map);
   renderWhereGroups();
+  renderWhereNotes();
   drawWhereLayer(rec);
   refreshWhereHeat();
   const chip = document.querySelector(`.where-chip[data-chip-key="${CSS.escape(rec.key)}"]`);
@@ -1693,7 +1696,7 @@ function turnOnWhere(list, item, { fit = false } = {}) {
   const { active, dropped } = addWhere(state.where, {
     listId: list.id, itemId: item.id, key: item.key, name: item.name, listName: list.name,
     token: ++whereToken, loading: true, points: null, areas: null, areasLabel: null, areasSource: null,
-    groups: null, map: null, layer: null, fitOnLoad: fit, restored: false,
+    groups: null, note: null, map: null, layer: null, fitOnLoad: fit, restored: false,
   }, WHERE_COLOURS, WHERE_LIMIT);
   if (dropped.length) closeWherePopup();
   for (const old of dropped) removeWhereLayer(old);
@@ -1754,7 +1757,7 @@ function restoreWhere() {
       listId: found.list.id, itemId: found.item.id, key: found.item.key, name: found.item.name,
       listName: found.list.name, colour: saved.colour || null,
       token: ++whereToken, loading: true, points: null, areas: null, areasLabel: null, areasSource: null,
-      groups: null, map: null, layer: null, fitOnLoad: false, restored: true,
+      groups: null, note: null, map: null, layer: null, fitOnLoad: false, restored: true,
     }, WHERE_COLOURS, WHERE_LIMIT).active;
   }
   saveWhere();
@@ -1770,7 +1773,7 @@ function openWhereAt(e) {
   const layers = state.where.filter((rec) => rec.points && rec.map === state.mapId);
   if (!layers.length) return;
   const at = e.containerPoint;
-  const distance = (point) => map.latLngToContainerPoint(point).distanceTo(at);
+  const distance = (point) => map.latLngToContainerPoint(whereLatLng(point)).distanceTo(at);
   const hits = [];
   for (const rec of layers) {
     const hit = nearestWherePoint([rec], at, distance, { point: 10, area: 14 }, hidden, regions);
@@ -1781,6 +1784,8 @@ function openWhereAt(e) {
   const content = el("div", { class: "popup where-popup" }, hits.flatMap((hit) => {
     const rec = hit.layer;
     const habitat = wherePopupHabitat(hit);
+    // Only game points carry a time window; public points and habitat areas have none.
+    const time = hit.kind === "point" ? wherePointTime(hit.point) : null;
     return [
       el("div", { class: "where-popup-row" },
         el("span", { class: "dot", style: `background:${rec.colour}` }),
@@ -1792,6 +1797,10 @@ function openWhereAt(e) {
         }, t("Turn off"))),
       // The group name of a hit is local data, shown as plain text; areas have no group.
       hit.group ? el("div", { class: "where-popup-group meta" }, hit.group.name) : null,
+      time ? el("div", { class: "where-popup-time meta" },
+        time.start === 0 && time.end === 0
+          ? t("Any time")
+          : t("Hours: {start}h–{end}h", { start: time.start, end: time.end })) : null,
       // The habitat text is shown only when the click landed on an area, not on a point.
       habitat
         ? el("div", { class: "where-popup-habitat" },
@@ -1800,6 +1809,8 @@ function openWhereAt(e) {
               : t("Habitat area")),
             habitat.source ? el("div", { class: "meta" }, t("Source: {source}", { source: habitat.source })) : null)
         : null,
+      // A local note of the entry (for example a persistent animal), added as plain text.
+      rec.note ? el("div", { class: "where-popup-note meta" }, rec.note) : null,
     ];
   }));
   const popup = L.popup({ maxWidth: 280 }).setLatLng(hits[0].point).setContent(content);
@@ -1864,6 +1875,16 @@ function renderWhereLists() {
   }
   if (searching && !matches) nodes.push(el("p", { class: "hint where-empty" }, t("Nothing found")));
   host.replaceChildren(...nodes);
+}
+
+// The local notes of active entries (such as a persistent animal whose script schedule is not
+// known); local data, added as plain text and never translated.
+function renderWhereNotes() {
+  const host = document.querySelector("#where .where-notes");
+  if (!host) return;
+  const notes = state.where.filter((rec) => typeof rec.note === "string" && rec.note);
+  host.replaceChildren(...notes.map((rec) => el("div", { class: "where-note meta" }, rec.note)));
+  host.hidden = !notes.length;
 }
 
 // The group checkboxes under the chips: one per group id, shared by every active entry; the
@@ -1952,9 +1973,10 @@ function renderWhereBlock() {
     class: "where-display",
     onclick: toggleWhereDisplay,
   }, whereDisplay === "heat" ? t("Show points") : t("Show heat map"));
-  body.append(chips, el("div", { class: "where-toolbar" }, displayToggle),
+  body.append(chips, el("div", { class: "where-notes" }), el("div", { class: "where-toolbar" }, displayToggle),
     el("div", { class: "where-groups" }), search, el("div", { class: "where-lists" }));
   renderWhereGroups();
+  renderWhereNotes();
   renderWhereLists();
   for (const box of root.querySelectorAll(".where-items")) {
     const list = box.closest(".where-list");
