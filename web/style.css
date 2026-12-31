@@ -188,6 +188,11 @@ body.list-beside #checklist .list, body.list-beside #checklist .item { scroll-ma
 
 .steam h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin: 0 0 6px; }
 .steam .steam-row { display: flex; gap: 6px; margin-bottom: 6px; }
+.account-row { display: flex; align-items: center; gap: 8px; }
+.account-row span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-row a { color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; padding: 5px 8px; text-decoration: none; }
+.account-row a:hover { border-color: var(--accent); }
+#save-body .buttons { margin-bottom: 6px; }
 .steam input {
   flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--panel-2);
   border: 1px solid var(--border); border-radius: 4px; padding: 5px 8px;

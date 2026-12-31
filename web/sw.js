@@ -31,7 +31,7 @@ self.addEventListener("fetch", (event) => {
     }))));
     return;
   }
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/") || url.pathname.startsWith("/cdn-cgi/")) return;
   // Network first; keep a copy of what loaded (keyed without ?v=) for when it can't.
   const key = url.pathname;
   event.respondWith(fetch(req).then((res) => {

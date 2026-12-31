@@ -579,6 +579,8 @@ def create_app(
     @app.get("/api/config")
     def config(request: Request) -> dict:
         return {"editing": editing and access_profile(request) is None, "steam": bool(steam_key), "auth": auth,
+                # Who Cloudflare Access says this is, for the page to show with a sign-out link.
+                "email": request.headers.get(ACCESS_EMAIL) if auth == "none" else None,
                 "saves": sorted(f for f in saves.READERS if saves.available(f)),
                 "onedrive": drive is not None}
 
