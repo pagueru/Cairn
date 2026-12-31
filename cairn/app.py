@@ -57,7 +57,20 @@ UPSTREAM_FAILED = 424
 
 ROOT = Path(__file__).resolve().parent.parent
 
-ProfileQ = Query("default", pattern=r"^[A-Za-z0-9_-]{1,64}$")
+PROFILE_RE = r"^[A-Za-z0-9_-]{1,64}$"
+ProfileQ = Query("default", pattern=PROFILE_RE)
+ACCESS_EMAIL = "cf-access-authenticated-user-email"  # set by Cloudflare Access
+
+
+def parse_access_profiles(text: str) -> dict[str, str]:
+    """CAIRN_ACCESS_PROFILES, "email=profile,...", as {lower-case email: profile}."""
+    out = {}
+    for pair in filter(None, (p.strip() for p in text.split(","))):
+        email, _, profile = (s.strip() for s in pair.partition("="))
+        if "@" not in email or not re.match(PROFILE_RE, profile):
+            raise ValueError("CAIRN_ACCESS_PROFILES must be a comma-separated list of email=profile")
+        out[email.lower()] = profile
+    return out
 
 
 @dataclass
@@ -182,6 +195,7 @@ def create_app(
     onedrive_tenant: str | None = None,
     onedrive_http: od.Http | None = None,
     onedrive_minutes: float | None = None,
+    access_profiles: str | None = None,
 ) -> FastAPI:
     # Defaults assume a source checkout; the Docker image sets these.
     web_dir = Path(os.environ.get("CAIRN_WEB_DIR", ROOT / "web"))
@@ -319,6 +333,15 @@ def create_app(
     auth = (auth or os.environ.get("CAIRN_AUTH", "none")).strip().lower()
     if auth not in ("none", "steam"):
         raise ValueError(f"CAIRN_AUTH must be 'none' or 'steam', not {auth!r}")
+    # With "none" behind Cloudflare Access, these people get their own progress and can't edit markers.
+    by_email = parse_access_profiles(
+        os.environ.get("CAIRN_ACCESS_PROFILES", "") if access_profiles is None else access_profiles)
+    if by_email and auth != "none":
+        raise ValueError("CAIRN_ACCESS_PROFILES only works with CAIRN_AUTH=none")
+
+    def access_profile(request: Request) -> str | None:
+        return by_email.get(request.headers.get(ACCESS_EMAIL, "").strip().lower())
+
     public_url = (public_url or os.environ.get("CAIRN_PUBLIC_URL", "")).strip().rstrip("/")
     if auth == "steam" and not re.match(r"^https?://[^/]+(/.*)?$", public_url):
         raise ValueError("CAIRN_AUTH=steam needs CAIRN_PUBLIC_URL, the address people open Cairn at (https://...)")
@@ -388,6 +411,8 @@ def create_app(
             if request.state.user is None:
                 raise HTTPException(401, "sign in first")
             return request.state.user
+        if own := access_profile(request):
+            return User(own, progress.get_profile_setting(own, "steam_id"), False)
         return User(profile, progress.get_profile_setting(profile, "steam_id"), True)
 
     def signin_error(code: str) -> RedirectResponse:
@@ -450,7 +475,7 @@ def create_app(
     def browser_profile(request: Request) -> str | None:
         """Whose OneDrive a sign-in is for. /auth/ routes are outside the /api/ guard, so check here."""
         if auth != "steam":
-            return request.query_params.get("profile") or "default"
+            return access_profile(request) or request.query_params.get("profile") or "default"
         steam_id = accounts.session_steam_id(request.cookies.get(SESSION_COOKIE))
         return profile_for(steam_id) if steam_id and (anyone or steam_id in allowed) else None
 
@@ -552,8 +577,8 @@ def create_app(
         }
 
     @app.get("/api/config")
-    def config() -> dict:
-        return {"editing": editing, "steam": bool(steam_key), "auth": auth,
+    def config(request: Request) -> dict:
+        return {"editing": editing and access_profile(request) is None, "steam": bool(steam_key), "auth": auth,
                 "saves": sorted(f for f in saves.READERS if saves.available(f)),
                 "onedrive": drive is not None}
 

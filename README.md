@@ -103,6 +103,7 @@ Sessions last 30 days and are stored on the server (hashed), so signing out ends
 | `CAIRN_ONEDRIVE_MINUTES` | `10` | Minutes between checks of each linked save. `0` leaves only **Check now**. |
 | `CAIRN_SECRET_KEY` | unset | Encrypts stored OneDrive sign-ins. Unset, Cairn generates a key file, `cairn-secret.key`, next to the database. Changing it means everyone connects OneDrive again. |
 | `CAIRN_AUTH` | `none` | `steam` requires everyone to sign in through Steam (see "Sharing with friends"). `none` is for a single user on a trusted network: no accounts. |
+| `CAIRN_ACCESS_PROFILES` | unset | For `CAIRN_AUTH=none` behind Cloudflare Access: `email=profile`, comma-separated. Each listed person gets their own progress and can't edit markers; everyone else uses the default profile. Cairn trusts the email header, so only the tunnel and people you trust should reach its port. |
 | `CAIRN_PUBLIC_URL` | unset | The address people open Cairn at. Required with `CAIRN_AUTH=steam`, because Steam returns to it after sign-in. |
 | `CAIRN_ADMINS` | unset | Comma-separated SteamID64s that may sign in and edit markers when sign-in is on. The first one takes over pre-sign-in progress. |
 | `CAIRN_USERS` | unset | `*` lets any Steam account sign in. A comma-separated list of SteamID64s restricts it. Unset means admins only. |
