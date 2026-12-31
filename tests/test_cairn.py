@@ -681,6 +681,32 @@ def test_cannot_mark_landmarks_or_unknown_items(client):
         assert client.put(BASE + "/progress", json={"item": item, "done": True}).status_code == 400
 
 
+def test_access_email_picks_the_profile(tmp_path, packs):
+    c = TestClient(create_app(packs, tmp_path / "cairn.db", editing=True, access_profiles="Ann@example.com=ann"))
+    ann = {"Cf-Access-Authenticated-User-Email": "ann@Example.com"}
+    owner = {"Cf-Access-Authenticated-User-Email": "owner@example.com"}
+    note = "marker:notes/note-1"
+    c.put(BASE + "/progress", json={"item": note, "done": True}, headers=ann)
+    assert c.get(BASE + "/progress", headers=ann).json()["done"] == [note]
+    assert c.get(BASE + "/progress?profile=ann").json()["done"] == [note]
+    # The query can't take a listed person out of their own profile.
+    assert c.get(BASE + "/progress?profile=default", headers=ann).json()["done"] == [note]
+    assert c.get(BASE + "/progress", headers=owner).json()["done"] == []
+    assert c.get(BASE + "/progress").json()["done"] == []
+    # Shared markers stay the owner's to edit.
+    assert c.get("/api/config", headers=ann).json()["editing"] is False
+    assert c.get("/api/config", headers=owner).json()["editing"] is True
+    marker = {"category": "notes", "name": "X", "map": "farm", "lat": -1, "lng": 1}
+    assert c.post(BASE + "/markers", json=marker, headers=ann).status_code == 403
+    assert c.post(BASE + "/markers", json=marker, headers=owner).status_code in (200, 201)
+
+
+@pytest.mark.parametrize("value", ["ann", "ann@example.com", "ann@example.com=../x"])
+def test_access_profiles_rejects_bad_values(tmp_path, packs, value):
+    with pytest.raises(ValueError, match="CAIRN_ACCESS_PROFILES"):
+        create_app(packs, tmp_path / "cairn.db", access_profiles=value)
+
+
 def test_progress_is_per_profile_and_mode(client):
     client.put(BASE + "/progress?profile=alice", json={"item": "marker:notes/note-1", "done": True})
     assert client.get(BASE + "/progress?profile=bob").json()["done"] == []
