@@ -1150,8 +1150,6 @@ function setupSidebarToggle() {
 
 // ---------- settings (the group pinned to the foot of the sidebar) ----------
 
-const SETTINGS_KEY = "cairn:settings-open";
-
 let sidebarScroll = 0; // where the sidebar was before Settings took its place
 
 // Open, Settings replaces what is under the search box, so the sidebar is the only thing that scrolls.
@@ -1171,12 +1169,8 @@ function settingsAlert(on) {
 }
 
 function setupSettings() {
-  openSettings(remembered(SETTINGS_KEY) === "1");
-  $("#settings-toggle").addEventListener("click", () => {
-    const open = $("#settings-body").hidden;
-    openSettings(open);
-    remember(SETTINGS_KEY, open ? "1" : "0");
-  });
+  // Always closed when the page opens: the map's own lists come first.
+  $("#settings-toggle").addEventListener("click", () => openSettings($("#settings-body").hidden));
   $("#theme-select").addEventListener("change", (e) => {
     remember(THEME_KEY, e.target.value);
     applyTheme(state.pack.game.theme || {});
@@ -2290,9 +2284,66 @@ function renderSave() {
   } });
   const browse = el("button", { type: "button", class: "primary", onclick: () => pickSave(file) }, t("Upload save file…"));
   const drive = state.config.onedrive && !state.save.problem ? el("div", { class: "onedrive", id: "onedrive-box" }) : "";
-  body.replaceChildren(file, el("div", { class: "buttons" }, browse), status, (last && tickedList(last.ticked)) || "",
+  const again = el("div", { class: "buttons", hidden: true });
+  body.replaceChildren(file, again, el("div", { class: "buttons" }, browse), status, (last && tickedList(last.ticked)) || "",
     state.save.problem ? "" : el("p", { class: "hint" }, t("Or drop a save anywhere on the page.")), drive);
   if (drive) renderOneDrive();
+  if (!state.save.problem) offerSavedFile(again, browse);
+}
+
+// ---------- the save picked last time (Chrome and Edge) ----------
+
+// The browser can keep a reference to a picked file, never its path, and only in IndexedDB.
+const HANDLES = "handles";
+
+// One per person and mode, so two people sharing a browser never import each other's save.
+function saveHandleKey() {
+  return `${state.config.email || (state.me && state.me.steam_id) || ""}:${modeRef()}`;
+}
+
+function handleStore(mode, use) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("cairn", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore(HANDLES);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction(HANDLES, mode);
+      const req = use(tx.objectStore(HANDLES));
+      tx.oncomplete = () => { db.close(); resolve(req.result); };
+      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+// Puts "Update from <file>" first when this browser remembers the save.
+async function offerSavedFile(box, browse) {
+  if (!window.showOpenFilePicker) return;
+  let handle;
+  try {
+    handle = await handleStore("readonly", (s) => s.get(saveHandleKey()));
+  } catch (_) { return; /* storage unavailable: picking still works */ }
+  if (!handle) return;
+  box.replaceChildren(el("button", { type: "button", class: "primary", id: "save-again", onclick: () => updateFromSaved(handle) },
+    t("Update from {name}", { name: handle.name })));
+  box.hidden = false;
+  browse.classList.remove("primary");
+  browse.textContent = t("Choose another file…");
+}
+
+async function updateFromSaved(handle) {
+  let chosen;
+  try {
+    if (await handle.requestPermission({ mode: "read" }) !== "granted") {
+      $("#save-status").textContent = t("The browser wasn't allowed to read the save. Press the button again and allow it.");
+      return;
+    }
+    chosen = await handle.getFile();
+  } catch (_) {
+    $("#save-status").textContent = t("Couldn't read {name}. It may have been moved: choose the file again.", { name: handle.name });
+    return;
+  }
+  await uploadSave(chosen);
 }
 
 // Redraw everything an import can change.
@@ -2420,9 +2471,18 @@ async function pickSave(input) {
     if (err.name !== "AbortError") input.click();  // AbortError: the player cancelled
     return;
   }
-  await uploadSave(await handle.getFile());
+  // Remembered only once it imported, so a wrong file never takes the save's place.
+  const key = saveHandleKey();
+  if (!await uploadSave(await handle.getFile())) return;
+  try {
+    await handleStore("readwrite", (s) => s.put(handle, key));
+  } catch (_) { return; /* storage unavailable: it's picked again next time */ }
+  const status = $("#save-status").textContent;
+  renderSave();
+  $("#save-status").textContent = status;
 }
 
+// Imports a save; true when it worked.
 async function uploadSave(chosen) {
   openSettings(true);  // a save can be dropped with the group closed
   const status = $("#save-status");
@@ -2438,9 +2498,11 @@ async function uploadSave(chosen) {
     await refreshAfterImport();
     $("#save-status").scrollIntoView({ block: "nearest" });
     $("#save-status").textContent += r.added.length ? "" : " " + t("Nothing new.");
+    return true;
   } catch (err) {
     $("#save-status").textContent = t("Import failed: {error}", { error: tMessage(err.message) });
     settingsAlert(true);
+    return false;
   }
 }
 
@@ -2781,7 +2843,7 @@ function renderSteam() {
 // attributes are still translated; nothing inside them is.
 const STATIC_SKIP = "#categories, #checklist, #history, #sources, #game-menu, #mode-tabs, #search-results, "
   + "#map-select, #style-select, #variant-select, #spoiler-select, #language-select, #theme-select, #steam-body, #save-body, "
-  + "#overall-text, #overall-pct, #backup-status, #signin-error, #me-name, #game-name, #variant-label, #spoiler-label";
+  + "#overall-text, #overall-pct, #backup-status, #signin-error, #me-name, #account-email, #game-name, #variant-label, #spoiler-label";
 const STATIC_ATTRS = ["title", "placeholder", "aria-label"];
 
 let staticTextNodes = [];
@@ -2988,6 +3050,10 @@ async function init() {
       const rest = params.toString();
       history.replaceState(null, "", location.pathname + (rest ? `?${rest}` : "") + location.hash);
     }
+  }
+  if (state.config.email) {  // signed in through Cloudflare Access
+    $("#account-panel").hidden = false;
+    $("#account-email").textContent = state.config.email;
   }
   if (state.config.auth === "steam") {
     const params = new URLSearchParams(location.search);

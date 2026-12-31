@@ -696,6 +696,8 @@ def test_access_email_picks_the_profile(tmp_path, packs):
     # Shared markers stay the owner's to edit.
     assert c.get("/api/config", headers=ann).json()["editing"] is False
     assert c.get("/api/config", headers=owner).json()["editing"] is True
+    assert c.get("/api/config", headers=owner).json()["email"] == "owner@example.com"
+    assert c.get("/api/config").json()["email"] is None
     marker = {"category": "notes", "name": "X", "map": "farm", "lat": -1, "lng": 1}
     assert c.post(BASE + "/markers", json=marker, headers=ann).status_code == 403
     assert c.post(BASE + "/markers", json=marker, headers=owner).status_code in (200, 201)
