@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 from cairn.app import create_app
 from cairn.auth import AuthStore
-from cairn import saves
+from cairn import inventory, saves
 from cairn.saves import joaat
 from cairn.i18n import known_fields
 from cairn.packs import PackError, PackStore, load_game, seed_packs
@@ -704,8 +704,8 @@ def test_save_inventory_is_kept_per_profile_and_replaced(tmp_path, monkeypatch):
     got = c.get(BASE + "/inventory", headers=ann).json()
     assert got["imported"] is True and got["saved_at"] is None or got["saved_at"].endswith("Z")
     assert [(g["id"], g["rows"]) for g in got["groups"]] == [
-        ("store", [{"name": "Hare pelt", "qty": 2, "icon": "/api/games/valley/assets/hare.png"}]),
-        ("papers", [{"name": "Note", "qty": 1, "icon": None}]),
+        ("store", [{"id": f"{joaat('pelt'):08x}", "name": "Hare pelt", "qty": 2, "icon": "/api/games/valley/assets/hare.png"}]),
+        ("papers", [{"id": f"{joaat('note'):08x}", "name": "Note", "qty": 1, "icon": None}]),
     ]
     assert got["unknown"] == 2
     assert got["holdings"][f"{joaat('pelt'):08x}"] == {"store": 2}
@@ -718,6 +718,20 @@ def test_save_inventory_is_kept_per_profile_and_replaced(tmp_path, monkeypatch):
     got = c.get(BASE + "/inventory", headers=ann).json()
     assert [g["id"] for g in got["groups"]] == ["bag"] and got["unknown"] == 0
     assert "save_inventory" not in c.get("/api/backup", headers=ann).text
+
+
+def test_inventory_item_details_keep_only_valid_parts():
+    local = {"groups": [{"id": "bag"}], "places": {}, "items": {"0000000b": {
+        "name": "Pelt", "group": "bag", "about": {"en": "A pelt."}, "value": "$1", "note": 7,
+        "uses": [{"name": "Coat", "qty": 2, "by": "Tailor", "set": "Winter", "entry": "story/q1"}, {"qty": 1}, "x",
+                 {"name": "Hat", "qty": -1}],
+        "where": {"checklist": "animals", "item": "hare"}}}}
+    (row,) = inventory.view(local, json.dumps({"saved_at": None, "rows": [[11, 1, 3]]}), {})["groups"][0]["rows"]
+    assert row == {
+        "id": "0000000b", "name": "Pelt", "qty": 3, "icon": None, "about": {"en": "A pelt."}, "value": "$1",
+        "uses": [{"name": "Coat", "qty": 2, "by": "Tailor", "set": "Winter", "entry": "story/q1"},
+                 {"name": "Hat", "qty": 1, "by": None}],
+        "where": {"checklist": "animals", "item": "hare"}}
 
 
 def test_unreadable_inventory_does_not_stop_the_import(tmp_path, monkeypatch):

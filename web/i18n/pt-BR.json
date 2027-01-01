@@ -338,5 +338,8 @@
   "Save of {date}": "Save de {date}",
   "Not in your inventory": "Não está no seu inventário",
   "Elsewhere": "Em outro lugar",
-  "From your save: {count}": "Do seu save: {count}"
+  "From your save: {count}": "Do seu save: {count}",
+  "Used in": "Usado em",
+  "You have": "Você tem",
+  "Sells for": "Vende por"
 }

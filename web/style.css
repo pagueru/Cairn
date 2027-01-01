@@ -145,9 +145,24 @@ button.primary { background: var(--accent); color: var(--on-accent); border-colo
   list-style: none; margin: 0; padding: 0 12px 10px;
   display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); column-gap: 20px;
 }
-#inventory li { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 0; border-top: 1px solid var(--border); }
-#inventory li img { width: 40px; height: 40px; object-fit: contain; }
-#inventory li .name { flex: 1; overflow-wrap: anywhere; }
+#inventory li { border-top: 1px solid var(--border); }
+#inventory .inventory-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 6px;
+  background: none; border: 0; border-radius: 4px; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+#inventory .inventory-item:hover { background: var(--panel-2); }
+#inventory .inventory-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#inventory-dialog h2 { display: flex; align-items: center; gap: 10px; }
+#inventory-dialog h2 img { width: 48px; height: 48px; object-fit: contain; }
+.inventory-uses { list-style: none; margin: 0; padding: 0; }
+.inventory-uses li { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.inventory-uses li:first-child { border-top: 0; }
+.inventory-uses li.done { opacity: .65; }
+.inventory-uses .name { flex: 1; overflow-wrap: anywhere; }
+.inventory-uses .name button { padding: 0; font-size: inherit; text-align: left; color: var(--text); }
+.inventory-uses .set { display: block; color: var(--muted); font-size: 12px; }
+#inventory .inventory-item img { width: 40px; height: 40px; object-fit: contain; }
+#inventory .inventory-item .name { flex: 1; overflow-wrap: anywhere; }
 .guide-from-save, .guide-held { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
 .guide-from-save { color: var(--text); }
 #history h2 { font-size: 18px; margin: 8px 0 4px; }

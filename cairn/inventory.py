@@ -26,6 +26,26 @@ def _text(value: Any) -> str | dict[str, str] | None:
     return None
 
 
+def _details(item: dict) -> dict[str, Any]:
+    """An item's optional extras for its window: about, value, note, uses and where."""
+    out: dict[str, Any] = {f: text for f in ("about", "value", "note") if (text := _text(item.get(f)))}
+    uses = []
+    for use in item.get("uses") if isinstance(item.get("uses"), list) else []:
+        name = _text(use.get("name")) if isinstance(use, dict) else None
+        if name is None:
+            continue
+        qty = use.get("qty")
+        row = {"name": name, "qty": qty if type(qty) is int and qty > 0 else 1, "by": _text(use.get("by"))}
+        row |= {f: text for f in ("set", "entry") if (text := _text(use.get(f)))}
+        uses.append(row)
+    if uses:
+        out["uses"] = uses
+    where = item.get("where")
+    if isinstance(where, dict) and all(isinstance(where.get(f), str) for f in ("checklist", "item")):
+        out["where"] = {"checklist": where["checklist"], "item": where["item"]}
+    return out
+
+
 def _table(data: dict, field: str) -> dict[str, dict]:
     raw = data.get(field)
     return {k.lower(): v for k, v in raw.items() if isinstance(v, dict)} if isinstance(raw, dict) else {}
@@ -87,7 +107,8 @@ def view(local: dict[str, Any], stored: str | None, icons: dict[str, str]) -> di
             group = order[-1] if order else None
         icon = icons.get(item.get("icon")) if isinstance(item.get("icon"), str) else None
         key = (json.dumps(name, sort_keys=True), icon)  # one row for same-named variants
-        row = found.setdefault(group, {}).setdefault(key, {"name": name, "qty": 0, "icon": icon})
+        row = found.setdefault(group, {}).setdefault(
+            key, {"id": item_hash, "name": name, "qty": 0, "icon": icon, **_details(item)})
         row["qty"] += qty
     out["groups"] = [
         {"id": g["id"], "name": _text(g.get("name")) or g["id"], "rows": list(found[g["id"]].values())}
