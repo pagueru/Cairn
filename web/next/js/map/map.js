@@ -459,7 +459,11 @@ export function mount(root, ctx) {
     });
   });
 
-  store.subscribe(["panel"], () => { if (opened && !store.get().panel) backToPin(); });
+  store.subscribe(["panel"], ({ panel }) => {
+    if (!opened) return;
+    if (!panel) backToPin();
+    else if (panel.type !== "point" || panel.key !== opened) opened = null; // another sheet took its place
+  });
 
   species.restore();
 }

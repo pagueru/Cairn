@@ -137,3 +137,15 @@ def test_escape_on_the_pin_of_a_move_cancels_it(page: Page, site: str, monkeypat
     page.evaluate("() => document.addEventListener('keydown', (e) => { window.reached = e.key; })")
     page.keyboard.press("Escape")
     assert page.evaluate("window.reached") == "Escape"
+
+
+def test_closing_another_panel_does_not_return_to_an_old_pin(page: Page, site: str) -> None:
+    start(page, site)
+    focus_pin(page, "towns/dustwater")
+    page.keyboard.press("Enter")
+    expect(page.locator("#panel .panel-sheet h2")).to_be_focused()
+    name = page.locator("#filters .filters-name").first
+    name.click()
+    page.locator("#panel .panel-list .close").click()
+    page.wait_for_timeout(500)
+    expect(name).to_be_focused()
