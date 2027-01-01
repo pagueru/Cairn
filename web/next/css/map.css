@@ -12,8 +12,6 @@
 }
 /* Species on: the pins step back so the dots read. */
 #map-area.has-species :is(.leaflet-marker-pane > .pin:not(.selected), .leaflet-marker-pane > .cluster) { opacity: 0.4; }
-.species-image > span { display: grid; place-content: center; width: 100%; height: 100%; background: #1b1b1b; border: 2px solid; border-radius: 50%; overflow: hidden; }
-.species-image img { width: 20px; height: 20px; object-fit: contain; }
 .where-heat { position: absolute; top: 0; left: 0; pointer-events: none; }
 
 /* Leaflet's own controls in the theme's colours. */
