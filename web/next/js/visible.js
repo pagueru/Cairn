@@ -1,0 +1,38 @@
+// The pack as the player may see it at their reveal level. Everything the new interface shows
+// comes from here, so what is still closed never reaches the page.
+
+export function visiblePack(pack, { reveal, found, hideLater }) {
+  const levels = pack.spoilers ? pack.spoilers.levels : [];
+  const indexOf = (id) => levels.findIndex((level) => level.id === id);
+  const levelName = (id) => levels[indexOf(id)]?.name ?? id;
+  const isClosed = (spoiler) => spoiler != null && indexOf(spoiler) > indexOf(reveal);
+  const owners = new Map(pack.checklists.filter((list) => list.markers).map((list) => [list.markers, list.id]));
+
+  const markers = [];
+  for (const marker of pack.markers) {
+    const owner = owners.get(marker.category);
+    const doneKey = owner ? `check:${owner}/${marker.item || marker.id}` : marker.key;
+    const done = found.has(doneKey);
+    if (hideLater && !done && isClosed(marker.spoiler)) continue;
+    markers.push({ ...marker, doneKey, done });
+  }
+
+  const itemView = (item) => {
+    const done = found.has(item.key);
+    if (!done && isClosed(item.spoiler)) return { hidden: true, levelName: levelName(item.spoiler) };
+    if (!done && item.secret) return { key: item.key, secret: true, done };
+    return { ...item, done };
+  };
+  const sectionView = (section) => (isClosed(section.spoiler)
+    ? { id: section.id, hidden: true, level: section.spoiler, levelName: levelName(section.spoiler), count: section.items.length }
+    : { ...section, hidden: false, items: section.items.map(itemView) });
+
+  return {
+    levels,
+    categories: pack.categories.map((category) => ({ ...category, list: owners.get(category.id) ?? null })),
+    maps: pack.maps,
+    markers,
+    checklists: pack.checklists.map((list) => ({ ...list, sections: list.sections.map(sectionView) })),
+    regions: (regions) => regions.filter((region) => !(hideLater && isClosed(region.spoiler))),
+  };
+}
