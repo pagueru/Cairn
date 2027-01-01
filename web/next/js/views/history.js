@@ -164,7 +164,8 @@ export function liveScreen(ctx, id, render) {
       ctx.store.set({ historyError: true });
     }
   };
-  ctx.store.subscribe(["view", "guides", "inventory", "history", "historyError", "summary", "sources", "save"], draw);
+  ctx.store.subscribe(["view", "guides", "guidesError", "inventory", "inventoryError", "history", "historyError", "summary", "sources", "save",
+    "delivered"], draw);
   ctx.store.subscribe(["screen"], (state) => { draw(state); refresh(); });
   ctx.store.subscribe(["summary"], refresh);
 }
