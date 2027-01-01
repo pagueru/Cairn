@@ -22,7 +22,7 @@
 .panel-area > * { margin: 0 var(--gap) 10px; }
 .panel-area > header { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 12px; padding: var(--gap); border-bottom: 1px solid var(--border); }
 .panel-area > header > div { flex: 1; }
-.area-choice select, .area-search { display: block; height: 34px; padding: 0 8px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
+.area-choice select, .area-search, .bag-search { display: block; height: 34px; padding: 0 8px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
 .area-choice select { width: 100%; margin-top: 4px; }
 .area-search { width: calc(100% - 2 * var(--gap)); }
 .area-body summary { display: flex; align-items: baseline; gap: 8px; padding: 9px 0; cursor: pointer; border-top: 1px solid var(--border); }

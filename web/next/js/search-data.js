@@ -27,6 +27,12 @@ function rank(name, query) {
   return 2;
 }
 
+// The same rule for a plain filter: every word is in one of the names, accents and case aside.
+export function matchesNames(names, text, fold) {
+  const hay = fold(names.filter(Boolean).join(" "));
+  return fold(text).trim().split(/\s+/).every((word) => hay.includes(word));
+}
+
 // The first LIMIT hits; `total` on the array says how many there were.
 export function searchEntities(entities, text, fold, extra = () => []) {
   const query = fold(text).trim();

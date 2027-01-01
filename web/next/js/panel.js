@@ -1,4 +1,5 @@
 // The sheet: one panel for a map point, a list entry or a bag row, whatever opened it.
+import { bearing } from "./area.js";
 import {
   t, guideDeliveredCount, guideGroupNeeds, guideHeld, guideLabel, guideWithSave, wherePointTime,
   wherePopupHabitat, whereDots, whereRegionAt,
@@ -168,7 +169,8 @@ export function mount(root, ctx) {
     if (!near.length) return null;
     return el("div", {}, el("h4", {}, t("Closest to here")), el("ul", {}, near.map((m) => line(
       `near:${m.key}`, m.name, category.get(m.category)?.name,
-      scale ? `${(distance(m) * scale / 1000).toLocaleString(language || "en", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km` : null,
+      [scale ? `${(distance(m) * scale / 1000).toLocaleString(language || "en", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km` : null,
+        distance(m) < 1e-6 ? t("here") : bearing(m.lat - from.lat, m.lng - from.lng)].filter(Boolean).join(" "),
       () => ctx.focusMarker(m.key)))));
   }
 

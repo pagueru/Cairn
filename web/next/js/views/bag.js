@@ -1,6 +1,7 @@
 // Bag: what the last imported save says the player carries and stores.
 import { el } from "../dom.js";
-import { t } from "../legacy.js";
+import { fold, t } from "../legacy.js";
+import { matchesNames } from "../search-data.js";
 
 const KEYS = ["screen", "view", "inventory", "inventoryError", "guides", "guidesError", "notes", "sources", "summary"];
 
@@ -19,12 +20,16 @@ export function mount(root, ctx) {
   const seg = [[false, "All items"], [true, "Useful for something missing"]].map(([value, label]) => el("button", {
     type: "button", onclick: () => { useful = value; apply(); },
   }, t(label)));
+  const search = el("input", {
+    type: "search", class: "bag-search", placeholder: t("Search items…"), "aria-label": t("Search items…"),
+    autocomplete: "off", spellcheck: "false", oninput: () => apply(),
+  });
   const list = el("div", {});
   const unknown = el("p", { class: "muted" });
   const empty = el("p", { class: "muted" });
   const errors = el("div", {});
   const main = el("div", { class: "bag-main" }, errors,
-    el("div", { class: "bag-head" }, title, el("div", { class: "seg" }, seg)), list, empty, unknown);
+    el("div", { class: "bag-head" }, title, search, el("div", { class: "seg" }, seg)), list, empty, unknown);
   const message = el("p", { class: "muted" });
   const update = el("button", { type: "button", class: "btn", onclick: () => ctx.openSave() }, t("Update save"));
   const notice = el("div", { class: "bag-message" });
@@ -41,7 +46,7 @@ export function mount(root, ctx) {
     for (const section of sections) {
       let n = 0;
       for (const row of section.rows) {
-        row.node.hidden = useful && !row.useful;
+        row.node.hidden = (useful && !row.useful) || !matchesNames(row.names, search.value, fold);
         if (!row.node.hidden) n += 1;
       }
       section.n = n;
@@ -60,7 +65,7 @@ export function mount(root, ctx) {
     seg.forEach((button, i) => button.setAttribute("aria-pressed", String(useful === Boolean(i))));
     title.textContent = sections.find((s) => s.id === chosen)?.name ?? t("Everything in the bag");
     empty.textContent = total ? ""
-      : t(useful ? "Nothing here is useful for something missing. Switch to All items." : "No matching items.");
+      : t(useful && !search.value.trim() ? "Nothing here is useful for something missing. Switch to All items." : "No matching items.");
     unknown.hidden = chosen !== null || !unknown.textContent;
   }
 
@@ -75,7 +80,8 @@ export function mount(root, ctx) {
     item.icon ? el("img", { class: "icon", src: item.icon, alt: "", loading: "lazy" }) : el("span", { class: "icon" }),
     el("span", { class: "bag-name" }, name),
     el("b", {}, item.qty > 1 ? `×${item.qty}` : "")));
-    return { node, name, useful: Boolean(entity?.uses.some((use) => !use.done)) };
+    const names = [name, item.name?.en, entity?.name, entity?.english];
+    return { node, name, names, useful: Boolean(entity?.uses.some((use) => !use.done)) };
   }
 
   function build({ inventory, language }) {

@@ -369,3 +369,24 @@ def test_a_section_named_like_its_list_is_shown_once(same_named: Path, site: str
     row = page.locator('#screen-now [data-block="changed"] .entry')
     expect(row).to_contain_text("Crafts")
     assert "Crafts · Crafts" not in row.inner_text()
+
+
+def test_bag_search_takes_the_english_name_in_portuguese(crafted: Path, site: str, page: Page) -> None:
+    local = crafted / "frontier" / "main" / "inventory.local.json"
+    data = json.loads(local.read_text())
+    data["items"][PELT]["name"] = {"en": "Deer pelt", "pt-BR": "Pele de cervo perfeita \u00e0 venda"}
+    local.write_text(json.dumps(data))
+    _serve_inventory(page, crafted)
+    page.add_init_script("localStorage.setItem('cairn:lang', 'pt-BR')")
+    open_next(page, site)
+    page.click("#top nav button:text-is('Mochila')")
+    page.wait_for_selector("#screen-bag .bag-row")
+    box = page.locator("#screen-bag .bag-search")
+    for query in ("deer PELT", "a venda", "pelt deer"):
+        box.fill(query)
+        assert _bag(page) == ["Pele de cervo perfeita \u00e0 venda"]
+    box.fill("zzz")
+    assert _bag(page) == []
+    expect(page.locator("#screen-bag :text-is('Nenhum item encontrado.')")).to_be_visible()
+    box.fill("")
+    assert len(_bag(page)) == 4

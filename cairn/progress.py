@@ -370,6 +370,36 @@ class ProgressStore:
                 (profile, mode.game.id, mode.id, DELIVERED_KEY),
             )
 
+    def merge_delivered(self, profile: str, mode: Mode, patch: dict[str, dict[str, int]]
+                        ) -> dict[str, dict[str, int]]:
+        """Writes only the counts in `patch` (zero removes one) over the stored map and
+        returns the result. Read and written under one lock, so concurrent writes of other
+        counts all survive. Raises DeliveredError when the result is over the limits."""
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")  # also holds off other processes
+            where = (profile, mode.game.id, mode.id, DELIVERED_KEY)
+            row = self._conn.execute(
+                "SELECT value FROM settings WHERE profile = ? AND game = ? AND mode = ? AND key = ?", where
+            ).fetchone()
+            try:
+                data = check_delivered(json.loads(row[0])) if row else {}
+            except (ValueError, RecursionError):
+                data = {}
+            for item_key, marks in patch.items():
+                data[item_key] = {**data.get(item_key, {}), **marks}
+            data = check_delivered(data)  # drops the zeros
+            if data:
+                self._conn.execute(
+                    "INSERT INTO settings (profile, game, mode, key, value) VALUES (?, ?, ?, ?, ?)"
+                    " ON CONFLICT (profile, game, mode, key) DO UPDATE SET value = excluded.value",
+                    (*where, delivered_json(data)),
+                )
+            else:
+                self._conn.execute(
+                    "DELETE FROM settings WHERE profile = ? AND game = ? AND mode = ? AND key = ?", where
+                )
+        return data
+
     def reveal(self, profile: str, mode: Mode) -> str | None:
         """The furthest spoiler level shown: the saved setting, else the first level."""
         levels = mode.spoiler_ids()

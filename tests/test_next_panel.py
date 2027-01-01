@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 import yaml
+from fastapi.testclient import TestClient
+from cairn.app import create_app
 from next_ui import frontier, open_next, page, site  # noqa: F401
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -355,3 +357,42 @@ def test_recipe_source_and_tools_slot(page, site: str) -> None:
     sheet.get_by_role("button", name="Mark as done").click()
     expect(sheet.get_by_role("button", name="Mark as not done")).to_be_visible()
     expect(tools).to_have_text("Edit")
+
+
+def test_deliveries_are_merged_by_the_server(tmp_path: Path, frontier: Path) -> None:
+    client = TestClient(create_app(frontier, tmp_path / "merge.db"))
+    base = "/api/games/frontier/modes/main"
+    piece, ring = "check:relics/map-piece", "check:relics/lost-ring"
+
+    def send(patch: dict) -> dict:
+        answer = client.put(f"{base}/settings", json={"deliver": patch})
+        assert answer.status_code == 200, answer.text
+        return answer.json()["delivered"]
+
+    send({piece: {"pelt": 2}})
+    assert send({ring: {"pelt": 1}}) == {piece: {"pelt": 2}, ring: {"pelt": 1}}
+    assert send({piece: {"pelt": 3}}) == {piece: {"pelt": 3}, ring: {"pelt": 1}}
+    assert send({piece: {"pelt": 0}}) == {ring: {"pelt": 1}}
+    assert client.put(f"{base}/settings", json={"deliver": {piece: {"pelt": 4}}}).status_code == 400
+    assert client.get(f"{base}/progress").json()["delivered"] == {ring: {"pelt": 1}}
+    assert send({ring: {"pelt": 0}}) == {}
+
+
+def test_two_tabs_keep_each_others_deliveries(page, site: str, monkeypatch) -> None:
+    monkeypatch.setitem(INVENTORY, "holdings", {})  # nothing the save already shows as delivered
+    other = page.context.new_page()
+    fields = []
+    for tab, item in ((page, "map-piece"), (other, "lost-ring")):
+        _open(tab, site)
+        fields.append(_sheet(tab, "entry", f"check:relics/{item}").get_by_role("spinbutton" if item == "map-piece" else "checkbox"))
+    held = []
+    page.route("**/modes/main/settings", lambda route: held.append(route))
+    fields[0].fill("2")
+    fields[0].press("Enter")
+    _until(page, lambda: held)  # the first tab's write is on its way
+    fields[1].check()
+    _until(other, lambda: _server(other, site)["delivered"] == {"check:relics/lost-ring": {"pelt": 1}})
+    held[0].continue_()
+    _until(page, lambda: "check:relics/map-piece" in _server(page, site)["delivered"])
+    assert _server(page, site)["delivered"] == {"check:relics/map-piece": {"pelt": 2},
+                                                "check:relics/lost-ring": {"pelt": 1}}

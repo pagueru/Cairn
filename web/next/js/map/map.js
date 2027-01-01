@@ -151,7 +151,7 @@ export function mount(root, ctx) {
   function pinIcon(marker, cat, selected) {
     const size = (completable(cat) ? PIN : LANDMARK_PIN) + (selected ? 10 : 0);
     const node = el("span", {});
-    node.innerHTML = pinSvg(cat, marker.done); // pins.js builds it from its own shapes, no data text
+    node.innerHTML = pinSvg(cat, marker.done, store.get().view.icons); // pins.js escapes the image URL
     return L.divIcon({ className: `pin${selected ? " selected" : ""}`, html: node, iconSize: [size, size] });
   }
 
