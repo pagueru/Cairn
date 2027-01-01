@@ -261,6 +261,7 @@ A mode folder can hold `icons.local.json`, which maps `category/<category-id>` o
 ```
 
 - A category with an image shows it on its map pins instead of the drawn icon; the pin's shape, colour and faded "found" look stay.
+- Any other key, such as `items/<name>`, is an image for the inventory: an item names it in `icon`, and it is sent with the inventory only.
 - An entry with an image shows it beside its name, and its "Where to find" spots show it when the map is zoomed in as far as pins appear. Further out they stay dots or the heat map.
 
 The file is read on each request for the mode. A broken file, or a value that is not a PNG or SVG inside `assets/`, is logged and skipped. Never commit it or commercial artwork: `.gitignore` covers `packs/*/*/icons.local.json` and `packs/*/assets/icons/`, and pack updates never ship or replace the file. Browsers cache `assets/` files, so give a changed image a new name.
