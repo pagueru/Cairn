@@ -1,7 +1,8 @@
 // Settings: the gear in the header and its dialog.
+import { askSignIn } from "./api.js";
 import { el, safeUrl } from "./dom.js";
 import { t, THEMES, THEME_KEY, savedTheme, tMessage } from "./legacy.js";
-import { dialog } from "./save.js";
+import { dialog, tickedList } from "./save.js";
 
 const languageName = (code) => {
   try {
@@ -81,6 +82,8 @@ export function mount(root, ctx) {
   let steamId = null;
   const steamNote = note();
   const steamLast = note();
+  const steamTicked = el("div");
+  let shownTicked = [];
   const steamInput = el("input", { type: "text", inputmode: "numeric", placeholder: "SteamID64 (7656119…)", "aria-label": "SteamID64" });
   const link = el("button", { type: "button", class: "btn", onclick: async () => {
     try {
@@ -106,7 +109,7 @@ export function mount(root, ctx) {
   const steamRow = el("div", { class: "actions" }, steamInput, link);
   const steamOwn = el("p", { class: "muted" }, t("Syncing achievements for your account."));
   const steamUnset = el("p", { class: "muted" }, t("Steam sync is not set up on the server. Set STEAM_API_KEY in its environment."));
-  const steamControls = el("div", {}, steamRow, steamOwn, el("div", { class: "actions" }, sync), steamLast, steamNote);
+  const steamControls = el("div", {}, steamRow, steamOwn, el("div", { class: "actions" }, sync), steamLast, steamTicked, steamNote);
   const steam = section("Steam", steamUnset, steamControls);
 
   // ---------- backup ----------
@@ -121,6 +124,7 @@ export function mount(root, ctx) {
       say(backupNote, t("Restoring…"));
       try {
         const res = await fetch("/api/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: file });
+        if (res.status === 401) askSignIn();
         if (res.status === 401) throw new Error(t("Please sign in."));
         const r = await res.json();
         if (!res.ok) throw new Error(typeof r.detail === "string" ? r.detail : res.statusText);
@@ -179,7 +183,7 @@ export function mount(root, ctx) {
   } }, t("Reset progress"));
 
   body.append(
-    section(t("Story and appearance"), chapterField, closed, field(t("Theme"), theme), languageField),
+    section(t("Story and appearance"), chapterField, closed, el("div", { id: "settings-edit" }), field(t("Theme"), theme), languageField),
     steam, backup, app, account, sources,
     el("section", { class: "reset" }, reset, resetNote),
   );
@@ -208,6 +212,12 @@ export function mount(root, ctx) {
     steamLast.textContent = last
       ? t("Last sync {when}: {unlocked} unlocked, {added} newly ticked.", { when: when(last.at), unlocked: last.unlocked, added: last.added })
       : t("Not synced yet.");
+    // Rebuilt only for another sync or view, so an open list stays open.
+    if (shownTicked[0] !== last || shownTicked[1] !== view) {
+      shownTicked = [last, view];
+      const list = tickedList(ctx, last?.ticked, box, root.firstElementChild);
+      steamTicked.replaceChildren(...(list ? [list] : []));
+    }
 
     const lang = state.language && state.language !== "en" ? `?lang=${encodeURIComponent(state.language)}` : "";
     csv.href = `${ctx.modeUrl()}/export.csv${lang}`;
