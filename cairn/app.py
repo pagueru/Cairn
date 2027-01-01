@@ -24,14 +24,26 @@ from pydantic import BaseModel, Field
 
 from .i18n import catalogue, languages
 from .packs import (
+    Checklist,
     Mode,
     PackStore,
+    guides_from_json,
     local_areas_from_json,
     locations_from_json,
     seed_packs,
     set_aside_legacy_packs,
 )
-from .progress import BACKUP_FORMAT, NOTE_MAX, BackupError, ProgressStore, check_backup, summarise, with_needs
+from .progress import (
+    BACKUP_FORMAT,
+    NOTE_MAX,
+    BackupError,
+    DeliveredError,
+    ProgressStore,
+    check_backup,
+    check_delivered,
+    summarise,
+    with_needs,
+)
 from .auth import (
     SESSION_DAYS, STATE_MINUTES, AuthError, AuthStore, Verifier, ask_steam, login_url, new_state, normalise_origin,
     profile_for,
@@ -114,6 +126,16 @@ def _local_areas(
     return local_areas_from_json(data, path)
 
 
+@functools.lru_cache(maxsize=8)
+def _guide_json(path: str, _mtime: int) -> Any:
+    """A checklist's local item guide file, read once per change; broken files give None."""
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as e:
+        log.warning("%s: %s; ignored", path, e)
+        return None
+
+
 def _mtime(path: Path) -> int | None:
     """The file's mtime in ns, or None when it is missing."""
     try:
@@ -144,7 +166,8 @@ class NoteIn(BaseModel):
 
 
 class SettingsIn(BaseModel):
-    reveal: str
+    reveal: str | None = None
+    delivered: dict[str, dict[str, int]] | None = None
 
 
 class OneDriveLinkIn(BaseModel):
@@ -562,6 +585,17 @@ def create_app(
             raise HTTPException(404, f"no mode {game_id}/{mode_id}")
         return mode
 
+    def guide_doc(mode: Mode, checklist: Checklist) -> dict[str, Any] | None:
+        """The checklist's local item guide, re-read when the file changes; None without a file."""
+        if checklist.guide_file is None:
+            return None
+        mtime = _mtime(checklist.guide_file)
+        if mtime is None:
+            return None
+        return guides_from_json(
+            _guide_json(str(checklist.guide_file), mtime), mode, checklist, str(checklist.guide_file)
+        )
+
     def require_editing(user: User) -> None:
         if not editing:
             raise HTTPException(403, "editing is disabled; set CAIRN_EDITING=1")
@@ -676,6 +710,7 @@ def create_app(
             "done": sorted(with_needs(mode, done) & mode.tracked_keys()),
             "summary": summarise(mode, done),
             "reveal": progress.reveal(profile, mode),
+            "delivered": progress.delivered(profile, mode),
             "sources": progress.sources(profile, mode),
             "notes": progress.notes(profile, mode),
             "steam": {
@@ -750,6 +785,47 @@ def create_app(
             "areas_source": areas_source,
             "groups": groups,
             "note": note,
+        }
+
+    @app.get(base + "/guides/{checklist_id}/{item_id}")
+    def guide(game_id: str, mode_id: str, checklist_id: str, item_id: str,
+              user: User = Depends(current_user)) -> dict:
+        """An item's local guide: ingredients, notes and its group with every member's guide.
+
+        Read from checklists/<id>.guide.local.json. 404 when the item has no guide.
+        """
+        mode = get_mode(game_id, mode_id)
+        checklist = mode.checklists.get(checklist_id)
+        if checklist is None or checklist.guide_file is None or item_id not in checklist.guided:
+            raise HTTPException(404, "no guide for that entry")
+        doc = guide_doc(mode, checklist)
+        entry = doc["items"].get(item_id) if doc else None
+        if entry is None:
+            raise HTTPException(404, "no guide for that entry")
+        group = next((g for g in doc["groups"] if item_id in g["items"]), None)
+        out_group = None
+        if group is not None:
+            names = {i.id: i.name for i in checklist.items()}
+            out_group = {
+                "id": group["id"],
+                "title": group["title"],
+                "note": group["note"],
+                "items": [
+                    {
+                        "id": member,
+                        "key": f"check:{checklist.id}/{member}",
+                        "name": names.get(member, member),
+                        "entry": doc["items"].get(member),
+                    }
+                    for member in group["items"]
+                ],
+            }
+        return {
+            "source": doc["source"],
+            "item": item_id,
+            "key": f"check:{checklist.id}/{item_id}",
+            "entry": entry,
+            "group": out_group,
         }
 
     @app.get(base + "/export.csv")
@@ -839,12 +915,52 @@ def create_app(
 
     @app.put(base + "/settings")
     def set_settings(game_id: str, mode_id: str, body: SettingsIn, user: User = Depends(current_user)) -> dict:
+        """Saves the profile's spoiler reveal level and/or the item guide's delivered ingredients.
+
+        Any profile may save settings, including one that can't edit shared markers.
+        """
         mode = get_mode(game_id, mode_id)
         profile = user.profile
-        if body.reveal not in mode.spoiler_ids():
-            raise HTTPException(400, f"unknown spoiler level {body.reveal!r}")
-        progress.set_setting(profile, mode, "reveal", body.reveal)
-        return {"reveal": progress.reveal(profile, mode)}
+        out: dict[str, Any] = {}
+        if body.reveal is not None:
+            if body.reveal not in mode.spoiler_ids():
+                raise HTTPException(400, f"unknown spoiler level {body.reveal!r}")
+            progress.set_setting(profile, mode, "reveal", body.reveal)
+            out["reveal"] = progress.reveal(profile, mode)
+        if body.delivered is not None:
+            out["delivered"] = validate_delivered(mode, body.delivered)
+            progress.set_delivered(profile, mode, out["delivered"])
+        if not out:
+            raise HTTPException(400, "nothing to save")
+        return out
+
+    def validate_delivered(mode: Mode, data: dict[str, dict[str, int]]) -> dict[str, dict[str, int]]:
+        """Checks delivered ingredient counts against the mode's items and local guides."""
+        try:
+            clean = check_delivered(data)
+        except DeliveredError as exc:
+            raise HTTPException(400, str(exc))
+        items = mode.checklist_items()
+        docs: dict[str, dict[str, Any]] = {}
+        for key, marks in clean.items():
+            item = items.get(key)
+            if item is None:
+                raise HTTPException(400, f"{key!r} is not a checklist item in this mode")
+            checklist = mode.checklists[item.checklist]
+            if checklist.id not in docs:
+                docs[checklist.id] = guide_doc(mode, checklist) or {"items": {}}
+            entry = docs[checklist.id]["items"].get(item.id)
+            if not entry or not entry.get("ingredients"):
+                raise HTTPException(400, f"{key!r} has no guide ingredients")
+            allowed = {ing["id"]: ing["qty"] for ing in entry["ingredients"]}
+            for ingredient_id, count in marks.items():
+                if ingredient_id not in allowed:
+                    raise HTTPException(400, f"{key!r} has no ingredient {ingredient_id!r}")
+                if count > allowed[ingredient_id]:
+                    raise HTTPException(
+                        400, f"{key!r}: {ingredient_id!r} count above its quantity {allowed[ingredient_id]}"
+                    )
+        return clean
 
     @app.post(base + "/sync/steam")
     def sync_steam(game_id: str, mode_id: str, user: User = Depends(current_user)) -> dict:
@@ -990,7 +1106,7 @@ def create_app(
     def asset_version() -> str:
         """Short hash of the UI files, so their URLs change whenever they do."""
         digest = hashlib.sha256()
-        for name in ("app.js", "i18n.js", "where.js", "themes.js", "style.css"):
+        for name in ("app.js", "i18n.js", "where.js", "themes.js", "guide.js", "style.css"):
             digest.update((web_dir / name).read_bytes())
         return digest.hexdigest()[:12]
 
@@ -1004,6 +1120,7 @@ def create_app(
             .replace('src="i18n.js"', f'src="i18n.js?v={v}"')
             .replace('src="where.js"', f'src="where.js?v={v}"')
             .replace('src="themes.js"', f'src="themes.js?v={v}"')
+            .replace('src="guide.js"', f'src="guide.js?v={v}"')
             .replace('src="app.js"', f'src="app.js?v={v}"')
         )
 

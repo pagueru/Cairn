@@ -9,12 +9,14 @@ totals behind.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from .packs import Mode
 
@@ -347,6 +349,27 @@ class ProgressStore:
                 (profile, mode.game.id, mode.id, key, value),
             )
 
+    def delivered(self, profile: str, mode: Mode) -> dict[str, dict[str, int]]:
+        """Delivered ingredient counts of the item guide for this profile and mode."""
+        raw = self.get_setting(profile, mode, DELIVERED_KEY)
+        if not raw:
+            return {}
+        try:
+            return check_delivered(json.loads(raw))
+        except (ValueError, RecursionError):
+            return {}
+
+    def set_delivered(self, profile: str, mode: Mode, data: dict[str, dict[str, int]]) -> None:
+        """Saves the item guide's delivered ingredient counts; an empty map clears them."""
+        if data:
+            self.set_setting(profile, mode, DELIVERED_KEY, delivered_json(data))
+            return
+        with self._lock, self._conn:
+            self._conn.execute(
+                "DELETE FROM settings WHERE profile = ? AND game = ? AND mode = ? AND key = ?",
+                (profile, mode.game.id, mode.id, DELIVERED_KEY),
+            )
+
     def reveal(self, profile: str, mode: Mode) -> str | None:
         """The furthest spoiler level shown: the saved setting, else the first level."""
         levels = mode.spoiler_ids()
@@ -366,17 +389,70 @@ class ProgressStore:
 
 
 BACKUP_FORMAT = 1
-# Mode settings a backup carries: the spoiler reveal level. Sync records ("last import")
-# describe this server's runs and stay behind.
-BACKUP_SETTINGS = ("reveal",)
+# Mode settings a backup carries: the spoiler reveal level and the item guide's delivered
+# ingredients. Sync records ("last import") describe this server's runs and stay behind.
+BACKUP_SETTINGS = ("reveal", "delivered")
 BACKUP_MAX_ROWS = 200_000
 NOTE_MAX = 2000  # characters in one note
 _TEXT = re.compile(r"[\x20-\x7e]{1,200}")  # ids and keys: short printable ASCII
 _WHEN = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
+# Item guide delivered ingredients, stored as one "delivered" setting value in JSON:
+# {item key ("check:<checklist>/<item>"): {ingredient id: count}}.
+DELIVERED_KEY = "delivered"
+DELIVERED_MAX_ITEMS = 100
+DELIVERED_MAX_ROWS = 500
+DELIVERED_MAX_BYTES = 4000
+DELIVERED_ID_MAX = 100
+DELIVERED_MAX_COUNT = 9999
+_ITEM_KEY = re.compile(r"^check:[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_-]*$")
+
+
+class DeliveredError(ValueError):
+    pass
+
 
 class BackupError(ValueError):
     pass
+
+
+def check_delivered(data: object) -> dict[str, dict[str, int]]:
+    """Checks a delivered-ingredients map {item key: {ingredient id: count}}.
+
+    Counts are whole numbers from 0 to DELIVERED_MAX_COUNT and zero marks are dropped. The
+    map is bounded in items, rows and serialized size. Raises DeliveredError."""
+    if not isinstance(data, dict):
+        raise DeliveredError("delivered must map item keys to ingredient counts")
+    if len(data) > DELIVERED_MAX_ITEMS:
+        raise DeliveredError(f"delivered holds at most {DELIVERED_MAX_ITEMS} items")
+    out: dict[str, dict[str, int]] = {}
+    rows = 0
+    for item_key, marks in data.items():
+        if not isinstance(item_key, str) or len(item_key) > 200 or not _ITEM_KEY.match(item_key):
+            raise DeliveredError(f"delivered item key {item_key!r} must look like check:<checklist>/<item>")
+        if not isinstance(marks, dict):
+            raise DeliveredError(f"delivered item {item_key!r} must map ingredient ids to counts")
+        clean: dict[str, int] = {}
+        for ingredient_id, count in marks.items():
+            if not isinstance(ingredient_id, str) or not (1 <= len(ingredient_id) <= DELIVERED_ID_MAX):
+                raise DeliveredError(f"delivered ingredient ids must be 1 to {DELIVERED_ID_MAX} characters")
+            if isinstance(count, bool) or not isinstance(count, int) or not (0 <= count <= DELIVERED_MAX_COUNT):
+                raise DeliveredError(f"delivered counts must be whole numbers from 0 to {DELIVERED_MAX_COUNT}")
+            if count:
+                clean[ingredient_id] = count
+        rows += len(clean)
+        if rows > DELIVERED_MAX_ROWS:
+            raise DeliveredError(f"delivered holds at most {DELIVERED_MAX_ROWS} ingredient counts")
+        if clean:
+            out[item_key] = clean
+    if len(json.dumps(out, separators=(",", ":"), sort_keys=True)) > DELIVERED_MAX_BYTES:
+        raise DeliveredError(f"delivered must be at most {DELIVERED_MAX_BYTES} bytes")
+    return out
+
+
+def delivered_json(data: dict[str, dict[str, int]]) -> str:
+    """The stored, canonical JSON text of a delivered-ingredients map."""
+    return json.dumps(data, separators=(",", ":"), sort_keys=True)
 
 
 def check_backup(data: object) -> dict:
@@ -396,14 +472,32 @@ def check_backup(data: object) -> dict:
             raise BackupError(f"{part!r} must be a list of at most {BACKUP_MAX_ROWS} rows")
         out[part] = []
         for i, row in enumerate(rows):
+            if not isinstance(row, dict):
+                raise BackupError(f"{part} row {i + 1} is incomplete or has a field that isn't short text")
+            if part == "settings":
+                key, value = row.get("key"), row.get("value")
+                if not all(isinstance(row.get(n), str) and _TEXT.fullmatch(row[n]) for n in ("game", "mode", "key")) \
+                        or not isinstance(value, str):
+                    raise BackupError(f"settings row {i + 1} is incomplete or has a field that isn't short text")
+                if key not in BACKUP_SETTINGS:
+                    continue
+                if key == DELIVERED_KEY:
+                    if len(value) > DELIVERED_MAX_BYTES:
+                        raise BackupError(f"settings row {i + 1}: delivered is too large")
+                    try:
+                        value = delivered_json(check_delivered(json.loads(value)))
+                    except (ValueError, RecursionError):
+                        raise BackupError(f"settings row {i + 1}: delivered isn't a valid ingredient count map")
+                elif not _TEXT.fullmatch(value):
+                    raise BackupError(f"settings row {i + 1} is incomplete or has a field that isn't short text")
+                out[part].append({**{n: row[n] for n in names}, "value": value})
+                continue
             short = [n for n in names if n != "text"]
-            if not isinstance(row, dict) or not all(isinstance(row.get(n), str) and _TEXT.fullmatch(row[n]) for n in short) \
+            if not all(isinstance(row.get(n), str) and _TEXT.fullmatch(row[n]) for n in short) \
                     or ("text" in names and not (isinstance(row.get("text"), str) and 0 < len(row["text"]) <= NOTE_MAX)):
                 raise BackupError(f"{part} row {i + 1} is incomplete or has a field that isn't short text")
             if part == "done" and not _WHEN.fullmatch(row["done_at"]):
                 raise BackupError(f"done row {i + 1}: done_at must look like 2026-01-31T12:00:00Z")
-            if part == "settings" and row["key"] not in BACKUP_SETTINGS:
-                continue
             out[part].append({n: row[n] for n in names})
     return out
 
