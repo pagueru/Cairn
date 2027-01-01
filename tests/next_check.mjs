@@ -1,5 +1,8 @@
 // Checks the screenless modules of web/next without a browser: node tests/next_check.mjs
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import { clusterPins, completable, inkOn, pinShape, pinSvg, setIcons } from "../web/next/js/map/pins.js";
 import { createStore } from "../web/next/js/store.js";
 import { visiblePack } from "../web/next/js/visible.js";
 
@@ -69,4 +72,37 @@ import { visiblePack } from "../web/next/js/visible.js";
   assert.deepEqual(closed.regions(regions).map((r) => r.id), ["n"]);
   assert.equal(view("c2").regions(regions).length, 2);
   assert.equal(view("c1", [], false).regions(regions).length, 2);
+}
+
+// ---------- map/pins.js ----------
+{
+  // web/icons.js is a classic script: run it as the browser would and hand its art over
+  const context = vm.createContext({});
+  vm.runInContext(fs.readFileSync(new URL("../web/icons.js", import.meta.url), "utf8"), context, { filename: "web/icons.js" });
+  const { ICONS, ICON_DOT } = vm.runInContext("({ ICONS, ICON_DOT })", context);
+  setIcons(ICONS, ICON_DOT);
+
+  assert.equal(pinShape({ tracked: false }), "square");
+  assert.equal(pinShape({ tracked: true, list: null, icon: "bone" }), "diamond");
+  assert.equal(pinShape({ tracked: false, list: "relics", icon: "map" }), "diamond");
+  assert.equal(pinShape({ tracked: true, icon: "paw" }), "circle");
+  assert.equal(pinShape({ tracked: true, icon: "fish" }), "circle");
+  assert.equal(completable({ tracked: false, list: null }), false);
+  assert.equal(completable({ tracked: false, list: "relics" }), true);
+  assert.equal(inkOn("#f2d024"), "#14181b");
+  assert.equal(inkOn("#263238"), "#ffffff");
+
+  const near = [{ key: "a", x: 10, y: 10 }, { key: "b", x: 14, y: 12 }, { key: "c", x: 20, y: 18 }, { key: "d", x: 400, y: 400 }];
+  const groups = clusterPins(near);
+  assert.deepEqual(groups.map((g) => g.members.length).sort(), [1, 3]);
+  assert.equal(new Set(groups.map((g) => g.key)).size, 2);
+  // two together stay two pins; the grid follows the map, so panning never regroups
+  assert.deepEqual(clusterPins(near.slice(0, 2)).map((g) => [g.key, g.x, g.y]), [["a", 10, 10], ["b", 14, 12]]);
+
+  const BONES = { id: "bones", tracked: true, list: null, icon: "bone", colour: "#263238" };
+  assert.notEqual(pinSvg(BONES, true), pinSvg(BONES, false));
+  assert.ok(pinSvg(BONES, false).includes(ICONS.bone));
+  assert.ok(pinSvg({ ...BONES, icon: "constructor" }, false).includes(ICON_DOT));
+  const bad = pinSvg({ ...BONES, colour: '"><script>' }, false);
+  assert.ok(bad.includes("#808080") && !bad.includes("<script"));
 }
