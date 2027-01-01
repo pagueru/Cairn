@@ -1,5 +1,7 @@
 // Checks web/next/js/entity.js without a browser: node tests/next_entity_check.mjs
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
 import { createEntities } from "../web/next/js/entity.js";
 import { visiblePack } from "../web/next/js/visible.js";
 
@@ -17,12 +19,13 @@ const PACK = {
   ],
   checklists: [
     list("bones", [item("bones", "skull", { notes: "pack text", en: { name: "Skull EN" } }), item("bones", "ghost", { spoiler: "c2" })], { markers: "bones", located: ["skull"] }),
-    list("jobs", [item("jobs", "a", { name: "Gambler" }), item("jobs", "b", { name: "Gambler" })]),
+    list("jobs", [item("jobs", "a", { name: "Gambler", save: "m:a" }), item("jobs", "b", { name: "Gambler", save: "m:b" })]),
     list("gear", [
-      item("gear", "saddle", { name: "Saddle" }), item("gear", "hat", { name: "Hat" }), item("gear", "twin", { name: "Twin" }),
+      item("gear", "saddle", { name: "Saddle" }), item("gear", "hat", { name: "Hat", save: "inv:hat" }), item("gear", "twin", { name: "Twin", save: "inv:twin" }),
       item("gear", "bag", { name: "Bag" }), item("gear", "coat", { name: "Coat" }), item("gear", "vest", { name: "Vest" }),
       item("gear", "done", { name: "Done thing" }), item("gear", "late", { name: "Late", spoiler: "c2" }),
-      item("gear", "hush", { name: "Hush", secret: true }), item("gear", "strap", { name: "Strap" }),
+      item("gear", "hush", { name: "Hush", secret: true }), item("gear", "strap", { name: "Strap", save: "inv:strap" }),
+      item("gear", "moonshine", { name: "Moonshine" }),
     ]),
     list("animals", [item("animals", "deer", { name: "Deer" })]),
   ],
@@ -50,7 +53,7 @@ const INVENTORY = {
         { name: "Bag again", qty: 3, entry: "gear/bag" }, { name: "Late use", qty: 1, entry: "gear/late" },
         { name: "Loose use", qty: 4, by: { en: "Cook" } },
       ] }),
-      row("0000000e", "Gambler"), row("0000000f", "Strap", { uses: [{ name: "x", qty: 1, entry: "gear/coat" }] }),
+      row("0000000e", "Gambler"), row("00000010", "Moonshine"), row("0000000f", "Strap", { uses: [{ name: "x", qty: 1, entry: "gear/coat" }] }),
     ] },
     { id: "h", name: "Horse", rows: [row("000000aa", "Pelt", { qty: 5 })] },
   ],
@@ -122,3 +125,38 @@ const bare = build({ guides: null, inventory: null });
 assert.equal(bare.get("check:gear/saddle").owned, false);
 assert.equal(bare.get("item:0000000a"), null);
 assert.deepEqual(bare.missing("gear/bag"), []);
+
+// the name alone joins only an entry the pack ties to the save
+assert.deepEqual([e.get("check:gear/moonshine").item, e.get("check:gear/moonshine").owned], [null, false]);
+assert.equal(e.get("item:00000010").kind, "item");
+
+// the row kept on the entity does not carry the raw uses, which can name hidden entries
+assert.equal("uses" in e.get("item:000000aa").item, false);
+assert.equal("uses" in e.get("check:gear/hat").item, false);
+
+// a deposit keeps a pelt already spent, and one pelt covers one recipe, as guide.js does
+const web = vm.createContext({});
+vm.runInContext(readFileSync(new URL("../web/guide.js", import.meta.url), "utf8"), web);
+const satchels = (done) => {
+  const recipe = { ingredients: [ing("pelt", 1, { save: "000000aa" })] };
+  const guides = {
+    items: { "gear/bag": recipe, "gear/coat": recipe },
+    groups: [{ id: "satchels", checklist: "gear", title: "Satchels", deposit: "trapper", items: ["gear/bag", "gear/coat"] }],
+  };
+  const holdings = { "000000aa": { trapper: 1 } };
+  const entities = createEntities({
+    view: visiblePack(PACK, { reveal: "c1", found: new Set(done), hideLater: false }), guides, inventory: { ...INVENTORY, holdings },
+  });
+  const group = { deposit: "trapper", items: guides.groups[0].items.map((ref) => ({ key: `check:${ref}`, entry: guides.items[ref] })) };
+  const saved = web.guideWithSave(group, {}, new Set(done), holdings);
+  for (const { key } of group.items.filter((m) => !done.includes(m.key))) {
+    assert.equal(entities.missing(key).length === 0, saved[key]?.pelt === 1, key);
+  }
+  return entities;
+};
+const spent = satchels(["check:gear/bag"]);
+assert.equal(spent.held("000000aa", "check:gear/coat"), 0);
+assert.deepEqual(spent.missing("check:gear/coat").map((m) => [m.id, m.have, m.missing]), [["pelt", 0, 1]]);
+const both = satchels([]);
+assert.deepEqual(both.missing("check:gear/bag"), []);
+assert.deepEqual(both.missing("check:gear/coat").map((m) => m.missing), [1]);

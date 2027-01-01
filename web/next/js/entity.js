@@ -14,6 +14,7 @@ function countBy(values) {
 export function createEntities({ view, guides, inventory, notes, sources, needs, text = plain }) {
   const byKey = new Map(); // every key that opens a sheet, aliases included
   const byRef = new Map(); // "<list>/<item>" -> entry entity
+  const inSave = new Set(); // refs the pack ties to the save
   const things = [];
   const lists = new Map(view.checklists.map((list) => [list.id, list]));
   // A closed entry reaches the view without a key, so a missing one in such a list may be closed.
@@ -52,6 +53,7 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
       for (const item of section.items) {
         if (item.hidden) continue;
         const ref = item.key.slice("check:".length);
+        if (item.save != null) inSave.add(ref);
         const id = ref.slice(list.id.length + 1);
         const fields = { group: list.name, done: Boolean(item.done) };
         if (item.secret && !item.done) {
@@ -124,7 +126,8 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
   const rowByName = new Map([...rows].map(([id, { row }]) => [fold(text(row.name)), id]));
   for (const [ref, entity] of byRef) {
     const name = fold(entity.name);
-    if (!name || entity.item || entity.guide?.owned) continue;
+    // Only the save's own things share names safely: an outfit and a drink can both be "Moonshine".
+    if (!inSave.has(ref) || !name || entity.item || entity.guide?.owned) continue;
     if (entryNames.get(name) !== 1 || rowNames.get(name) !== 1) continue;
     const id = rowByName.get(name);
     if (!joined.has(id) && !spentOn.get(id)?.has(ref.split("/")[0])) join(entity, id);
@@ -181,26 +184,56 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
     addUses(entity, entity.kind === "entry" ? refOf(entity.key) : null, entity.item);
   }
 
+  // The row's own uses can name closed entries; `entity.uses` is the filtered list.
+  for (const entity of things) {
+    if (!entity.item) continue;
+    const { uses, ...row } = entity.item;
+    entity.item = row;
+  }
+
+  // A deposit keeps what finished recipes used, so that much is already spent (as web/guide.js).
+  const spent = new Map(); // group -> item code -> quantity used by its finished members
+  for (const group of guides?.groups ?? []) {
+    if (!group.deposit) continue;
+    const used = new Map();
+    for (const ref of group.items) {
+      if (!byRef.get(ref)?.done) continue;
+      for (const { save, qty = 1 } of recipes[ref]?.ingredients ?? []) {
+        if (save) used.set(save, (used.get(save) ?? 0) + qty);
+      }
+    }
+    spent.set(group, used);
+  }
+
   // What the save holds that can go into this recipe.
   const held = (hash, itemKey) => {
     const places = holdings[hash] ?? {};
-    const deposit = groupOf.get(refOf(itemKey))?.deposit;
-    if (deposit) return places[deposit] ?? 0;
+    const group = groupOf.get(refOf(itemKey));
+    if (group?.deposit) return Math.max(0, (places[group.deposit] ?? 0) - (spent.get(group).get(hash) ?? 0));
     return Object.entries(places).reduce((sum, [place, n]) => (deposits.has(place) ? sum : sum + n), 0);
   };
 
-  // Ingredients the save does not cover; hand-marked deliveries are not known here.
+  // Ingredients the save does not cover; hand-marked deliveries are not known here. The open
+  // recipes of a deposit group share what is there, in the group's order.
   const missing = (itemKey) => {
-    const entity = byRef.get(refOf(itemKey));
+    const ref = refOf(itemKey);
+    const entity = byRef.get(ref);
     if (!entity?.guide || entity.done) return [];
+    const group = groupOf.get(ref);
     const taken = new Map();
-    return (entity.guide.ingredients ?? []).flatMap((ingredient) => {
-      const { save, qty = 1 } = ingredient;
-      const used = taken.get(save) ?? 0;
-      const have = save ? Math.min(qty, Math.max(0, held(save, itemKey) - used)) : 0;
-      if (save) taken.set(save, used + have);
-      return have < qty ? [{ ...ingredient, have, missing: qty - have }] : [];
-    });
+    let out = [];
+    for (const member of group?.deposit ? group.items : [ref]) {
+      if (byRef.get(member)?.done) continue;
+      out = (recipes[member]?.ingredients ?? []).flatMap((ingredient) => {
+        const { save, qty = 1 } = ingredient;
+        const used = taken.get(save) ?? 0;
+        const have = save ? Math.min(qty, Math.max(0, held(save, itemKey) - used)) : 0;
+        if (save) taken.set(save, used + have);
+        return have < qty ? [{ ...ingredient, have, missing: qty - have }] : [];
+      });
+      if (member === ref) break;
+    }
+    return out;
   };
 
   return { get: (key) => byKey.get(key) ?? null, all: () => [...things], held, missing };
