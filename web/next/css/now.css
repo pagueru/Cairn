@@ -1,1 +1,29 @@
-/* Styles of the now front. */
+/* Styles of the now front: the now screen and the history. */
+.now { display: grid; grid-template-columns: repeat(2, minmax(0, 667px)); align-items: start; gap: 56px; padding: 32px; }
+.now section { margin-bottom: 44px; }
+.now .note { margin: 4px 0 14px; }
+.now .more { margin-top: 10px; }
+.now-row { display: grid; align-items: center; gap: 2px 14px; width: 100%; min-height: 44px; padding: 6px 4px; border-top: 1px solid var(--border); }
+button.now-row:hover { background: var(--panel-2); }
+.now-row.entry { grid-template-columns: 68px minmax(0, 1fr) auto; }
+.now-row.recipe, .now-row.goal { grid-template-columns: minmax(0, 1fr) auto; }
+.now-row .sub { display: block; }
+.now-row .bar { grid-column: 1 / -1; }
+
+.history { max-width: 760px; margin: 0 auto; padding: 32px 24px 48px; }
+.history h3 { margin: 24px 0 8px; }
+.history > p { margin-top: 12px; }
+.history .chart { margin-top: 16px; }
+.history .chart-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.history .chart-head h3 { margin: 0; }
+.history select { max-width: 55%; padding: 4px 8px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+.chart-plot { position: relative; margin-top: 8px; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart .grid { stroke: var(--border); stroke-dasharray: 2 4; }
+.chart .axis { stroke: var(--border); }
+.chart .tick { fill: var(--muted); font-size: 11px; }
+.chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.chart .area { fill: var(--accent); opacity: .14; }
+.chart .cross { stroke: var(--muted); }
+.chart .dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.chart-tip { position: absolute; transform: translate(-50%, calc(-100% - 10px)); padding: 4px 8px; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); font-size: var(--sm); white-space: nowrap; pointer-events: none; }
