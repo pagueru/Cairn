@@ -700,3 +700,9 @@ dialog.guide :focus-visible { outline: 2px solid var(--accent); outline-offset: 
 /* Nothing chosen yet: only as tall as its text, so the regions show. */
 .lives-panel.empty { bottom: auto; }
 @media (max-width: 700px) { .lives-panel.empty { top: auto; bottom: 0; height: auto; } }
+.lives-type-head { display: flex; align-items: baseline; gap: 12px; }
+.lives-type-head h3 { flex: 1; }
+.lives-type-head .link { min-height: 28px; padding: 0; font-size: 12px; }
+.lives-row { flex-wrap: wrap; }
+.lives-row .lives-entry { flex: 1 1 100%; }
+.lives-row .lives-all { margin: 0 0 4px 52px; padding: 0; font-size: 12px; }

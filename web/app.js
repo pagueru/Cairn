@@ -2328,6 +2328,39 @@ function livesRow({ list, item }, count, pelt) {
     rec && rec.within ? el("button", { type: "button", class: "link lives-all", onclick: () => showAllPoints(item.key) }, t("All points")) : null);
 }
 
+// Turns on a type's entries in the area, as many as the limit still allows: the ones whose
+// pelt is missing first, then those with more points. None already on is turned off for it.
+function selectLivesType(rows, pelts) {
+  const waiting = rows.filter(([row]) => !state.where.some((r) => r.key === row.item.key));
+  const wanted = ([row]) => (pelts[`${row.list.id}/${row.item.id}`] ? 0 : 1);
+  const order = [...waiting].sort((a, b) => wanted(a) - wanted(b) || b[1] - a[1]);
+  const fitting = order.slice(0, Math.max(0, WHERE_LIMIT - state.where.length));
+  const within = areaShape();
+  for (const [row] of fitting) turnOnWhere(row.list, row.item, { within });
+  const left = order.length - fitting.length;
+  whereNotice = left ? t("The map shows {n} at once: {left} were left off.", { n: WHERE_LIMIT, left }) : "";
+  renderWhereBlock();
+  renderLives();
+}
+
+function livesTypeHead(group, rows, pelts) {
+  const on = rows.filter(([row]) => state.where.some((r) => r.key === row.item.key));
+  const action = (id, label, run) => el("button", {
+    type: "button", class: "link", "data-lives-action": `${group.id}:${id}`, "aria-label": `${label}: ${group.name}`,
+    onclick: () => {
+      run();
+      const same = lives.panel.querySelector(`[data-lives-action^="${CSS.escape(group.id)}:"]`);
+      if (same) same.focus({ preventScroll: true });
+    },
+  }, label);
+  return el("div", { class: "lives-type-head" }, el("h3", {}, group.name),
+    on.length < rows.length ? action("all", t("Select all"), () => selectLivesType(rows, pelts)) : null,
+    on.length ? action("none", t("Clear"), () => {
+      for (const [row] of on) turnOffWhere(row.item.key);
+      renderLives();
+    }) : null);
+}
+
 function renderLives() {
   const panel = lives.panel;
   if (!lives.open || !panel) return;
@@ -2387,7 +2420,7 @@ function renderLives() {
       }, group.name, el("span", { class: "count" }, String(rows.length))));
       if (!on || !rows.length) continue;
       shown += rows.length;
-      body.append(el("h3", {}, group.name),
+      body.append(livesTypeHead(group, rows, pelts),
         ...rows.map(([row, count]) => livesRow(row, count, pelts[`${row.list.id}/${row.item.id}`])));
     }
     if (!shown) body.append(el("p", { class: "hint" }, t("Nothing of the chosen types here.")));
