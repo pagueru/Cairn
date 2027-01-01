@@ -1151,6 +1151,78 @@ async function loadInventory() {
   if (modeRef() === ref) state.inventory = data;
 }
 
+// The list entry a use makes ("<checklist>/<item>"), when this mode has it.
+function inventoryUseTarget(use) {
+  const [checklist, item] = String(use.entry || "").split("/");
+  return item ? guideWhereTarget({ checklist, item }) : null;
+}
+
+// What a row says on hover: the description and, in short, what the item is used for.
+function inventoryHint(row) {
+  const names = [...new Set((row.uses || []).map((use) => localText(use.name)))];
+  const more = names.length > 4 ? ` +${names.length - 4}` : "";
+  const used = names.length ? `${t("Used in")}: ${names.slice(0, 4).join(", ")}${more}` : "";
+  return [localText(row.about), used].filter(Boolean).join("\n");
+}
+
+function inventoryDialog() {
+  let dialog = $("#inventory-dialog");
+  if (!dialog) {
+    dialog = el("dialog", { id: "inventory-dialog", class: "guide", "aria-labelledby": "inventory-dialog-title" });
+    document.body.append(dialog);
+    dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+  }
+  return dialog;
+}
+
+// An item's window: what it is, where the save holds it, what it makes and what it sells for.
+function openInventoryItem(row, trigger) {
+  const dialog = inventoryDialog();
+  const leave = (next) => { dialog.close(); next(); };
+  const held = guideHeld(state.inventory.holdings, state.inventory.places, row.id)
+    .map(({ place, qty }) => `${localText(state.inventory.places[place]) || t("Elsewhere")}: ${qty}`).join(" · ");
+  const body = el("div", { class: "guide-body" });
+  if (row.about) body.append(el("p", { class: "guide-text" }, localText(row.about)));
+  if (held) body.append(guideSection(t("You have"), el("p", { class: "guide-text" }, held)));
+  if (row.note) body.append(el("p", { class: "guide-warning" }, localText(row.note)));
+  const makers = new Map();
+  for (const use of row.uses || []) {
+    const by = localText(use.by);
+    makers.set(by, [...(makers.get(by) || []), use]);
+  }
+  for (const [by, uses] of makers) {
+    const lines = uses.map((use) => {
+      const target = inventoryUseTarget(use);
+      const hiddenEntry = target && isHidden(target.item.spoiler);
+      return { use, target, hiddenEntry, done: Boolean(target && state.found.has(target.item.key)) };
+    }).filter((line) => !line.hiddenEntry).sort((a, b) => a.done - b.done);
+    if (!lines.length) continue;
+    body.append(guideSection(by ? `${t("Used in")} · ${by}` : t("Used in"), el("ul", { class: "inventory-uses" }, lines.map(({ use, target, done }) => {
+      const label = localText(use.name);
+      const guided = target && (target.list.guided || []).includes(target.item.id);
+      return el("li", { class: done ? "done" : "" },
+        el("span", { class: "name" },
+          guided ? el("button", { type: "button", class: "link", onclick: () => leave(() => openGuide(target.list, target.item, trigger)) }, label) : label,
+          use.set ? el("span", { class: "set" }, localText(use.set)) : null),
+        done ? el("span", { class: "guide-badge" }, t("Done")) : null,
+        el("span", { class: "guide-qty" }, `×${use.qty}`));
+    }))));
+  }
+  if (row.value) body.append(guideSection(t("Sells for"), el("p", { class: "guide-text" }, localText(row.value))));
+  const where = guideWhereTarget(row.where);
+  if (where) {
+    body.append(el("button", { type: "button", class: "link guide-where", onclick: () => leave(() => showLocations(where.list, where.item)) },
+      t("Where to find: {name}", { name: where.item.name })));
+  }
+  dialog.replaceChildren(el("div", { class: "guide-box" },
+    el("header", { class: "guide-head" },
+      el("h2", { id: "inventory-dialog-title" }, row.icon ? el("img", { src: row.icon, alt: "" }) : null, localText(row.name)),
+      el("button", { type: "button", class: "guide-close", "aria-label": t("Close"), title: t("Close"), onclick: () => dialog.close() })),
+    body));
+  dialog.onclose = () => { if (trigger && document.contains(trigger)) trigger.focus({ preventScroll: true }); };
+  dialog.showModal();
+}
+
 function renderInventory() {
   const box = $("#inventory");
   const data = state.inventory;
@@ -1182,9 +1254,10 @@ function renderInventory() {
       el("summary", {}, el("span", { class: "section-name" }, localText(group.name)),
         el("span", { class: "count" }, String(rows.length))),
       el("ul", {}, rows.map((row) => el("li", {},
-        row.icon ? el("img", { src: row.icon, alt: "", loading: "lazy" }) : null,
-        el("span", { class: "name" }, localText(row.name)),
-        el("span", { class: "qty" }, `×${row.qty}`)))));
+        el("button", { type: "button", class: "inventory-item", title: inventoryHint(row), onclick: (e) => openInventoryItem(row, e.currentTarget) },
+          row.icon ? el("img", { src: row.icon, alt: "", loading: "lazy" }) : null,
+          el("span", { class: "name" }, localText(row.name)),
+          el("span", { class: "qty" }, `×${row.qty}`))))));
     });
     if (!parts.length) parts.push(el("p", { class: "hint" }, t("No matching items.")));
     if (!searching && data.unknown) {

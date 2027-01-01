@@ -382,5 +382,10 @@ Keys of `places` and `items` are the save's hashes, 8 lowercase hex digits. A ro
 place's `group`, else its item's, else the last group; `pinned` makes the item's group win.
 Items without a name are only counted. `icon` is a key of `icons.local.json`.
 
+Clicking an item opens its window, from these optional fields: `about`, `note` and `value` (texts),
+`where` (`{"checklist", "item"}`, for "Where to find") and `uses`, a list of
+`{"name", "qty", "by", "set", "entry"}`: what the item makes, how many it takes, who makes it, the
+set it belongs to and its `<checklist>/<item>`, which links to the guide and shows when it is done.
+
 In a guide file, an ingredient's `save` (`"0x0000000B"`) shows where the save holds it, and a
 group's `deposit` (a place `id`) counts what is held there as delivered, without marking it.
