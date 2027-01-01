@@ -108,7 +108,7 @@ export function mount(root, ctx) {
     nav.replaceChildren(everything, ...sections.map((s) => s.goal));
     list.replaceChildren(...sections.map((s) => s.node));
     unknown.textContent = inventory.unknown
-      ? t("Items without a known name: {count}", { count: inventory.unknown }) : "";
+      ? t("Your save also has items the map cannot name yet: {count}", { count: inventory.unknown }) : "";
   }
 
   function render() {

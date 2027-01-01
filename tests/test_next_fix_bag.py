@@ -64,3 +64,9 @@ def test_row_shows_the_description_on_hover_and_focus(frontier: Path, site: str,
     page.keyboard.press("Tab")
     expect(row).to_be_focused()
     expect(tip).to_be_visible()
+
+
+def test_unnamed_items_are_explained(frontier: Path, site: str, page: Page) -> None:
+    _open(page, site, frontier, extra=(("0000000f", 1),))
+    note = "Your save also has items the map cannot name yet: 1"
+    expect(page.locator("#screen-bag .bag-main > p:visible")).to_have_text(note)

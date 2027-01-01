@@ -233,7 +233,7 @@
   "Sources": "Fontes",
   "No inventory yet: update your save in Settings.": "Ainda sem inventário: atualize o save em Configurações.",
   "No matching items.": "Nenhum item encontrado.",
-  "Items without a known name: {count}": "Itens sem nome conhecido: {count}",
+  "Your save also has items the map cannot name yet: {count}": "O save também tem itens que o mapa ainda não sabe nomear: {count}",
   "Save of {date}": "Save de {date}",
   "{done} of {total}": "{done} de {total}",
   "Not in your inventory": "Não está no seu inventário",
