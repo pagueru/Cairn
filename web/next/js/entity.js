@@ -49,6 +49,8 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
   // List entries.
   for (const list of view.checklists) {
     const located = new Set(list.located ?? []);
+    // A list that ties entries to the save's missions is a list of missions.
+    const missions = list.sections.some((s) => s.items?.some((item) => String(item.save).startsWith("mission:")));
     for (const section of list.sections) {
       if (section.hidden) continue;
       for (const item of section.items) {
@@ -57,6 +59,8 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
         if (item.save != null) inSave.add(ref);
         const id = ref.slice(list.id.length + 1);
         const fields = { group: list.name, done: Boolean(item.done) };
+        // Only a section behind a spoiler level is a chapter of the story.
+        if (missions) fields.mission = { type: list.group, chapter: section.spoiler ? section.name : null };
         if (item.secret && !item.done) {
           byRef.set(ref, add(item.key, item.key, { ...fields, secret: true, note: null }));
           continue;
