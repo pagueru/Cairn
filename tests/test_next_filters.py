@@ -307,3 +307,44 @@ def test_portuguese_interface(page: Page, site: str) -> None:
     expect(page.get_by_role("button", name="Só o que falta")).to_be_visible()
     _name(page, "bones").click()
     expect(page.locator("#panel h2")).to_have_text("Ossos")
+
+
+def test_counted_need_shows_on_the_right_of_the_list(page: Page, site: str) -> None:
+    _open(page, site)
+    page.evaluate("""() => {
+      const { summary } = window.ctx.store.get();
+      window.ctx.store.set({ summary: { ...summary, needs: { "check:relics/old-coin": { have: 2, want: 5 } } } });
+    }""")
+    _name(page, "relics").click()
+    rows = page.locator("#panel .list-row")
+    expect(rows.nth(0)).to_contain_text("2 of 5")
+    expect(rows.nth(1)).not_to_contain_text(" of ")
+    name, need = rows.nth(0).locator("[data-open]"), rows.nth(0).get_by_text("2 of 5")
+    assert need.bounding_box()["x"] > name.bounding_box()["x"]
+
+
+def test_species_count_follows_modes_and_closed_regions(page: Page, site: str) -> None:
+    _species(page, site)
+    page.evaluate("""() => {
+      const base = { colour: "#ff8800", within: null, map: "plains", points: [], areas: null };
+      window.ctx.store.set({ species: new Map([
+        ["relics/old-coin", { ...base, areas: [], groups: [
+          { id: "day", on: true, points: [[-100, 100], [-110, 100], [-550, 700]] },
+          { id: "night", on: false, points: [[-120, 100]] }] }],
+        ["relics/lost-ring", { ...base, groups: [], areas: [[-100, 100]] }],
+      ]) });
+    }""")
+    rows = page.locator("#filters .species-row")
+    expect(rows.nth(0)).to_contain_text("2 points")
+    expect(rows.nth(1)).to_contain_text("area only")
+    page.get_by_label("By night").check()
+    expect(rows.nth(0)).to_contain_text("3 points")
+
+
+def test_count_hint_gives_done_of_total(page: Page, site: str) -> None:
+    _tick(page, site, "marker:bones/rib")
+    _open(page, site)
+    for mode in ("Only what's left", "Everything"):
+        page.get_by_role("button", name=mode).click()
+        expect(_count(page, "bones")).to_have_attribute("title", "1 of 5")
+    assert _count(page, "shops").get_attribute("title") is None

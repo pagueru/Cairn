@@ -1,6 +1,6 @@
 // The map's sidebar: species on the map, what to show, and one switch per category.
 import { el } from "./dom.js";
-import { t, ICONS, ICON_DOT, whereGroups, whereGroupShown } from "./legacy.js";
+import { t, ICONS, ICON_DOT, whereAreas, whereDotCount, whereGroups, whereGroupShown, whereHidden } from "./legacy.js";
 import { mount as mountList, serverCount } from "./list.js";
 import { completable, pinSvg, setIcons } from "./map/pins.js";
 import { loadPrefs } from "./prefs.js";
@@ -13,6 +13,10 @@ function quantity({ view, summary, onlyMissing }, category) {
   const { done, total } = serverCount(summary, category);
   if (!onlyMissing) return String(total);
   return total && done >= total ? t("complete") : String(total - done);
+}
+
+function hint({ summary }, category) {
+  return completable(category) ? t("{done} of {total}", serverCount(summary, category)) : null;
 }
 
 function segmented(options, current, pick) {
@@ -51,9 +55,14 @@ export function mount(root, ctx) {
     store.set({ layers });
   };
 
-  function points({ points: found }) {
-    if (!found) return "…";
-    return found.length === 1 ? t("{n} point", { n: 1 }) : t("{n} points", { n: found.length });
+  // What the map draws of it: modes switched off and closed regions are left out.
+  function spots(record) {
+    if (record.loading || !record.points) return "…";
+    const { species, speciesGroups, view } = store.get();
+    const regions = view.closedAreas.filter((area) => area.map === record.map);
+    const n = whereDotCount(record, whereHidden([...species.values()], speciesGroups), regions);
+    if (!n && whereAreas(record, regions).length) return t("area only");
+    return n === 1 ? t("{n} point", { n }) : t("{n} points", { n });
   }
 
   function speciesRow([key, species]) {
@@ -65,7 +74,7 @@ export function mount(root, ctx) {
         type: "button", class: "link", "data-focus": `species:${key}`,
         onclick: (e) => ctx.openPanel({ type: "entry", key: entry }, e.currentTarget),
       }, name),
-      el("span", { class: "muted" }, points(species)),
+      el("span", { class: "muted" }, spots(species)),
       el("button", {
         type: "button", class: "close", "aria-label": t("Turn off {name}", { name }),
         onclick: () => ctx.hideSpecies(key),
@@ -107,7 +116,7 @@ export function mount(root, ctx) {
         type: "button", class: "filters-name", "data-name": category.id, "data-focus": `name:${category.id}`,
         onclick: (e) => ctx.openPanel({ type: "list", category: category.id }, e.currentTarget),
       }, category.name),
-      el("span", { class: "muted", "data-count": category.id }, quantity(state, category)),
+      el("span", { class: "muted", "data-count": category.id, title: hint(state, category) }, quantity(state, category)),
       el("button", {
         type: "button", role: "switch", class: "filters-switch", "aria-checked": String(on), "aria-label": category.name,
         "data-layer": category.id, "data-focus": `layer:${category.id}`, onclick: () => setLayers([category.id], !on),
