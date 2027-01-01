@@ -119,7 +119,8 @@ export function mount(root, ctx) {
         onclick: () => open(entity),
       },
       art(entity, cat),
-      el("span", { class: "search-name" }, el("span", {}, entity.name), el("span", { class: "muted" }, entity.group),
+      el("span", { class: "search-name" }, el("span", {}, entity.name), // A list entry and a map point can be named alike and hold separate marks.
+        el("span", { class: "muted" }, entity.kind === "marker" ? t("{group} · map point", { group: entity.group }) : entity.group),
         excerpt(entity) ? el("span", { class: "muted search-note" }, excerpt(entity)) : null),
       el("span", { class: "muted" }, state(entity, cat)));
     }));

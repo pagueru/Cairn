@@ -98,3 +98,10 @@ def test_an_animal_says_each_quantity_once(page, site: str) -> None:
     have = _sheet(page, "entry", "check:animals/deer").locator(".sheet-have li")
     expect(have.filter(has_text="Hide")).to_have_text("HideTrapper10")
     expect(have.filter(has_text="Antler")).to_have_text("AntlerSatchel: 2 · Trapper: 35")
+
+
+def test_search_tells_a_map_point_from_a_list_entry(page, site: str) -> None:
+    _open(page, site)
+    page.locator("#search").fill("rib")
+    expect(page.locator("#search-results [role=option] .search-name .muted").first).to_have_text(
+        "Bones · map point")
