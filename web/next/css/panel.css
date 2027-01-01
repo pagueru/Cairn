@@ -24,3 +24,5 @@ button.sheet-line:hover { background: var(--panel-2); }
 .sheet-note textarea { width: 100%; margin-bottom: 6px; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); resize: vertical; }
 .sheet-note .btn { margin-right: 6px; }
 .sheet-note .link { margin-right: 12px; min-height: 24px; }
+.sheet-members, .sheet-uses details { margin-top: 6px; }
+.panel-sheet summary { min-height: 24px; cursor: pointer; }

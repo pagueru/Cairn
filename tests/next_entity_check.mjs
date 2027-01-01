@@ -50,7 +50,7 @@ const INVENTORY = {
     { id: "g", name: { en: "Things" }, rows: [
       row("0000000a", "Old saddle"), row("0000000b", { en: "Hat" }, { icon: "hat.png" }), row("0000000c", "Twin"), row("0000000d", "Twin"),
       row("000000aa", "Pelt", { qty: 2, uses: [
-        { name: "Bag again", qty: 3, entry: "gear/bag" }, { name: "Late use", qty: 1, entry: "gear/late" },
+        { name: "Bag again", qty: 3, entry: "gear/bag", set: { en: "Winter" } }, { name: "Late use", qty: 1, entry: "gear/late" },
         { name: "Loose use", qty: 4, by: { en: "Cook" } },
       ] }),
       row("0000000e", "Gambler"), row("00000010", "Moonshine"), row("0000000f", "Strap", { uses: [{ name: "x", qty: 1, entry: "gear/coat" }] }),
@@ -198,3 +198,12 @@ const closed = createEntities({
   inventory: { ...INVENTORY, holdings: { "000000aa": { trapper: 1 } } }, found: new Set(["check:gear/late"]),
 });
 assert.equal(closed.held("000000aa", "gear/coat"), 0);
+
+// the set a use belongs to comes along, also on a use the recipes already give
+assert.equal(e.get("item:000000aa").uses.find((u) => u.key === "check:gear/bag").set, "Winter");
+
+// a pin without an entry is shown; only one whose entry exists and is closed is not
+const added = visiblePack({ ...PACK, markers: [...PACK.markers, marker("bones", "fresh")] }, { reveal: "c1", found: new Set(), hideLater: false });
+const pins = createEntities({ view: { ...added, closedEntries: ["check:bones/ghost"] }, guides: null, inventory: null });
+assert.equal(pins.get("marker:bones/fresh")?.kind, "marker");
+assert.equal(pins.get("marker:bones/lost"), null);

@@ -30,6 +30,7 @@ GUIDE = {
             "how": "Ask around",
             "price": "$5",
             "available": "Any day",
+            "missable": "Gone after the raid",
             "sources": [{"url": "javascript:alert(1)"}, {"url": "https://a.example/x", "label": "Wiki"}],
         },
         "lost-ring": {"ingredients": [_pelt(1)]},
@@ -40,9 +41,12 @@ INVENTORY = {
     "imported": True,
     "saved_at": None,
     "unknown": 0,
-    "places": {"bag": "Satchel"},
+    "places": {"bag": "Satchel", "store": "Trapper"},
     "holdings": {"000000aa": {"store": 2}, "000000bb": {"bag": 1}},
-    "groups": [{"id": "g", "name": "Things", "rows": [{"id": "000000bb", "name": "Coin", "qty": 1}]}],
+    "groups": [{"id": "g", "name": "Things", "rows": [
+        {"id": "000000bb", "name": "Coin", "qty": 1,
+         "uses": [{"name": "Lost ring", "qty": 1, "set": "Winter", "entry": "relics/lost-ring"}]},
+    ]}],
 }
 AREAS = {
     "types": [], "circle": None, "groups": [], "deposit_groups": [],
@@ -156,7 +160,7 @@ def test_ingredients_say_what_you_have_and_the_group_sum(page, site: str) -> Non
     expect(sheet.locator(".sheet-group")).to_contain_text("×2")
     expect(sheet.locator(".sheet-group")).to_contain_text("This is the next one to do.")
     page.evaluate("testCtx.provide('showSpecies', key => { window.species = key })")
-    row.get_by_role("button", name="Show on the map").click()
+    row.get_by_role("button", name="Where to find: Deer").click()
     assert page.evaluate("window.species") == "animals/deer"
     ring = _sheet(page, "entry", "check:relics/lost-ring")
     ring.locator(".sheet-group").get_by_role("button", name="Map piece").click()
@@ -290,3 +294,73 @@ def test_entry_sheet_shows_its_pin_notes_once(page, site: str) -> None:
     _open(page, site)
     sheet = _sheet(page, "entry", "check:relics/old-coin")
     expect(sheet.locator(".sheet-about p", has_text="Approximate spot")).to_have_count(1)
+
+
+def test_group_lists_its_members(page, site: str) -> None:
+    _open(page, site)
+    sheet = _sheet(page, "entry", "check:relics/map-piece")
+    members = sheet.locator(".sheet-members")
+    expect(members).to_have_attribute("open", "")
+    expect(members.locator("li")).to_have_count(2)
+    expect(members.locator("li").nth(0)).to_contain_text("Map piece")
+    expect(members.locator("li").nth(1)).to_contain_text("Pelt ×1")
+    members.locator("summary").click()
+    page.evaluate("testCtx.store.set({ sources: {} })")
+    page.evaluate("testCtx.setDelivered('check:relics/map-piece', 'pelt', 3, 3)")
+    expect(sheet.get_by_role("spinbutton")).to_have_value("3")
+    expect(members).not_to_have_attribute("open", "")
+    members.locator("summary").click()
+    members.get_by_role("button", name="Lost ring").click()
+    expect(sheet.locator("h2")).to_have_text("Lost ring")
+
+
+def test_when_tells_the_two_notices_apart(page, site: str) -> None:
+    _open(page, site)
+    when = _sheet(page, "entry", "check:relics/map-piece").locator(".sheet-when")
+    expect(when.locator("h4")).to_have_text(["Available", "Can be missed"])
+    expect(when.locator(".sheet-warning")).to_have_text("Gone after the raid")
+
+
+def test_places_sets_and_done_uses(page, site: str) -> None:
+    _open(page, site)
+    row = _sheet(page, "entry", "check:relics/map-piece").locator('[data-ingredient="pelt"]')
+    expect(row).to_contain_text("Trapper: 2")
+    sheet = _sheet(page, "entry", "check:relics/old-coin")
+    expect(sheet.locator(".sheet-uses")).to_contain_text("Winter")
+    page.evaluate("testCtx.markDone('check:relics/lost-ring', true)")
+    done = sheet.locator(".sheet-uses details")
+    expect(done.locator("summary")).to_have_text("1 already done.")
+    expect(done).not_to_have_attribute("open", "")
+    done.locator("summary").click()
+    expect(done).to_contain_text("Lost ring")
+
+
+def test_recipe_source_and_tools_slot(page, site: str) -> None:
+    _open(page, site)
+    page.evaluate("""() => {
+        const guides = structuredClone(testCtx.store.get().guides);
+        guides.items["relics/map-piece"].source = "Field notes";
+        testCtx.store.set({ guides });
+    }""")
+    sheet = _sheet(page, "entry", "check:relics/map-piece")
+    expect(sheet.locator(".sheet-links")).to_contain_text("Source: Field notes")
+    tools = sheet.locator("header + div.sheet-tools")
+    tools.evaluate("node => node.append(Object.assign(document.createElement('button'), { textContent: 'Edit' }))")
+    sheet.get_by_role("button", name="Mark as done").click()
+    expect(sheet.get_by_role("button", name="Mark as not done")).to_be_visible()
+    expect(tools).to_have_text("Edit")
+
+
+def test_back_to_whats_here(page, site: str) -> None:
+    def with_area(route):
+        answer = route.fetch()
+        body = answer.text() + (
+            "\nexport function cameFromArea() { return true; }"
+            "\nexport function backToArea() { window.wentBack = true; }\n"
+        )
+        route.fulfill(response=answer, body=body)
+
+    page.route("**/next/js/area.js", with_area)
+    _open(page, site)
+    _sheet(page, "entry", "check:animals/deer").get_by_role("button", name="Back to what's here").click()
+    assert page.evaluate("window.wentBack")
