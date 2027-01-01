@@ -171,3 +171,19 @@ def test_region_and_circle_win_over_a_box(client):
 def test_a_bad_box_is_refused(client, query):
     r = client.get(f"{BASE}/lives-here?{query}")
     assert (r.status_code, r.json()["detail"]) == (422, "a box needs south, west, north and east")
+
+
+@pytest.mark.parametrize(("value", "owned"), [
+    ("0x0000000B", "0000000b"), ("0000000b", None), ("0x12", None), (11, None), ([], None),
+])
+def test_a_recipe_says_which_save_item_means_owned(tmp_path, root, caplog, value, owned):
+    guide = root / "valley" / "main" / "checklists" / "gear.guide.local.json"
+    guide.write_text(json.dumps({"items": {"bag": {"how": "Buy it.", "owned": value}, "hat": {"owned": "0x0000000c"}}}))
+    with caplog.at_level("WARNING", logger="cairn"):
+        client = TestClient(create_app(root, tmp_path / "cairn.db"))
+    entry = client.get(f"{BASE}/guides/gear/bag").json()["entry"]
+    assert entry.get("owned") == owned
+    assert client.get(f"{BASE}/guides").json()["items"]["gear/bag"] == entry
+    assert client.get(f"{BASE}/guides/gear/hat").json()["entry"] == {"owned": "0000000c", "confirmed": True}
+    assert any("owned must be" in r.getMessage() for r in caplog.records) is (owned is None)
+    assert client.get(f"{BASE}/progress").json()["done"] == []

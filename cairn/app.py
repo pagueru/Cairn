@@ -861,11 +861,12 @@ def create_app(
     @app.get(base + "/lives-here")
     def lives_here(game_id: str, mode_id: str, region: str | None = None, lat: float | None = None,
                    lng: float | None = None, radius: float | None = None, off: str = "", hide: str = "",
-                   south: float | None = None, west: float | None = None, north: float | None = None,
-                   east: float | None = None,
+                   south: float | None = None, west: float | None = None,
+                   north: float | None = None, east: float | None = None,
                    user: User = Depends(current_user)) -> dict:
         """How many spawn points each entry has in a region, a circle or a box (the whole map
-        without any). `off` lists switched-off mode groups, `hide` the spoiler levels still closed."""
+        without any). `off` lists switched-off mode groups, `hide` the spoiler levels still
+        closed."""
         mode = get_mode(game_id, mode_id)
         closed = {level for level in hide.split(",") if level}
         inside = None
@@ -898,7 +899,10 @@ def create_app(
             if not doc:
                 continue
             # only what the per-item route would serve
-            found = {f"{checklist.id}/{i}": doc["items"][i] for i in checklist.guided if i in doc["items"]}
+            found = {
+                f"{checklist.id}/{i}": doc["items"][i]
+                for i in checklist.guided if i in doc["items"]
+            }
             if not found:
                 continue
             items.update(found)

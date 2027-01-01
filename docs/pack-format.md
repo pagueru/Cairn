@@ -238,14 +238,14 @@ entry at a time by `GET .../locations/<checklist>/<item>`). Unknown item ids are
       "unlock": ["text"], "available": "text", "missable": "text", "how": "text",
       "effect": "text", "price": "text", "places": ["text"],
       "sources": [{"label": "text", "url": "https://example.org"}],
-      "confirmed": true, "conflict": "text"
+      "confirmed": true, "conflict": "text", "owned": "0x0000000B"
     }
   }
 }
 ```
 
 - `groups`: ordered list of `{id, title, note?, items}`; members keep the file's order and unknown items are skipped. The group's needs are summed by ingredient name and quality in the page.
-- `items`: maps an item id to its guide. `ingredients` is a list of `{id, name, qty?, quality?, where?}`; `id` is unique within the item and `qty` defaults to 1. `unlock` and `places` are lists of text; `available`, `missable`, `how`, `effect`, `price` and `conflict` are text; `sources` is a list of `{label?, url}`; `confirmed` is a boolean.
+- `items`: maps an item id to its guide. `ingredients` is a list of `{id, name, qty?, quality?, where?}`; `id` is unique within the item and `qty` defaults to 1. `unlock` and `places` are lists of text; `available`, `missable`, `how`, `effect`, `price` and `conflict` are text; `sources` is a list of `{label?, url}`; `confirmed` is a boolean. `owned` is the item's code in the save (`0x` and 8 hex digits, like an ingredient's `save`): it says the player has the item and never marks progress.
 - `where` names another checklist entry as `{checklist, item}`. It is kept only when that entry exists in the mode and has locations to draw ("Show where to find it on the map"); otherwise the ingredient stays, without the map button. `sources[].url` must be `http` or `https`.
 - The mode API lists each checklist's `guided` item ids. `GET /api/games/<game>/modes/<mode>/guides/<checklist>/<item>` serves the item's guide and, when it belongs to a group, every member's entry; 404 when the item has no guide.
 - `GET /api/games/<game>/modes/<mode>/guides` serves every guide of the mode at once: `{"items": {"<checklist>/<item>": entry}, "groups": [{id, checklist, title, note, deposit, items}]}`, where a group's `items` are references (`<checklist>/<item>`), not copies of the entries. Checklists without a readable guide are left out.
