@@ -67,7 +67,7 @@ def start(page: Page, site: str) -> None:
         body = response.text().replace(loop, f"window.testCtx = ctx;\n  {loop}")
         route.fulfill(response=response, body=body)
 
-    page.route("**/next/js/main.js", expose)
+    page.route("**/next/js/main.js*", expose)
     open_next(page, site)
 
 

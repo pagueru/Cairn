@@ -82,7 +82,7 @@ def expose_store(page: Page) -> None:  # noqa: F811
         )
         route.fulfill(body=body, content_type="text/javascript")
 
-    page.route("**/next/js/main.js", patch)
+    page.route("**/next/js/main.js*", patch)
 
 
 def test_now_shows_the_five_blocks(page: Page, site: str) -> None:  # noqa: F811
