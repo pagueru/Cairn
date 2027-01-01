@@ -29,7 +29,7 @@ const contrast = (a, b) => {
 };
 // Every pair the page draws text with stays readable (WCAG AA).
 const PAIRS = [["text", "bg"], ["text", "panel"], ["text", "panel_2"], ["muted", "bg"], ["muted", "panel"], ["muted", "panel_2"],
-  ["accent", "panel"], ["accent", "bg"], ["on_accent", "accent"], ["danger", "panel_2"]];
+  ["accent", "panel"], ["accent", "bg"], ["on_accent", "accent"], ["danger", "bg"], ["danger", "panel_2"]];
 for (const [id, theme] of Object.entries(THEMES)) {
   assert.ok(theme.name && ["dark", "light"].includes(theme.scheme), id);
   for (const key of THEME_VARS) assert.match(theme.colours[key] || "", /^#[0-9a-f]{6}$/, `${id}.${key}`);

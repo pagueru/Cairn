@@ -502,7 +502,11 @@ def test_interface_translation_has_no_stale_phrases():
     literals = _js_string_literals((web / "app.js").read_text(encoding="utf-8"))
     literals |= _js_string_literals((web / "i18n.js").read_text(encoding="utf-8"))
     literals |= _js_string_literals((web / "themes.js").read_text(encoding="utf-8"))
+    next_sources = [p.read_text(encoding="utf-8") for p in sorted((web / "next" / "js").rglob("*.js"))]
+    for next_source in next_sources:
+        literals |= _js_string_literals(next_source)
     html_values = _html_static_text((web / "index.html").read_text(encoding="utf-8"))
+    html_values |= _html_static_text((web / "next" / "index.html").read_text(encoding="utf-8"))
     server_plain, server_shapes = _server_phrases()
     stale = [key for key in table if not _is_known_phrase(key, literals, html_values, server_plain, server_shapes)]
     assert stale == []
@@ -513,8 +517,8 @@ def test_interface_translation_has_no_stale_phrases():
     assert _is_known_phrase("Cairn can't read {fmt} saves.", set(), set(), server_plain, server_shapes)
     assert not _is_known_phrase("the save file is damaged or broke", set(), set(), server_plain, server_shapes)
     assert not _is_known_phrase("Cairn can't open {fmt} saves.", set(), set(), server_plain, server_shapes)
-    # The other way round: every t("...") in app.js must have a key in the file.
-    source = (web / "app.js").read_text(encoding="utf-8")
+    # The other way round: every t("...") in app.js and the new interface must have a key in the file.
+    source = "\n".join([(web / "app.js").read_text(encoding="utf-8"), *next_sources])
     calls = re.findall(r"\bt\(\s*(" + _JS_LITERAL_PATTERN + r")\s*[,)]", source)
     missing = sorted({_js_literal_value(call) for call in calls} - set(table))
     assert missing == []
@@ -523,7 +527,10 @@ def test_interface_translation_has_no_stale_phrases():
 def test_app_js_binds_no_local_named_t():
     import re
 
-    source = (Path(__file__).resolve().parent.parent / "web" / "app.js").read_text(encoding="utf-8")
+    web = Path(__file__).resolve().parent.parent / "web"
+    # legacy.js is where the new interface takes t from the classic scripts, so it names it.
+    files = [web / "app.js", *(p for p in sorted((web / "next" / "js").rglob("*.js")) if p.name != "legacy.js")]
+    source = "\n".join(p.read_text(encoding="utf-8") for p in files)
     patterns = [
         r"\b(?:const|let|var)\s+t\b",
         r"\(\s*t\s*(?:[,)=])",

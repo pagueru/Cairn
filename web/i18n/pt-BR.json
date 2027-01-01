@@ -337,6 +337,8 @@
   "No matching items.": "Nenhum item encontrado.",
   "Items without a known name: {count}": "Itens sem nome conhecido: {count}",
   "Save of {date}": "Save de {date}",
+  "Current interface": "Interface atual",
+  "{done} of {total}": "{done} de {total}",
   "Not in your inventory": "Não está no seu inventário",
   "Elsewhere": "Em outro lugar",
   "From your save: {count}": "Do seu save: {count}",
