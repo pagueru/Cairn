@@ -6,6 +6,10 @@ export function createProgress({ api, store, modeUrl, onError = () => {}, guideS
   let deliveredSeq = 0;
   const latest = new Map(); // key -> the newest request marking it
   const settled = new Map(); // key -> done or not on the server, while requests for it are out
+  const marking = new Set(); // marks not answered yet
+  let deliveries = Promise.resolve(); // one delivery is written at a time
+  const latestDelivery = new Map(); // item and ingredient -> the newest write of it
+  const deliveredOnServer = new Map(); // the same -> count there, while writes of it are out
 
   const withKey = (set, key, on) => {
     const next = new Set(set);
@@ -16,10 +20,18 @@ export function createProgress({ api, store, modeUrl, onError = () => {}, guideS
 
   async function load() {
     const { ref } = store.get();
-    const p = await api("GET", `${modeUrl()}/progress`);
-    if (store.get().ref !== ref) return;
+    let p;
+    // An answer asked for before a mark or delivery would undo it: ask again.
+    for (;;) {
+      await Promise.all([...marking, deliveries]);
+      const marks = seq;
+      const delivered = deliveredSeq;
+      p = await api("GET", `${modeUrl()}/progress`);
+      if (store.get().ref !== ref) return;
+      if (marks === seq && delivered === deliveredSeq) break;
+    }
     applied = seq;
-    store.set({
+    const next = {
       found: new Set(p.done),
       summary: p.summary,
       reveal: p.reveal,
@@ -28,7 +40,11 @@ export function createProgress({ api, store, modeUrl, onError = () => {}, guideS
       notes: p.notes || {},
       steam: p.steam || { available: false, last_sync: null },
       save: p.save || { available: false, set_up: false, last_import: null },
-    });
+    };
+    // What did not change stays as it is: a redraw would drop what is being typed.
+    const text = (value) => JSON.stringify(value instanceof Set ? [...value].sort() : value);
+    const now = store.get();
+    store.set(Object.fromEntries(Object.entries(next).filter(([key, value]) => text(value) !== text(now[key]))));
   }
 
   // The request's answer, or undefined after telling why it failed.
@@ -47,7 +63,10 @@ export function createProgress({ api, store, modeUrl, onError = () => {}, guideS
     const mine = ++seq;
     latest.set(key, mine);
     store.set({ found: withKey(found, key, done) });
-    const answer = await put("progress", { item: key, done });
+    const request = put("progress", { item: key, done });
+    marking.add(request);
+    const answer = await request;
+    marking.delete(request);
     if (store.get().ref !== ref) return Boolean(answer);
     if (answer) settled.set(key, done);
     const was = settled.get(key);
@@ -88,16 +107,36 @@ export function createProgress({ api, store, modeUrl, onError = () => {}, guideS
     return Boolean(answer);
   }
 
+  // The server replaces the whole map, so each write starts from the server's current one: another
+  // tab's deliveries stay.
   async function setDelivered(itemKey, ingredientId, count, qty) {
     const { ref, delivered: previous } = store.get();
-    const delivered = guideSetDelivered(previous, itemKey, ingredientId, count, qty);
+    const url = modeUrl();
+    const id = `${itemKey}\n${ingredientId}`;
+    const change = (map, n) => guideSetDelivered(map, itemKey, ingredientId, n, qty);
     const mine = ++deliveredSeq;
-    store.set({ delivered });
-    const answer = await put("settings", { delivered });
-    if (mine === deliveredSeq && store.get().ref === ref) {
-      if (!answer) store.set({ delivered: previous });
-      else if (answer.delivered) store.set({ delivered: answer.delivered });
-    }
+    latestDelivery.set(id, mine);
+    if (!deliveredOnServer.has(id)) deliveredOnServer.set(id, previous[itemKey]?.[ingredientId] || 0);
+    store.set({ delivered: change(previous, count) });
+    const write = deliveries.then(async () => {
+      try {
+        const { delivered } = await api("GET", `${url}/progress`);
+        return await api("PUT", `${url}/settings`, { delivered: change(delivered || {}, count) });
+      } catch (err) {
+        onError(err);
+        return undefined;
+      }
+    });
+    deliveries = write;
+    const answer = await write;
+    if (answer) deliveredOnServer.set(id, count);
+    const was = deliveredOnServer.get(id);
+    const newest = latestDelivery.get(id) === mine;
+    if (newest) deliveredOnServer.delete(id);
+    if (store.get().ref !== ref) return Boolean(answer);
+    if (!answer) {
+      if (newest) store.set({ delivered: change(store.get().delivered, was) });
+    } else if (mine === deliveredSeq && answer.delivered) store.set({ delivered: answer.delivered });
     return Boolean(answer);
   }
 

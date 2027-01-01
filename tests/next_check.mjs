@@ -198,3 +198,70 @@ assert.deepEqual(closed.markers.map((m) => m.key), ["marker:bones/a", "marker:re
     assert.equal(store.get().found.has("n"), has);
   }
 }
+
+// ---------- deliveries, late loads and a failing subscriber ----------
+{
+  const guide = vm.createContext({});
+  vm.runInContext(fs.readFileSync(new URL("../web/guide.js", import.meta.url), "utf8") + ";globalThis.f = guideSetDelivered;", guide);
+  const srv = { done: new Set(), delivered: {}, puts: 0 };
+  let gate = null; // holds the next GET's answer, taken when it was asked
+  const api = async (method, url, body) => {
+    if (method === "GET") {
+      const answer = { done: [...srv.done], summary: {}, reveal: null, delivered: structuredClone(srv.delivered) };
+      const held = gate;
+      gate = null;
+      await held;
+      return answer;
+    }
+    srv.puts += 1;
+    if (url.endsWith("progress")) {
+      if (body.done) srv.done.add(body.item); else srv.done.delete(body.item);
+      return { needs: {} };
+    }
+    if (srv.fail) { srv.fail = false; throw new Error("offline"); }
+    srv.delivered = structuredClone(body.delivered);
+    return { delivered: structuredClone(srv.delivered) };
+  };
+  const tab = async () => {
+    const store = createStore({ ref: "r", found: new Set(), delivered: {}, sources: {}, notes: {} });
+    const progress = createProgress({ api, store, modeUrl: () => "x", guideSetDelivered: guide.f });
+    await progress.load();
+    return { store, progress };
+  };
+  const a = await tab();
+  const b = await tab();
+  await a.progress.setDelivered("check:x/1", "pelt", 1, 1);
+  await b.progress.setDelivered("check:x/2", "feather", 1, 1);
+  assert.deepEqual(Object.keys(srv.delivered).sort(), ["check:x/1", "check:x/2"], "two tabs");
+  await Promise.all([a.progress.setDelivered("check:x/3", "a", 1, 2), a.progress.setDelivered("check:x/3", "b", 1, 1)]);
+  assert.deepEqual({ ...srv.delivered["check:x/3"] }, { a: 1, b: 1 }, "two writes in a row");
+  srv.fail = true;
+  const lost = a.progress.setDelivered("check:x/4", "c", 1, 1);
+  const kept = a.progress.setDelivered("check:x/5", "d", 1, 1);
+  assert.ok(a.store.get().delivered["check:x/4"], "shown at once");
+  assert.deepEqual([await lost, await kept], [false, true]);
+  assert.deepEqual([Boolean(a.store.get().delivered["check:x/4"]), Boolean(a.store.get().delivered["check:x/5"])], [false, true]);
+
+  let free;
+  gate = new Promise((resolve) => { free = resolve; });
+  const late = a.progress.load();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await a.progress.markDone("z", true);
+  await a.progress.setDelivered("check:x/6", "e", 1, 1);
+  free();
+  await late;
+  assert.ok(a.store.get().found.has("z"), "a late load keeps the mark");
+  assert.ok(a.store.get().delivered["check:x/6"], "and the delivery");
+
+  // a subscriber that throws stops neither the others nor the write
+  const logged = console.error;
+  const errors = [];
+  console.error = (...args) => errors.push(args);
+  let next = 0;
+  a.store.subscribe(["found"], () => { throw new Error("broken front"); });
+  a.store.subscribe(["found"], () => { next += 1; });
+  srv.puts = 0;
+  await a.progress.markDone("m", true);
+  console.error = logged;
+  assert.deepEqual([next, srv.puts, srv.done.has("m"), errors.length > 0], [1, 1, true, true]);
+}

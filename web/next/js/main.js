@@ -118,7 +118,10 @@ async function start() {
   const loadExtra = async (key, path, use = (data) => data) => {
     try {
       const data = await api("GET", `${modeUrl()}/${path}`);
-      store.set({ [key]: use(data), [`${key}Error`]: false });
+      const value = use(data);
+      // The same answer is not set again: a redraw would drop the focus.
+      const same = JSON.stringify(value) === JSON.stringify(store.get()[key]);
+      store.set({ ...(same ? {} : { [key]: value }), [`${key}Error`]: false });
     } catch (err) {
       console.warn(`Could not load ${key}`, err);
       store.set({ [`${key}Error`]: true });
@@ -195,6 +198,14 @@ async function start() {
   const last = readPref(SCREEN_KEY);
   ctx.go(store.get().screens.some((s) => s.id === last) ? last : "map");
   ready();
+
+  // Coming back to the tab: what another tab, Steam or a save import changed meanwhile.
+  let reloaded = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || Date.now() - reloaded < 60000) return;
+    reloaded = Date.now();
+    ctx.reload().catch((err) => console.warn("Could not reload", err));
+  });
 
   loadInventory();
   loadExtra("guides", "guides");

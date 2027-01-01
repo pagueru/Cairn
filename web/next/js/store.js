@@ -10,7 +10,13 @@ export function createStore(initial) {
       if (!changed.size) return;
       state = { ...state, ...patch };
       for (const sub of subscribers) {
-        if (sub.keys.some((key) => changed.has(key))) sub.fn(state);
+        if (!sub.keys.some((key) => changed.has(key))) continue;
+        // One broken front must not stop the others, or the write that follows the change.
+        try {
+          sub.fn(state);
+        } catch (err) {
+          console.error(err);
+        }
       }
     },
     subscribe(keys, fn) {
