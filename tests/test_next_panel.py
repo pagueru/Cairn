@@ -118,6 +118,12 @@ def test_sheet_opens_and_escape_returns_the_focus(page, site: str) -> None:
     expect(page.locator("#top nav button").first).to_be_focused()
 
 
+def test_point_sheet_shows_the_category_description(page, site: str) -> None:
+    _open(page, site)
+    sheet = _sheet(page, "point", "marker:bones/rib")
+    expect(sheet).to_contain_text("Old bones in the dust.")
+
+
 def test_marking_keeps_the_focus_and_updates_the_server(page, site: str) -> None:
     _open(page, site)
     sheet = _sheet(page, "point", "marker:bones/rib")

@@ -48,7 +48,7 @@ MODE = {
         },
     ],
     "categories": [
-        {"id": "bones", "name": "Bones", "icon": "bone"},
+        {"id": "bones", "name": "Bones", "icon": "bone", "description": "Old bones in the dust."},
         {"id": "shops", "name": "Shops", "tracked": False, "shown": False},
         {"id": "towns", "name": "Towns", "tracked": False},
         {"id": "relics", "name": "Relics", "tracked": False},
