@@ -22,3 +22,5 @@ packs/*/*/checklists/*.guide.local.json
 
 # Written by Cairn when it seeds a packs folder (e.g. a local run against the repo)
 packs/.cairn-bundle.json
+# Any other local-only pack file (inventory, areas)
+packs/**/*.local.json
