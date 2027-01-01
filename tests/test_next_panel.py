@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 from next_ui import frontier, open_next, page, site  # noqa: F401
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -53,6 +54,10 @@ AREAS = {
 @pytest.fixture(autouse=True)
 def extras(frontier: Path) -> None:
     mode = frontier / "frontier" / "main"
+    pins = mode / "markers" / "relics.yaml"
+    relics = yaml.safe_load(pins.read_text())
+    relics[0]["notes"] = "Approximate spot"
+    pins.write_text(yaml.safe_dump(relics))
     lists = mode / "checklists"
     (lists / "animals.yaml").write_text(json.dumps(ANIMALS))
     (lists / "animals.locations.json").write_text(json.dumps({"deer": [[-100, 100], [-120, 130]]}))
@@ -216,3 +221,72 @@ def test_other_panels_leave_the_sheet_hidden(page, site: str) -> None:
     sheet = _sheet(page, "list", "x", category="bones")
     expect(sheet).to_be_hidden()
     expect(page.locator("#panel")).to_be_visible()
+
+
+def test_note_buttons_keep_the_focus(page, site: str) -> None:
+    _open(page, site)
+    sheet = _sheet(page, "entry", "check:relics/map-piece")
+    add = sheet.get_by_role("button", name="Add a note")
+    edit = sheet.get_by_role("button", name="Edit note")
+    box = sheet.get_by_role("textbox")
+    add.click()
+    expect(box).to_be_focused()
+    sheet.get_by_role("button", name="Cancel").click()
+    expect(add).to_be_focused()
+    add.click()
+    box.press("Escape")
+    expect(add).to_be_focused()
+    add.click()
+    box.fill("a")
+    sheet.get_by_role("button", name="Save").click()
+    expect(edit).to_be_focused()
+    edit.click()
+    box.press("Control+Enter")
+    expect(edit).to_be_focused()
+    sheet.get_by_role("button", name="Remove note").click()
+    expect(add).to_be_focused()
+    add.click()
+    page.locator("#top nav button").first.focus()
+    page.evaluate("testCtx.store.set({ sources: {} })")
+    expect(page.locator("#top nav button").first).to_be_focused()
+
+
+def test_a_link_to_another_sheet_focuses_its_close_button(page, site: str) -> None:
+    _open(page, site)
+    sheet = _sheet(page, "entry", "check:relics/lost-ring")
+    sheet.locator(".sheet-group").get_by_role("button", name="Map piece").click()
+    expect(sheet.locator("h2")).to_have_text("Map piece")
+    expect(sheet.get_by_role("button", name="Close")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("#top nav button").first).to_be_focused()
+
+
+def test_delivered_count_stays_in_range_and_rolls_back(page, site: str) -> None:
+    _open(page, site)
+    field = _sheet(page, "entry", "check:relics/map-piece").get_by_role("spinbutton")
+    for _ in range(2):
+        field.fill("9")
+        field.press("Enter")
+        expect(field).to_have_value("3")
+    _until(page, lambda: _server(page, site)["delivered"] == {"check:relics/map-piece": {"pelt": 3}})
+    field.fill("0")
+    field.press("Enter")
+    expect(field).to_have_value("2")
+    _until(page, lambda: _server(page, site)["delivered"] == {"check:relics/map-piece": {"pelt": 2}})
+    page.route("**/modes/main/settings", lambda r: r.abort())
+    field.fill("3")
+    field.press("Enter")
+    expect(page.locator("#notice")).to_contain_text("Could not save")
+    expect(field).to_have_value("2")
+
+
+def test_no_status_for_what_cannot_be_marked(page, site: str) -> None:
+    _open(page, site)
+    sheet = _sheet(page, "point", "marker:shops/general-store")
+    expect(sheet.locator("header p")).to_have_text("Shops")
+
+
+def test_entry_sheet_shows_its_pin_notes_once(page, site: str) -> None:
+    _open(page, site)
+    sheet = _sheet(page, "entry", "check:relics/old-coin")
+    expect(sheet.locator(".sheet-about p", has_text="Approximate spot")).to_have_count(1)

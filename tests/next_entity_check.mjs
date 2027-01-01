@@ -145,7 +145,7 @@ const satchels = (done) => {
   };
   const holdings = { "000000aa": { trapper: 1 } };
   const entities = createEntities({
-    view: visiblePack(PACK, { reveal: "c1", found: new Set(done), hideLater: false }), guides, inventory: { ...INVENTORY, holdings },
+    view: visiblePack(PACK, { reveal: "c1", found: new Set(done), hideLater: false }), guides, inventory: { ...INVENTORY, holdings }, found: new Set(done),
   });
   const group = { deposit: "trapper", items: guides.groups[0].items.map((ref) => ({ key: `check:${ref}`, entry: guides.items[ref] })) };
   const saved = web.guideWithSave(group, {}, new Set(done), holdings);
@@ -160,3 +160,41 @@ assert.deepEqual(spent.missing("check:gear/coat").map((m) => [m.id, m.have, m.mi
 const both = satchels([]);
 assert.deepEqual(both.missing("check:gear/bag"), []);
 assert.deepEqual(both.missing("check:gear/coat").map((m) => m.missing), [1]);
+
+// deliveries marked by hand count, the larger of the mark and the save, as in guide.js
+const marked = (manual, deposited) => {
+  const recipe = { ingredients: [ing("pelt", 3, { save: "000000aa" })] };
+  const guides = {
+    items: { "gear/bag": recipe, "gear/coat": recipe },
+    groups: [{ id: "satchels", checklist: "gear", title: "Satchels", deposit: "trapper", items: ["gear/bag", "gear/coat"] }],
+  };
+  const holdings = { "000000aa": { trapper: deposited } };
+  const delivered = { "check:gear/coat": { pelt: manual } };
+  const entities = createEntities({
+    view: visiblePack(PACK, { reveal: "c1", found: new Set(), hideLater: false }), guides,
+    inventory: { ...INVENTORY, holdings }, found: new Set(), delivered,
+  });
+  const group = { deposit: "trapper", items: guides.groups[0].items.map((ref) => ({ key: `check:${ref}`, entry: guides.items[ref] })) };
+  const saved = web.guideWithSave(group, delivered, new Set(), holdings);
+  for (const { key } of group.items) {
+    assert.equal(entities.missing(key)[0]?.missing ?? 0, 3 - (saved[key]?.pelt ?? 0), `${key} ${manual}/${deposited}`);
+  }
+};
+marked(3, 4); // the mark covers more than the save
+marked(1, 5); // the save covers more than the mark
+const loose = createEntities({
+  view: visiblePack(PACK, { reveal: "c1", found: new Set(), hideLater: false }), guides: GUIDES, inventory: null,
+  delivered: { "check:gear/bag": { pelt: 3, fur: 1 } },
+});
+assert.deepEqual(loose.missing("gear/bag"), []);
+
+// a finished member in a closed section has still spent its pelt
+const closed = createEntities({
+  view: visiblePack(PACK, { reveal: "c1", found: new Set(), hideLater: false }),
+  guides: {
+    items: { "gear/late": { ingredients: [ing("pelt", 1, { save: "000000aa" })] }, "gear/coat": { ingredients: [ing("pelt", 1, { save: "000000aa" })] } },
+    groups: [{ id: "satchels", checklist: "gear", title: "Satchels", deposit: "trapper", items: ["gear/late", "gear/coat"] }],
+  },
+  inventory: { ...INVENTORY, holdings: { "000000aa": { trapper: 1 } } }, found: new Set(["check:gear/late"]),
+});
+assert.equal(closed.held("000000aa", "gear/coat"), 0);

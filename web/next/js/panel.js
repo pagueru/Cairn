@@ -68,8 +68,14 @@ export function mount(root, ctx) {
     };
   }
 
-  function head(entity) {
-    const status = entity.kind === "item" ? null : entity.done ? t("done") : t("missing");
+  function markable(entity, marker) {
+    const category = store.get().view.categories.find((c) => c.id === marker?.category);
+    return entity.kind === "entry"
+      || (entity.kind === "marker" && Boolean(category) && (category.tracked !== false || Boolean(category.list)));
+  }
+
+  function head(entity, marker) {
+    const status = !markable(entity, marker) ? null : entity.done ? t("done") : t("missing");
     const source = entity.done && entity.source
       ? { save: t("marked by the save"), steam: t("marked by Steam") }[entity.source] ?? t("marked by hand") : null;
     const art = entity.icon ? el("img", { class: "sheet-art", src: entity.icon, alt: "" }) : null;
@@ -83,14 +89,11 @@ export function mount(root, ctx) {
   }
 
   function actions(entity, marker) {
-    const { view } = store.get();
-    const category = view.categories.find((c) => c.id === marker?.category);
-    const markable = entity.kind === "entry" || (entity.kind === "marker" && category && (category.tracked !== false || category.list));
     const key = entity.kind === "marker" ? marker.doneKey : entity.key;
     const locked = Boolean(entity.need?.met);
     return section("actions", null,
       mapButton("map", onMap(entity, marker?.key), "btn main"),
-      markable ? button("mark", locked ? t("Done") : entity.done ? t("Mark as not done") : t("Mark as done"),
+      markable(entity, marker) ? button("mark", locked ? t("Done") : entity.done ? t("Mark as not done") : t("Mark as done"),
         () => ctx.markDone(key, !entity.done), { disabled: locked }) : null);
   }
 
@@ -172,7 +175,11 @@ export function mount(root, ctx) {
         })
         : el("input", {
           type: "number", "data-focus": focus, min: saved, max: qty, step: 1, value: given,
-          "aria-label": `${t("Delivered")}: ${ing.name}`, onchange: (e) => set(Math.trunc(Number(e.target.value))),
+          "aria-label": `${t("Delivered")}: ${ing.name}`, onchange: (e) => {
+            const count = Math.min(qty, Math.max(saved, Math.trunc(Number(e.target.value)) || 0));
+            e.target.value = count;
+            set(count);
+          },
         });
       const where = ing.where ? entityOf(`${ing.where.checklist}/${ing.where.item}`) : null;
       // A deposit already counts in `given`.
@@ -201,7 +208,7 @@ export function mount(root, ctx) {
         ? el("ul", {}, needs.materials.map((m) => line(null, guideLabel(m), null, `×${m.missing}`)))
         : para(t("Nothing left.")),
       next ? el("ul", {}, line(`next:${next.key}`, next.name, t("Next"), null,
-        () => ctx.openPanel({ type: "entry", key: next.key }, document.activeElement))) : null,
+        (e) => ctx.openPanel({ type: "entry", key: next.key }, e.currentTarget))) : null,
       needs.next?.key === itemKey ? para(t("This is the next one to do."), "muted") : null);
   }
 
@@ -233,21 +240,27 @@ export function mount(root, ctx) {
     return [
       open.length ? el("ul", {}, open.map((use) => line(
         `use:${use.key ?? use.name}`, use.name, use.maker, use.qty > 1 ? `${use.qty}×` : null,
-        use.key ? () => ctx.openPanel({ type: "entry", key: use.key }, document.activeElement) : null))) : null,
+        use.key ? (e) => ctx.openPanel({ type: "entry", key: use.key }, e.currentTarget) : null))) : null,
       done ? para(t("{n} already done.", { n: done }), "muted") : null,
     ];
   }
+
+  const focusOn = (focus) => sheet.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 
   function noteSection(entity, marker) {
     if (entity.secret || entity.kind === "item") return null;
     const key = entity.kind === "marker" ? marker.doneKey : entity.key;
     if (!editing) {
       return section("note", t("Your note"), para(entity.note, "sheet-text"),
-        button(`note:${key}`, entity.note ? t("Edit note") : t("Add a note"), () => { editing = true; render(); },
+        button(`note:${key}`, entity.note ? t("Edit note") : t("Add a note"), () => { editing = true; render(); focusOn("note-text"); },
           { class: "link" }),
-        entity.note ? button(`note-remove:${key}`, t("Remove note"), () => ctx.saveNote(key, ""), { class: "link" }) : null);
+        entity.note ? button(`note-remove:${key}`, t("Remove note"), async () => {
+          const at = shown;
+          const ok = await ctx.saveNote(key, "");
+          if (ok && shown === at) focusOn(`note:${key}`);
+        }, { class: "link" }) : null);
     }
-    const stop = () => { editing = false; render(); };
+    const stop = () => { editing = false; render(); focusOn(`note:${key}`); };
     const area = el("textarea", { rows: 3, maxlength: 2000, "aria-label": t("Your note"), "data-focus": "note-text" });
     area.value = entity.note ?? "";
     const status = el("p", { class: "muted", role: "status" });
@@ -278,7 +291,7 @@ export function mount(root, ctx) {
     const { view } = store.get();
     const marker = view.markers.find((m) => m.key === (panel.type === "point" ? panel.key
       : entity.kind === "marker" ? entity.markers[0] : null));
-    const top = [head(entity), actions(entity, marker)];
+    const top = [head(entity, marker), actions(entity, marker)];
     if (entity.secret) return top;
     const guide = entity.guide ?? {};
     const row = entity.item ?? {};
@@ -292,7 +305,9 @@ export function mount(root, ctx) {
       if (url) links.push(el("li", {}, el("a", { class: "link", href: url, target: "_blank", rel: "noopener noreferrer" },
         source.label || new URL(url).hostname)));
     }
-    const notes = [...new Set([marker?.notes, entity.notes, row.about && text(row.about), category?.description])];
+    const pinNotes = panel.type === "point" ? []
+      : entity.markers.map((key) => view.markers.find((m) => m.key === key)?.notes);
+    const notes = [...new Set([marker?.notes, entity.notes, ...pinNotes, row.about && text(row.about), category?.description])];
 
     return [
       ...top,
@@ -357,6 +372,7 @@ export function mount(root, ctx) {
     const at = identity(panel);
     sheet.hidden = !at;
     const changed = at !== shown;
+    const followed = changed && sheet.contains(document.activeElement);
     if (changed) {
       shown = at;
       spots = null;
@@ -367,9 +383,9 @@ export function mount(root, ctx) {
     patch(build(panel));
     if (changed) {
       root.scrollTop = 0;
+      if (followed) focusOn("close");
       loadSpots(panel, at);
     }
-    if (editing && !sheet.contains(document.activeElement)) sheet.querySelector("textarea")?.focus();
   }
 
   document.addEventListener("keydown", (e) => {

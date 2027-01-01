@@ -11,7 +11,7 @@ function countBy(values) {
   return out;
 }
 
-export function createEntities({ view, guides, inventory, notes, sources, needs, text = plain }) {
+export function createEntities({ view, guides, inventory, notes, sources, needs, found = new Set(), delivered = {}, text = plain }) {
   const byKey = new Map(); // every key that opens a sheet, aliases included
   const byRef = new Map(); // "<list>/<item>" -> entry entity
   const inSave = new Set(); // refs the pack ties to the save
@@ -197,7 +197,7 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
     if (!group.deposit) continue;
     const used = new Map();
     for (const ref of group.items) {
-      if (!byRef.get(ref)?.done) continue;
+      if (!found.has(`check:${ref}`)) continue; // a closed section has no entity
       for (const { save, qty = 1 } of recipes[ref]?.ingredients ?? []) {
         if (save) used.set(save, (used.get(save) ?? 0) + qty);
       }
@@ -213,8 +213,8 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
     return Object.entries(places).reduce((sum, [place, n]) => (deposits.has(place) ? sum : sum + n), 0);
   };
 
-  // Ingredients the save does not cover; hand-marked deliveries are not known here. The open
-  // recipes of a deposit group share what is there, in the group's order.
+  // Ingredients still lacking: the larger of what was marked by hand and what the save holds, as
+  // in web/guide.js. The open recipes of a deposit group share what is there, in the group's order.
   const missing = (itemKey) => {
     const ref = refOf(itemKey);
     const entity = byRef.get(ref);
@@ -223,12 +223,13 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
     const taken = new Map();
     let out = [];
     for (const member of group?.deposit ? group.items : [ref]) {
-      if (byRef.get(member)?.done) continue;
+      if (found.has(`check:${member}`)) continue;
       out = (recipes[member]?.ingredients ?? []).flatMap((ingredient) => {
-        const { save, qty = 1 } = ingredient;
+        const { id, save, qty = 1 } = ingredient;
         const used = taken.get(save) ?? 0;
-        const have = save ? Math.min(qty, Math.max(0, held(save, itemKey) - used)) : 0;
-        if (save) taken.set(save, used + have);
+        const saved = save ? Math.min(qty, Math.max(0, held(save, itemKey) - used)) : 0;
+        if (save) taken.set(save, used + saved);
+        const have = Math.max(saved, Math.min(qty, delivered[`check:${member}`]?.[id] ?? 0));
         return have < qty ? [{ ...ingredient, have, missing: qty - have }] : [];
       });
       if (member === ref) break;
