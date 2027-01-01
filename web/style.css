@@ -661,3 +661,39 @@ dialog.guide :focus-visible { outline: 2px solid var(--accent); outline-offset: 
 /* The sidebar button sits over the page's top left corner whenever the sidebar is away. */
 @media (max-width: 700px) { body:not(.sidebar-open) #inventory { padding-top: 56px; } }
 @media (min-width: 701px) { body.sidebar-collapsed #inventory { padding-top: 56px; } }
+
+/* Species groups: the same look as the category rows. */
+.where .where-entry { padding: 4px 2px; border-width: 0; }
+.where .where-entry:hover, .where .where-entry.on { background: var(--panel-2); }
+.where .where-entry.on { box-shadow: inset 0 0 0 1px var(--accent); }
+.where .where-entry .count { color: var(--muted); font-size: 12px; font-weight: normal; font-variant-numeric: tabular-nums; text-decoration: none; }
+.where-notice, .lives-note { margin: 0 0 6px; font-size: 12px; color: var(--accent); }
+
+/* What lives here: a column beside the map, a sheet along the bottom on a phone. */
+.lives-button { font: inherit; font-size: 12px; min-height: 30px; padding: 0 10px; border: 0; background: var(--panel); color: var(--text); white-space: nowrap; }
+.lives-panel { position: absolute; z-index: 1000; top: 10px; right: 10px; bottom: 28px; width: min(320px, 40%); display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; cursor: default; text-align: left; font-size: 13px; line-height: 1.4; }
+.lives-panel header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lives-panel h2 { margin: 0; font-size: 16px; }
+.lives-panel h3 { margin: 10px 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+.lives-close { border: 0; background: none; font-size: 20px; line-height: 1; min-width: 32px; min-height: 32px; color: var(--muted); }
+.lives-modes, .lives-types { display: flex; flex-wrap: wrap; gap: 4px; }
+.lives-modes button { flex: 1; font-size: 12px; }
+.lives-types button { font-size: 12px; padding: 2px 8px; border-radius: 10px; }
+.lives-types .count { margin-left: 5px; opacity: .7; font-variant-numeric: tabular-nums; }
+.lives-modes button[aria-pressed="true"], .lives-types button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.lives-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.lives-body .hint { margin: 6px 0; }
+.lives-radius { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 4px; }
+.lives-radius input { flex: 1; min-width: 0; min-height: 28px; accent-color: var(--accent); }
+.lives-row { display: flex; align-items: center; gap: 6px; border-radius: 4px; }
+.lives-row.on { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--accent); }
+.lives-row.pelt { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.lives-entry { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 2px; border: 0; background: none; font: inherit; color: var(--text); text-align: left; }
+.lives-entry .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--muted); }
+.lives-name { flex: 1; min-width: 0; }
+.lives-pelt { display: block; font-size: 11px; font-weight: 600; color: var(--accent); }
+.lives-entry .count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+.lives-all { flex: none; font-size: 11px; padding-right: 4px; }
+@media (max-width: 700px) {
+  .lives-panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 46%; border-radius: 10px 10px 0 0; }
+}

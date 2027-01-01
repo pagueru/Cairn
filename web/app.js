@@ -29,7 +29,19 @@ const state = {
   where: [], // checklist entries shown on the map, oldest first
   inventory: null, // what the last imported save holds; null when the mode has no inventory
   delivered: {}, // item guide: item key -> {ingredient id: how many delivered}
+  areas: noAreas(), // species types, regions, mode groups and deposit guides
+  counts: {}, // "<list>/<item>" -> spawn points, with the mode boxes and closed regions applied
 };
+
+// A function, since state above is built before the constants further down.
+function noAreas() {
+  return { types: [], regions: [], circle: null, groups: [], deposit_groups: [] };
+}
+
+let countsKey = ""; // what state.counts was fetched for
+let whereNotice = ""; // says which entry the limit turned off
+// "What lives here": open panel, its mode, the chosen area and the counts inside it.
+const lives = { open: false, mode: "region", area: null, counts: null, note: "", panel: null, shape: null, radius: 0 };
 
 let map = null;
 let baseLayer = null;
@@ -174,10 +186,12 @@ function setupMap() {
   nearbyPanel = null;
   map.on("moveend", renderNearby);
   map.on("zoomend moveend", onMapMoved);
+  if (state.areas.circle || state.areas.regions.length) livesControl().addTo(map);
   map.on("moveend zoomend resize viewreset", scheduleWhereHeat);
   map.on("zoomstart zoomanim", hideWhereHeat);
   if (nearbyOpen()) openNearby();
   drawWhereLayers();
+  drawArea();
 }
 
 // ---------- Nearest unfound ----------
@@ -770,8 +784,9 @@ function collapsedGroups() {
 }
 
 // Appends a group's heading to the sidebar and returns the element its rows go in.
-function sidebarGroup(nav, key, label = key) {
-  const folded = collapsedGroups().has(key);
+function sidebarGroup(nav, key, label = key, { closed = false, force = false } = {}) {
+  // A group that starts closed keeps the keys that were opened instead.
+  const folded = !force && (closed ? !collapsedGroups().has(key) : collapsedGroups().has(key));
   const body = el("div", { class: "group-body", hidden: folded });
   const heading = el("h2", {},
     el("button", {
@@ -781,7 +796,7 @@ function sidebarGroup(nav, key, label = key) {
         const nowFolded = !body.hidden;
         body.hidden = nowFolded;
         e.currentTarget.setAttribute("aria-expanded", String(!nowFolded));
-        if (nowFolded) set.add(key); else set.delete(key);
+        if (nowFolded !== closed) set.add(key); else set.delete(key);
         try { localStorage.setItem(collapsedKey(), JSON.stringify([...set])); } catch (_) { /* storage unavailable */ }
       },
     }, el("span", { class: "chevron", "aria-hidden": "true" }, "▾"), label));
@@ -929,6 +944,8 @@ function setHint(text) {
 }
 
 function onMapClick(e) {
+  // A panel button that redrew itself is gone by now, so Leaflet can't tell the click was the panel's.
+  if (e.originalEvent && !e.originalEvent.target.isConnected) return;
   if (state.editMode) {
     if (state.moving) {
       finishMove(e.latlng);
@@ -942,7 +959,8 @@ function onMapClick(e) {
     return;
   }
   if (e.layer || e.propagatedFrom) return;  // a real pin's own popup takes the click
-  openWhereAt(e);
+  if (openWhereAt(e)) return;
+  if (lives.open) pickArea(e.latlng);
 }
 
 function markerForm(marker, isNew, container) {
@@ -1369,8 +1387,8 @@ function openChecklist(id, itemKey = null) {
 
 // ---------- where to find entries on the map ----------
 
-// The block above the categories lists every checklist entry with points; up to three can be
-// on the map at once, each in its own colour. The same layers serve the checklist's link.
+// The groups above the categories list every checklist entry with points; up to WHERE_LIMIT
+// can be on the map at once, each in its own colour. The same layers serve the checklist's link.
 
 function whereStorageKey() {
   return `cairn:${modeRef()}:where`;
@@ -1389,7 +1407,7 @@ function savedWhere() {
 
 function saveWhere() {
   try {
-    localStorage.setItem(whereStorageKey(), JSON.stringify(state.where.map((r) => ({
+    localStorage.setItem(whereStorageKey(), JSON.stringify(state.where.filter((r) => !r.within).map((r) => ({
       list: r.listId, item: r.itemId, colour: r.colour,
     }))));
   } catch (_) { /* storage unavailable */ }
@@ -1535,7 +1553,8 @@ function itemIcon(list, item) {
 function drawWhereLayer(rec, hidden = whereHidden(state.where, whereGroupChoice), regions = whereHiddenRegions(rec.map)) {
   if (!map || rec.layer || !rec.points || rec.map !== state.mapId) return;
   const url = whereImageUrl(rec);
-  const showPoints = Boolean(url) || whereDisplay !== "heat";
+  // An entry limited to an area is always dots: they are few and each one matters.
+  const showPoints = Boolean(url || rec.within) || whereDisplay !== "heat";
   const dots = showPoints ? whereDots(rec, hidden, regions) : [];
   const areas = whereAreas(rec, regions);
   if (!dots.length && !areas.length) return;
@@ -1650,7 +1669,7 @@ function renderWhereHeat() {
   const hidden = whereHidden(state.where, whereGroupChoice);
   const regions = whereHiddenRegions();
   // Entries showing their image now are drawn as spots, not summed.
-  const summed = state.where.filter((rec) => !whereImageUrl(rec));
+  const summed = state.where.filter((rec) => !whereImageUrl(rec) && !rec.within);
   const points = whereHeatPoints(summed, state.mapId, hidden, regions);
   const size = map.getSize();
   if (!points.length || size.x < 1 || size.y < 1) { removeWhereHeat(); return; }
@@ -1766,6 +1785,7 @@ function toggleWhereGroup(id, on) {
   const hidden = whereHidden(state.where, whereGroupChoice);
   redrawWhereLayers(hidden);
   refreshWhereTitles(hidden);
+  refreshCounts();
 }
 
 // Switches this mode between the summed heat map and the point dots, remembering the choice.
@@ -1857,14 +1877,15 @@ async function loadWherePoints(rec) {
   refreshWhereHeat();
   const chip = document.querySelector(`.where-chip[data-chip-key="${CSS.escape(rec.key)}"]`);
   if (chip) chip.title = whereTitle(rec);
-  if (!rec.restored && (rec.fitOnLoad || !wherePointInView(rec))) fitWhere(rec);
+  if (!rec.restored && !rec.within && (rec.fitOnLoad || !wherePointInView(rec))) fitWhere(rec);
   rec.fitOnLoad = false;
 }
 
-function turnOnWhere(list, item, { fit = false } = {}) {
+function turnOnWhere(list, item, { fit = false, within = null } = {}) {
   const existing = state.where.find((r) => r.key === item.key);
   if (existing) {
     if (fit) {
+      if (existing.within) showAllPoints(existing.key);
       existing.restored = false;  // asked for now, so it may move the view
       existing.fitOnLoad = true;
       if (existing.points) {
@@ -1879,10 +1900,13 @@ function turnOnWhere(list, item, { fit = false } = {}) {
   const { active, dropped } = addWhere(state.where, {
     listId: list.id, itemId: item.id, key: item.key, name: item.name, listName: list.name,
     token: ++whereToken, loading: true, points: null, areas: null, areasLabel: null, areasSource: null,
-    groups: null, note: null, map: null, layer: null, fitOnLoad: fit, restored: false,
+    groups: null, note: null, map: null, layer: null, fitOnLoad: fit, restored: false, within,
   }, WHERE_COLOURS, WHERE_LIMIT);
   if (dropped.length) closeWherePopup();
   for (const old of dropped) removeWhereLayer(old);
+  whereNotice = dropped.length
+    ? t("The map shows {n} at once: {name} was turned off.", { n: WHERE_LIMIT, name: dropped.map((r) => r.name).join(", ") })
+    : "";
   state.where = active;
   saveWhere();
   renderWhereBlock();
@@ -1894,6 +1918,7 @@ function turnOffWhere(key) {
   if (!rec) return;
   closeWherePopup();
   removeWhereLayer(rec);
+  whereNotice = "";
   state.where = removeWhere(state.where, key);
   saveWhere();
   refreshWhereHeat();
@@ -1911,6 +1936,7 @@ function clearWhere() {
   closeWherePopup();
   for (const rec of state.where) removeWhereLayer(rec);
   state.where = [];
+  whereNotice = "";
   saveWhere();
   refreshWhereHeat();
   renderWhereBlock();
@@ -1950,11 +1976,11 @@ function restoreWhere() {
 // A click on the map near an active spot: every active entry with a point or habitat area
 // there, and its "Turn off". One handler, so 15,000 points stay as one non-interactive layer.
 function openWhereAt(e) {
-  if (!map || !state.where.length) return;
+  if (!map || !state.where.length) return false;
   const hidden = whereHidden(state.where, whereGroupChoice);
   const regions = whereHiddenRegions();
   const layers = state.where.filter((rec) => rec.points && rec.map === state.mapId);
-  if (!layers.length) return;
+  if (!layers.length) return false;
   const at = e.containerPoint;
   const distance = (point) => map.latLngToContainerPoint(whereLatLng(point)).distanceTo(at);
   const hits = [];
@@ -1962,7 +1988,7 @@ function openWhereAt(e) {
     const hit = nearestWherePoint([rec], at, distance, { point: whereImageUrl(rec) ? WHERE_IMAGE_RADIUS : 10, area: 14 }, hidden, regions);
     if (hit) hits.push(hit);
   }
-  if (!hits.length) return;
+  if (!hits.length) return false;
   hits.sort((a, b) => a.distance - b.distance);
   const content = el("div", { class: "popup where-popup" }, hits.flatMap((hit) => {
     const rec = hit.layer;
@@ -2005,6 +2031,7 @@ function openWhereAt(e) {
     wherePopupGroups = new Set();
   });
   map.openPopup(popup);
+  return true;
 }
 
 function whereEntryButton(list, item) {
@@ -2020,7 +2047,30 @@ function whereEntryButton(list, item) {
     el("span", { class: "dot", style: rec ? `background:${rec.colour}` : undefined }),
     itemIcon(list, item),
     el("span", { class: "where-name" }, item.name),
-    done ? el("span", { class: "where-done", title: t("Done") }, "✓") : null);
+    done ? el("span", { class: "where-done", title: t("Done") }, "✓") : null,
+    el("span", { class: "count", "data-count-key": `${list.id}/${item.id}`, title: t("Spawn points") },
+      String(state.counts[`${list.id}/${item.id}`] || 0)));
+}
+
+// The groups shown: the local file's species types, then one per list for whatever no type
+// holds (every list, without the file).
+function whereTypeGroups() {
+  const entries = new Map();
+  const lists = whereLists();
+  for (const { list, items } of lists) for (const item of items) entries.set(`${list.id}/${item.id}`, { list, item });
+  const groups = [];
+  const taken = new Set();
+  for (const type of state.areas.types) {
+    const found = type.entries.filter((key) => entries.has(key) && !taken.has(key));
+    found.forEach((key) => taken.add(key));
+    if (found.length) groups.push({ id: type.id, name: localText(type.name), on: type.on, rows: found.map((key) => entries.get(key)) });
+  }
+  for (const { list, items } of lists) {
+    const rows = items.filter((item) => !taken.has(`${list.id}/${item.id}`)).map((item) => ({ list, item }));
+    if (rows.length) groups.push({ id: `list:${list.id}`, name: list.name, on: true, rows });
+  }
+  for (const group of groups) group.rows.sort((a, b) => a.item.name.localeCompare(b.item.name, pageLocale()));
+  return groups;
 }
 
 function renderWhereLists() {
@@ -2028,37 +2078,290 @@ function renderWhereLists() {
   if (!host) return;
   const words = fold(whereQuery).split(/\s+/).filter(Boolean);
   const searching = words.length > 0;
-  const collapsed = collapsedGroups();
-  const nodes = [];
-  let matches = 0;
-  for (const { list, items } of whereLists()) {
-    let shown = items;
-    if (searching) {
-      shown = items.filter((item) => searchRank({ names: searchTexts(item.name, english(item, "name")) }, words) !== null);
-      if (!shown.length) continue;
-      matches += shown.length;
-    }
-    // Closed until opened by hand; the same per-mode set remembers which were opened.
-    const open = searching || collapsed.has(`where-open:${list.id}`);
-    const details = el("details", { class: "where-list", "data-list": list.id, open },
-      el("summary", { title: items.length === 1 ? t("{n} entry with points", { n: items.length }) : t("{n} entries with points", { n: items.length }) },
-        el("span", { class: "where-list-name" }, list.name),
-        el("span", { class: "count" }, String(items.length))),
-      el("div", { class: "where-items" }, shown.map((item) => whereEntryButton(list, item))));
-    details.addEventListener("toggle", () => {
-      if (whereQuery.trim()) {  // search forces lists open; clearing restores the folding
-        if (!details.open) details.open = true;
-        return;
-      }
-      const set = collapsedGroups();
-      const key = `where-open:${list.id}`;
-      if (details.open) set.add(key); else set.delete(key);
-      try { localStorage.setItem(collapsedKey(), JSON.stringify([...set])); } catch (_) { /* storage unavailable */ }
-    });
-    nodes.push(details);
+  host.replaceChildren();
+  for (const group of whereTypeGroups()) {
+    const rows = searching
+      ? group.rows.filter(({ item }) => searchRank({ names: searchTexts(item.name, english(item, "name")) }, words) !== null)
+      : group.rows;
+    if (!rows.length) continue;
+    const body = sidebarGroup(host, `where-type:${group.id}`, group.name, { closed: true, force: searching });
+    body.append(...rows.map(({ list, item }) => whereEntryButton(list, item)));
   }
-  if (searching && !matches) nodes.push(el("p", { class: "hint where-empty" }, t("Nothing found")));
-  host.replaceChildren(...nodes);
+  if (searching && !host.children.length) host.append(el("p", { class: "hint where-empty" }, t("Nothing found")));
+}
+
+// Spoiler levels still closed to the reader.
+function closedLevels() {
+  if (!state.hideLater || !state.pack.spoilers) return [];
+  return state.pack.spoilers.levels.map((level) => level.id).filter((id) => isHidden(id));
+}
+
+function livesQuery(area) {
+  const query = new URLSearchParams({
+    off: [...whereHidden([{ groups: state.areas.groups }], whereGroupChoice)].join(","),
+    hide: closedLevels().join(","),
+  });
+  if (area && area.region) query.set("region", area.region);
+  if (area && area.circle) for (const [k, v] of Object.entries(area.circle)) query.set(k, v);
+  return query.toString();
+}
+
+// Fetches the totals (and the open area's counts) again only when what they depend on changed.
+async function refreshCounts() {
+  const url = modeUrl();
+  const area = lives.area;
+  const key = `${url}?${livesQuery(area)}`;
+  if (key === countsKey) return;
+  countsKey = key;
+  try {
+    const totals = await api("GET", `${url}/lives-here?${livesQuery(null)}`);
+    const inside = area ? await api("GET", `${url}/lives-here?${livesQuery(area)}`) : null;
+    if (countsKey !== key) return;
+    state.counts = totals.counts;
+    lives.counts = inside && inside.counts;
+  } catch (err) {
+    if (countsKey !== key) return;
+    console.warn("Could not count the spawn points.", err);
+    countsKey = "";
+    if (!area) return;
+    lives.note = t("Couldn't count what lives here: {error}", { error: tMessage(err.message) });
+    lives.area = null;
+    lives.counts = null;
+    drawArea();
+  }
+  for (const node of document.querySelectorAll("#where [data-count-key]")) {
+    node.textContent = String(state.counts[node.dataset.countKey] || 0);
+  }
+  renderLives();
+}
+
+// ---------- what lives here ----------
+
+function livesTypesKey() {
+  return `cairn:${modeRef()}:lives-types`;
+}
+
+function livesTypeChoices() {
+  try { return JSON.parse(localStorage.getItem(livesTypesKey()) || "{}") || {}; } catch (_) { return {}; }
+}
+
+function livesControl() {
+  const control = L.control({ position: "topleft" });
+  control.onAdd = () => {
+    const button = el("button", { type: "button", class: "lives-button", onclick: () => (lives.open ? closeLives() : openLives()) },
+      t("What lives here"));
+    const box = el("div", { class: "leaflet-bar leaflet-control" }, button);
+    L.DomEvent.disableClickPropagation(box);
+    return box;
+  };
+  return control;
+}
+
+function openLives() {
+  lives.open = true;
+  lives.note = "";
+  if (!state.areas.regions.length) lives.mode = "circle";
+  if (!state.areas.circle) lives.mode = "region";
+  lives.radius = lives.radius || (state.areas.circle && state.areas.circle.default) || 0;
+  lives.panel = el("section", { class: "lives-panel", "aria-label": t("What lives here") });
+  L.DomEvent.disableClickPropagation(lives.panel);
+  L.DomEvent.disableScrollPropagation(lives.panel);
+  $("#map").append(lives.panel);
+  renderLives();
+}
+
+// Takes the area off the map, with the entries still limited to it.
+function dropArea() {
+  for (const rec of state.where.filter((r) => r.within)) turnOffWhere(rec.key);
+  lives.area = null;
+  lives.counts = null;
+  countsKey = ""; // the same area picked again has to be counted again
+  drawArea();
+}
+
+function closeLives() {
+  lives.open = false;
+  if (lives.panel) lives.panel.remove();
+  lives.panel = null;
+  dropArea();
+}
+
+// The chosen area as whereInArea takes it.
+function areaShape() {
+  const area = lives.area;
+  if (!area) return null;
+  if (area.circle) return { circle: area.circle };
+  const region = state.areas.regions.find((r) => r.id === area.region);
+  return region ? { polygons: region.polygons } : null;
+}
+
+function drawArea() {
+  if (lives.shape) lives.shape.remove();
+  lives.shape = null;
+  const shape = areaShape();
+  if (!map || !shape) return;
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+  const style = { interactive: false, color: accent, fillColor: accent, fillOpacity: 0.2 };
+  lives.shape = (shape.circle
+    ? L.circle([shape.circle.lat, shape.circle.lng], { ...style, radius: shape.circle.radius, weight: 2 })
+    // Several overlapping parts make one region, so no inner outlines.
+    : L.polygon(shape.polygons.map((p) => [p]), { ...style, stroke: false, fillRule: "nonzero" })
+  ).addTo(map);
+}
+
+function pickArea(latlng) {
+  let area = null;
+  let note = "";
+  if (lives.mode === "circle") {
+    area = { circle: { lat: +latlng.lat.toFixed(3), lng: +latlng.lng.toFixed(3), radius: lives.radius } };
+  } else {
+    const closed = closedLevels();
+    const region = whereRegionAt([latlng.lat, latlng.lng], state.areas.regions.filter((r) => !closed.includes(r.spoiler)));
+    if (region) area = { region: region.id };
+    else note = t("No named region here. Try a circle.");
+  }
+  dropArea();
+  lives.note = note;
+  lives.area = area;
+  drawArea();
+  renderLives();
+  refreshCounts();
+  // The whole area fits beside the panel, which covers the right side, or the bottom on a phone.
+  const bounds = area && map && lives.panel && lives.shape ? lives.shape.getBounds() : null;
+  if (bounds && bounds.isValid()) {
+    const sheet = window.matchMedia("(max-width: 700px)").matches;
+    const padding = { paddingTopLeft: [60, 20], paddingBottomRight: sheet ? [20, lives.panel.offsetHeight + 20] : [lives.panel.offsetWidth + 30, 20] };
+    if (area.region) map.fitBounds(bounds, padding);
+    else map.panInside(latlng, padding);
+  }
+}
+
+function setLivesMode(mode) {
+  lives.mode = mode;
+  lives.note = "";
+  dropArea();
+  renderLives();
+}
+
+function showAllPoints(key) {
+  const rec = state.where.find((r) => r.key === key);
+  if (!rec) return;
+  rec.within = null;
+  saveWhere();
+  redrawWhereLayers(whereHidden(state.where, whereGroupChoice));
+  refreshWhereTitles(whereHidden(state.where, whereGroupChoice));
+  fitWhere(rec);
+  renderLives();
+}
+
+// Names of the items wanting each entry's pelt, leaving out items the reader can't see yet.
+function peltNeeds() {
+  const holdings = state.inventory && state.inventory.holdings;
+  const visible = new Map(); // key -> the item's name in the reader's language
+  for (const list of state.pack.checklists) {
+    for (const section of list.sections) {
+      if (isHidden(section.spoiler)) continue;
+      for (const item of section.items) if (!isHidden(item.spoiler)) visible.set(item.key, item.name);
+    }
+  }
+  const out = {};
+  const needs = guidePeltNeeds(state.areas.deposit_groups, state.delivered, state.found, holdings);
+  for (const [key, members] of Object.entries(needs)) {
+    const names = members.filter((m) => visible.has(m.key)).map((m) => visible.get(m.key));
+    if (names.length) out[key] = names;
+  }
+  return out;
+}
+
+function livesRow({ list, item }, count, pelt) {
+  const rec = state.where.find((r) => r.key === item.key);
+  return el("div", { class: `lives-row${rec ? " on" : ""}${pelt ? " pelt" : ""}` },
+    el("button", {
+      type: "button", class: "lives-entry", "aria-pressed": String(Boolean(rec)), "data-lives-key": item.key,
+      onclick: () => {
+        if (rec) turnOffWhere(item.key);
+        else turnOnWhere(list, item, { within: areaShape() });
+        renderLives();
+        const next = lives.panel && lives.panel.querySelector(`[data-lives-key="${CSS.escape(item.key)}"]`);
+        if (next) next.focus({ preventScroll: true });
+      },
+    },
+      el("span", { class: "dot", style: rec ? `background:${rec.colour}` : undefined }),
+      itemIcon(list, item),
+      el("span", { class: "lives-name" }, item.name,
+        pelt ? el("span", { class: "lives-pelt" }, t("Pelt still missing for {items}", { items: pelt.join(", ") })) : null),
+      el("span", { class: "count" }, String(count))),
+    rec && rec.within ? el("button", { type: "button", class: "link lives-all", onclick: () => showAllPoints(item.key) }, t("All points")) : null);
+}
+
+function renderLives() {
+  const panel = lives.panel;
+  if (!lives.open || !panel) return;
+  const scroll = panel.querySelector(".lives-body") ? panel.querySelector(".lives-body").scrollTop : 0;
+  const region = lives.area && state.areas.regions.find((r) => r.id === lives.area.region);
+  const title = region ? localText(region.name) : lives.area ? t("Inside the circle") : t("What lives here");
+  const modes = el("div", { class: "lives-modes", role: "group", "aria-label": t("Area") },
+    [["region", t("Tap a region"), state.areas.regions.length], ["circle", t("Draw a circle"), state.areas.circle]]
+      .filter((m) => m[2]).map(([id, label]) =>
+        el("button", { type: "button", "aria-pressed": String(lives.mode === id), onclick: () => setLivesMode(id) }, label)));
+  const body = el("div", { class: "lives-body" });
+  if (lives.mode === "circle" && state.areas.circle) {
+    const { min, max } = state.areas.circle;
+    const range = el("input", { type: "range", min: String(min), max: String(max), step: "any" });
+    range.value = String(lives.radius);
+    // Resize while dragging, count once it is let go.
+    range.addEventListener("input", () => {
+      lives.radius = +Number(range.value).toFixed(3);
+      if (lives.shape) lives.shape.setRadius(lives.radius);
+    });
+    range.addEventListener("change", () => {
+      if (!lives.area || !lives.area.circle) return;
+      const { lat, lng } = lives.area.circle;
+      pickArea({ lat, lng });
+    });
+    body.append(el("label", { class: "lives-radius" }, el("span", {}, t("Circle size")), range));
+  }
+  if (lives.note) body.append(el("p", { class: "lives-note", role: "status" }, lives.note));
+  if (whereNotice) body.append(el("p", { class: "lives-note", role: "status" }, whereNotice));
+  if (!lives.area) {
+    body.append(el("p", { class: "hint" }, lives.mode === "circle" ? t("Tap the map to place the circle.") : t("Tap the map inside a region.")));
+  } else if (!lives.counts) {
+    body.append(el("p", { class: "hint" }, t("Loading…")));
+  } else {
+    body.append(el("p", { class: "hint" }, t("Numbers are spawn points, not the chance of meeting one.")));
+    const groups = whereTypeGroups();
+    const choices = livesTypeChoices();
+    const filters = el("div", { class: "lives-types", role: "group", "aria-label": t("Types shown") });
+    body.append(filters);
+    const pelts = peltNeeds();
+    let shown = 0;
+    for (const group of groups) {
+      const on = whereGroupShown(group.id, group.on, choices);
+      const rows = group.rows
+        .map((row) => [row, lives.counts[`${row.list.id}/${row.item.id}`] || 0])
+        .filter((row) => row[1])
+        .sort((a, b) => b[1] - a[1]);
+      filters.append(el("button", {
+        type: "button", "aria-pressed": String(on), "data-type": group.id,
+        onclick: () => {
+          try { localStorage.setItem(livesTypesKey(), JSON.stringify({ ...choices, [group.id]: !on })); } catch (_) { /* storage unavailable */ }
+          renderLives();
+          const next = lives.panel.querySelector(`[data-type="${CSS.escape(group.id)}"]`);
+          if (next) next.focus({ preventScroll: true });
+        },
+      }, group.name, el("span", { class: "count" }, String(rows.length))));
+      if (!on || !rows.length) continue;
+      shown += rows.length;
+      body.append(el("h3", {}, group.name),
+        ...rows.map(([row, count]) => livesRow(row, count, pelts[`${row.list.id}/${row.item.id}`])));
+    }
+    if (!shown) body.append(el("p", { class: "hint" }, t("Nothing of the chosen types here.")));
+  }
+  panel.replaceChildren(
+    el("header", {}, el("h2", {}, title),
+      el("button", { type: "button", class: "lives-close", "aria-label": t("Close"), onclick: closeLives }, "×")),
+    modes, body);
+  body.scrollTop = scroll;
 }
 
 // The local notes of active entries (such as a persistent animal whose script schedule is not
@@ -2077,8 +2380,9 @@ function renderWhereNotes() {
 function renderWhereGroups() {
   const host = document.querySelector("#where .where-groups");
   if (!host) return;
-  const groups = whereGroups(state.where);
-  const hidden = whereHidden(state.where, whereGroupChoice);
+  // The file's mode boxes are there before anything is on; otherwise those of the entries on.
+  const groups = state.areas.groups.length ? state.areas.groups : whereGroups(state.where);
+  const hidden = whereHidden([{ groups }], whereGroupChoice);
   const boxes = [...host.querySelectorAll("input[data-where-group]")];
   const same = boxes.length === groups.length && groups.every((group, i) => {
     const box = boxes[i];
@@ -2111,14 +2415,8 @@ function renderWhereBlock() {
     root.replaceChildren();
     return;
   }
-  const scrolls = new Map();
-  for (const box of root.querySelectorAll(".where-items")) {
-    const list = box.closest(".where-list");
-    if (list) scrolls.set(list.dataset.list, box.scrollTop);
-  }
   root.setAttribute("aria-label", t("Where to find"));
   root.replaceChildren();
-  const body = sidebarGroup(root, "where", t("Where to find"));
 
   const chips = el("div", { class: "where-chips" });
   for (const rec of state.where) {
@@ -2134,7 +2432,7 @@ function renderWhereBlock() {
         },
       }, "×")));
   }
-  if (state.where.length > 1) {
+  if (state.where.length) {
     chips.append(el("button", { type: "button", class: "link where-clear-all", onclick: () => clearWhere() }, t("Clear all")));
   }
 
@@ -2157,16 +2455,14 @@ function renderWhereBlock() {
     class: "where-display",
     onclick: toggleWhereDisplay,
   }, whereDisplay === "heat" ? t("Show points") : t("Show heat map"));
-  body.append(chips, el("div", { class: "where-notes" }), el("div", { class: "where-toolbar" }, displayToggle),
-    el("div", { class: "where-groups" }), search, el("div", { class: "where-lists" }));
+  root.append(search, chips, el("p", { class: "where-notice", role: "status", hidden: !whereNotice }, whereNotice),
+    el("div", { class: "where-notes" }), el("div", { class: "where-toolbar" }, displayToggle),
+    el("div", { class: "where-groups" }), el("div", { class: "where-lists" }));
   renderWhereGroups();
   renderWhereNotes();
   renderWhereLists();
-  for (const box of root.querySelectorAll(".where-items")) {
-    const list = box.closest(".where-list");
-    const top = list && scrolls.get(list.dataset.list);
-    if (top) box.scrollTop = top;
-  }
+  renderLives();
+  refreshCounts();
 }
 
 // ---------- the player's own notes ----------
@@ -3425,8 +3721,19 @@ async function loadPack(ref) {
   state.moving = null;
   setHint(null);
   await reloadProgress();
+  const areas = await api("GET", `${modeUrl()}/areas`).catch((err) => {
+    console.warn("Could not load the areas; grouping by list.", err);
+    return noAreas();
+  });
   // A later switch that failed leaves this pack on screen; still finish drawing it.
   if (state.pack !== pack) return;
+  // Not closeLives(): that turns entries off, and saveWhere would write them under the new mode.
+  if (lives.panel) lives.panel.remove();
+  Object.assign(lives, { open: false, panel: null, area: null, counts: null, note: "", radius: 0 });
+  state.areas = areas;
+  state.counts = {};
+  countsKey = "";
+  whereNotice = "";
   whereLoadSeq++;
   closeWherePopup();
   detachWhereLayers();
@@ -3549,6 +3856,7 @@ async function init() {
     const hidden = whereHidden(state.where, whereGroupChoice);
     redrawWhereLayers(hidden);
     refreshWhereTitles(hidden);
+    renderWhereBlock();
     refreshSearchResults();
   });
   $("#show-all").addEventListener("click", () => { state.visible = new Set(state.categories.keys()); saveView(); renderSidebar(); renderProgress(); renderMarkers(); });

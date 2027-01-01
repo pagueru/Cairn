@@ -252,6 +252,18 @@ entry at a time by `GET .../locations/<checklist>/<item>`). Unknown item ids are
 A profile's delivered ingredient counts are a mode setting (`PUT .../settings` with `delivered`, stored under the `delivered` key): `{item key: {ingredient id: count}}`, at most 500 items, 2000 counts and 64000 bytes, each count checked against that item's guide and quantity. Counts for an ingredient the guide no longer has are left out when the page loads. They never count towards progress or the percentage. Backups carry the setting (a backup's value is used only when the profile has none, like `reveal`); the CSV export lists entries only and carries no settings.
 
 
+## Species types and regions (local only)
+
+`<mode>/areas.local.json` groups located entries in the sidebar and adds "What lives here". Never commit it.
+
+```json
+{"types": [{"id": "birds", "name": {"en": "Birds"}, "order": 3, "on": false, "entries": ["animals/crow"]}],
+ "regions": [{"id": "hills", "name": "Hills", "polygons": [[[-60, 90], [-60, 95], [-65, 95]]]}],
+ "circle": {"min": 1, "max": 8, "default": 3}}
+```
+
+`on` is whether the type starts selected in the panel. Polygons are `[lat, lng]` on the default map. A region that falls mostly in a `spoiler_areas` polygon stays unnamed until that level is revealed. Counts are spawn points, not odds. Without the file, each located checklist is its own group.
+
 ## Icons (local only)
 
 A mode folder can hold `icons.local.json`, which maps `category/<category-id>` or `<checklist-id>/<item-id>` to a PNG or SVG inside the game's `assets/`:

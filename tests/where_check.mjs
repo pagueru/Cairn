@@ -12,14 +12,37 @@ vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: "web/where.j
 const { WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots,
   wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden, whereInPolygon, whereInHiddenRegion,
   whereAreas, whereHeatPoints, whereHeatLookup, whereHeatReference, WHERE_HEAT_STOPS, WHERE_HEAT_MAX_ALPHA,
-  wherePointTime, whereLatLng } =
+  wherePointTime, whereLatLng,
+  whereInArea, whereRegionAt } =
   vm.runInContext(
-    "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots, wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden, whereInPolygon, whereInHiddenRegion, whereAreas, whereHeatPoints, whereHeatLookup, whereHeatReference, WHERE_HEAT_STOPS, WHERE_HEAT_MAX_ALPHA, wherePointTime, whereLatLng })",
+    "({ WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, nearestWherePoint, whereSpots, wherePopupHabitat, whereDots, whereDotCount, whereGroups, whereHidden, whereInPolygon, whereInHiddenRegion, whereAreas, whereHeatPoints, whereHeatLookup, whereHeatReference, WHERE_HEAT_STOPS, WHERE_HEAT_MAX_ALPHA, wherePointTime, whereLatLng, whereInArea, whereRegionAt })",
     context,
   );
 
 // Values from the vm realm differ in prototype; compare plain copies.
 const plain = (value) => JSON.parse(JSON.stringify(value));
+
+// An area is a circle or a region's polygons; no area lets every point through.
+{
+  const box = [[0, 0], [0, 10], [10, 10], [10, 0]];
+  const far = [[20, 20], [20, 30], [30, 30], [30, 20]];
+  const region = { polygons: [box, far] };
+  const circle = { circle: { lat: 0, lng: 0, radius: 5 } };
+  assert.equal(whereInArea([50, 50], null), true);
+  assert.equal(whereInArea([25, 25], region), true);
+  assert.equal(whereInArea([15, 15], region), false);
+  assert.equal(whereInArea([3, 4], circle), true);
+  assert.equal(whereInArea([4, 4], circle), false);
+  const regions = [{ id: "a", polygons: [box] }, { id: "b", polygons: [far] }];
+  assert.equal(whereRegionAt([25, 25], regions).id, "b");
+  assert.equal(whereRegionAt([50, 50], regions), null);
+  const rec = { points: [[1, 1], [40, 40]], areas: [[2, 2], [60, 60]], within: circle };
+  assert.equal(whereDots(rec).length, 1);
+  assert.equal(whereDotCount(rec), 1);
+  assert.equal(whereAreas(rec).length, 1);
+  const distance = (p, at) => Math.hypot(p[0] - at[0], p[1] - at[1]);
+  assert.equal(nearestWherePoint([rec], [40, 40], distance, 1), null);
+}
 
 // Three at once; turning on a fourth drops the oldest.
 assert.equal(WHERE_LIMIT, 20);

@@ -173,3 +173,20 @@ assert.deepEqual(plain(inventoryFilter(bag, "oREga", (v) => v).map((g) => [g.id,
 assert.equal(inventoryFilter(bag, "  ", (v) => v).length, 2);
 
 console.log("guide checks passed");
+
+// Pelts still missing: ingredients not delivered, of items not done, in groups with a deposit.
+{
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(new URL("../web/guide.js", import.meta.url), "utf8"), ctx);
+  const where = (item) => ({ checklist: "beasts", item });
+  const groups = [
+    { deposit: "post", items: [
+      { key: "k/bag", name: "Bag", entry: { ingredients: [{ id: "a", name: "Deer hide", qty: 1, save: "0a", where: where("deer") }, { id: "b", name: "Fox pelt", qty: 1, where: where("fox") }] } },
+      { key: "k/done", name: "Done", entry: { ingredients: [{ id: "c", name: "Boar", qty: 1, where: where("boar") }] } },
+      { key: "k/belt", name: "Belt", entry: { ingredients: [{ id: "d", name: "Elk", qty: 2, where: where("fox") }] } },
+    ] },
+    { items: [{ key: "k/hat", name: "Hat", entry: { ingredients: [{ id: "e", name: "Crow", qty: 1, where: where("crow") }] } }] },
+  ];
+  const pelts = vm.runInContext("guidePeltNeeds", ctx)(groups, {}, new Set(["k/done"]), { "0a": { post: 1 } });
+  assert.deepEqual(JSON.parse(JSON.stringify(pelts)), { "beasts/fox": [{ key: "k/bag", name: "Bag" }, { key: "k/belt", name: "Belt" }] });
+}
