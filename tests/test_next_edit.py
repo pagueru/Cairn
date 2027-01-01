@@ -160,3 +160,64 @@ def test_translated_pack_edits_the_english_text(page: Page, site: str, frontier:
     form.locator("textarea[name=notes]").fill("x")
     form.locator("button[type=submit]").click()
     expect(page.locator(".panel-sheet h2")).to_have_text("Poeira")
+
+
+def start_move(page: Page, key: str) -> None:
+    pin(page, key).click()
+    page.locator(".panel-edit-actions").get_by_role("button", name="Move").click()
+
+
+@pytest.mark.parametrize("leave", ["panel", "screen"])
+def test_leaving_cancels_a_move(page: Page, site: str, leave: str) -> None:
+    open_next(page, site)
+    edit_on(page)
+    before = markers(page, site)["marker:towns/dustwater"]
+    start_move(page, "towns/dustwater")
+    if leave == "panel":
+        pin(page, "relics/old-coin").click()
+    else:
+        page.get_by_role("button", name="Now", exact=True).click()
+        page.get_by_role("button", name="Map", exact=True).click()
+    expect(page.locator(".edit-banner")).to_contain_text("click the map to add a point")
+    assert markers(page, site)["marker:towns/dustwater"] == before
+
+
+def test_a_map_click_keeps_the_form_of_an_existing_point(page: Page, site: str) -> None:
+    open_next(page, site)
+    edit_on(page)
+    pin(page, "towns/dustwater").click()
+    page.locator(".panel-edit-actions").get_by_role("button", name="Edit").click()
+    form = page.locator(".panel-edit")
+    form.get_by_label("Name").fill("Dust")
+    click_empty_map(page)
+    expect(form.get_by_label("Name")).to_have_value("Dust")
+
+
+def test_escape_closes_the_form_and_asks_before_losing_text(page: Page, site: str) -> None:
+    open_next(page, site)
+    edit_on(page)
+    form = page.locator(".panel-edit")
+    click_empty_map(page)
+    page.keyboard.press("Escape")  # nothing typed: no question
+    expect(page.locator("#panel")).to_be_hidden()
+    click_empty_map(page)
+    form.get_by_label("Name").fill("Spur")
+    asked = []
+    page.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    page.keyboard.press("Escape")
+    expect(form.get_by_label("Name")).to_have_value("Spur")
+    assert asked == ["Discard what you typed?"]
+    page.once("dialog", lambda d: d.accept())
+    page.keyboard.press("Escape")
+    expect(page.locator("#panel")).to_be_hidden()
+
+
+def test_point_actions_sit_under_the_title(page: Page, site: str) -> None:
+    open_next(page, site)
+    edit_on(page)
+    pin(page, "towns/dustwater").click()
+    head = page.locator(".panel-sheet header").bounding_box()
+    actions = page.locator(".panel-edit-actions").bounding_box()
+    first = page.locator(".panel-sheet > section").first.bounding_box()
+    assert head["y"] + head["height"] <= actions["y"] + 1
+    assert actions["y"] + actions["height"] <= first["y"] + 1

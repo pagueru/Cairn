@@ -16,7 +16,7 @@ export async function mount(root, ctx) {
   }
 
   let on = false;
-  let moving = null; // the marker whose new position the next click gives
+  let moving = null; // { marker, map }: the next click on that map gives its new position
   let shown = null; // identity of the form on screen
 
   // ---------- switch and banner ----------
@@ -24,13 +24,7 @@ export async function mount(root, ctx) {
   const toggle = el("button", { type: "button", role: "switch", class: "field", "aria-checked": "false",
     onclick: () => setMode(!on) },
     el("span", {}, t("Edit points")), el("span", { class: "switch", "aria-hidden": "true" }));
-  let slot = document.getElementById("settings-edit");
-  if (!slot) {
-    slot = el("section", { id: "settings-edit" });
-    const body = document.querySelector("#settings-dialog .dialog-body");
-    body.insertBefore(slot, body.querySelector(".reset"));
-  }
-  slot.append(toggle);
+  document.getElementById("settings-edit").append(toggle);
 
   const message = el("span", { role: "status" });
   const banner = el("div", { class: "edit-banner", hidden: true }, message,
@@ -40,8 +34,20 @@ export async function mount(root, ctx) {
   function drawBanner() {
     banner.hidden = !on;
     message.textContent = moving
-      ? t('Click the new position for "{name}" (Esc to cancel)', { name: moving.name })
+      ? t('Click the new position for "{name}" (Esc to cancel)', { name: moving.marker.name })
       : t("Editing: click the map to add a point");
+  }
+
+  function cancelMove() {
+    moving = null;
+    drawBanner();
+  }
+
+  // A move holds only while the map it started on is in view, with no sheet open over it.
+  function checkMove() {
+    if (!moving) return;
+    const { panel, screen } = store.get();
+    if (panel || screen !== "map" || !find(moving.marker.key) || ctx.mapView()?.map !== moving.map) cancelMove();
   }
 
   function setMode(next) {
@@ -89,14 +95,14 @@ export async function mount(root, ctx) {
   function startMove(marker) {
     ctx.closePanel();
     ctx.go("map");
-    moving = marker;
+    moving = { marker, map: ctx.mapView()?.map };
     drawBanner();
   }
 
   async function finishMove(at) {
-    const marker = moving;
-    moving = null;
-    drawBanner();
+    const { marker, map } = moving;
+    cancelMove();
+    if (at.map !== map) return;
     try {
       replace(await translated(await ctx.api("PATCH", url(marker), at)));
     } catch (err) {
@@ -121,8 +127,9 @@ export async function mount(root, ctx) {
 
   ctx.map.onClick((at) => {
     if (!on) return;
+    const { panel } = store.get();
     if (moving) finishMove(at);
-    else ctx.openPanel({ type: "edit", at });
+    else if (!(panel?.type === "edit" && panel.key)) ctx.openPanel({ type: "edit", at });
   });
 
   // ---------- the sheet's buttons ----------
@@ -236,12 +243,19 @@ export async function mount(root, ctx) {
     }
   }
 
+  const typed = () => [...section.querySelectorAll("input, textarea")].some((f) => f.value !== f.defaultValue);
+
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !moving || document.querySelector("dialog[open]")) return;
-    e.preventDefault();
-    moving = null;
-    drawBanner();
+    if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+    if (moving) {
+      e.preventDefault();
+      cancelMove();
+    } else if (!section.hidden) {
+      e.preventDefault();
+      if (!typed() || confirm(t("Discard what you typed?"))) ctx.closePanel();
+    }
   });
+  store.subscribe(["panel", "screen", "view", "species"], checkMove);
   store.subscribe(["panel"], drawForm);
   store.subscribe(["panel", "view"], drawActions);
 }
