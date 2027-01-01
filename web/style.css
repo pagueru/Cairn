@@ -640,3 +640,6 @@ dialog.guide :focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .guide-delivered input[type="number"] { width: 72px; min-height: 40px; }
   .guide-where { min-height: 36px; display: inline-flex; align-items: center; padding: 4px 0; }
 }
+/* The sidebar button sits over the page's top left corner whenever the sidebar is away. */
+@media (max-width: 800px) { body:not(.sidebar-open) #inventory { padding-top: 56px; } }
+@media (min-width: 801px) { body.sidebar-collapsed #inventory { padding-top: 56px; } }
