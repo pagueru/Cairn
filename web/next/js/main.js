@@ -4,6 +4,7 @@ import { el, notify } from "./dom.js";
 import { createEntities } from "./entity.js";
 import { mount as mountHeader } from "./header.js";
 import { t, applyTheme, guideSetDelivered, savedTheme, setInterface, tMessage } from "./legacy.js";
+import { mount as mountMap } from "./map/map.js";
 import { loadPack, packUrl } from "./pack.js";
 import { loadPrefs, mergeLayers, readPref, savePrefs, writePref } from "./prefs.js";
 import { createProgress } from "./progress.js";
@@ -16,6 +17,7 @@ const SCREEN_KEY = "cairn:next:screen";
 // slots other fronts fill.
 const fronts = [
   ["#top", mountHeader],
+  ["#map-area", mountMap],
 ];
 
 const STEAM_ART = "https://cdn.cloudflare.steamstatic.com/steam/apps";
