@@ -168,7 +168,7 @@ export function mount(root, ctx) {
           type: "button", "data-filter": id, "aria-pressed": String(filter === id),
           onclick: () => { filter = id; render(); },
         }, t(label))))),
-      goal.list?.manual && el("p", { class: "muted" }, t("The save file doesn't mark this list: tick it by hand.")),
+      ...(goal.list?.manual ? [el("p", { class: "muted" }, t("The save file doesn't mark this list: tick it by hand."))] : []),
       ...body,
       ...(body.length ? [] : [el("p", { class: "muted" }, t("Nothing here with this filter. Try All."))]));
   }

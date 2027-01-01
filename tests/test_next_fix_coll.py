@@ -40,6 +40,7 @@ def test_only_a_list_the_save_never_marks_says_so(lists: None, site: str, page: 
     page.click("#screen-collection .col-goal:has-text('Errands')")
     expect(page.locator("#screen-collection h2")).to_contain_text("Errands")
     expect(note).to_have_count(0)
+    expect(page.locator("#screen-collection .col-main")).not_to_contain_text("false")
 
 
 def test_the_icon_column_is_there_only_for_rows_that_show_an_icon(lists: None, site: str, page: Page) -> None:
