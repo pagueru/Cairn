@@ -377,7 +377,6 @@
   "All items": "Todos os itens",
   "Useful for something missing": "Serve para algo que falta",
   "Everything in the bag": "Tudo na mochila",
-  "Could not load the inventory.": "Não foi possível carregar o inventário.",
   "missing": "falta",
   "marked by the save": "marcado pelo save",
   "marked by Steam": "marcado pela Steam",
@@ -436,5 +435,10 @@
   "Towards 100%": "Para os 100%",
   "{done} of {total} requirements done. These are the furthest along.": "{done} de {total} requisitos prontos. Estes são os mais adiantados.",
   "Go to the nearest": "Ir ao mais próximo",
-  "This game has no map.": "Este jogo não tem mapa."
+  "This game has no map.": "Este jogo não tem mapa.",
+  "Recipes could not be loaded": "Não foi possível carregar as receitas",
+  "Your items could not be loaded": "Não foi possível carregar seus itens",
+  "Update save": "Atualizar save",
+  "Nothing here is useful for something missing. Switch to All items.": "Nada aqui serve para algo que falta. Troque para Todos os itens.",
+  "{n} more not on the map yet": "Mais {n} ainda fora do mapa"
 }

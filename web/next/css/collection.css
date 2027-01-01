@@ -35,4 +35,6 @@
 .bag-row img.icon, .col-row img.icon { border-radius: var(--radius); background: light-dark(#2b2725, transparent); }
 .bag-row .icon { width: 44px; height: 44px; }
 .bag-message { grid-column: 1 / -1; padding: 24px 32px; }
+.bag-message .btn { margin-top: 12px; }
+.load-error { margin-bottom: 12px; }
 .col-goal[aria-current="true"] .bar { background: var(--border); }
