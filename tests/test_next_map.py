@@ -327,7 +327,7 @@ def test_a_click_on_a_dot_stays_off_the_map(page: Page, site: str) -> None:
         hook = "\nL.Map.addInitHook(function () { window.testMap = this; });"
         route.fulfill(response=response, body=response.text() + hook)
 
-    page.route("**/vendor/leaflet/leaflet.js", expose)
+    page.route("**/vendor/leaflet/leaflet.js*", expose)
     start(page, site)
     front(page, "ctx.showSpecies('animals/a1')")
     page.wait_for_timeout(600)
