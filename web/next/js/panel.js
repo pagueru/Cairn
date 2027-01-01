@@ -356,7 +356,9 @@ export function mount(root, ctx) {
     const row = entity.item ?? {};
     const rowWhere = entity.kind === "item" && row.where ? entityOf(`${row.where.checklist}/${row.where.item}`) : null;
     const category = view.categories.find((c) => c.id === (marker?.category));
-    const links = [...new Set([...entity.links, ...(marker?.links ?? [])])].map(safeUrl).filter(Boolean)
+    // What is said only on the pin an entry implies belongs to the entry too.
+    const pin = entity.point ? view.markers.find((m) => m.key === entity.point) : null;
+    const links = [...new Set([...entity.links, ...(marker?.links ?? []), ...(pin?.links ?? [])])].map(safeUrl).filter(Boolean)
       .map((url, i, all) => el("li", {}, el("a", { class: "link", href: url, target: "_blank", rel: "noopener noreferrer" },
         all.length > 1 ? t("Link {n}", { n: i + 1 }) : t("Video / link"))));
     for (const source of guide.sources ?? []) {
@@ -366,7 +368,7 @@ export function mount(root, ctx) {
     }
     const pinNotes = panel.type === "point" ? []
       : entity.markers.map((key) => view.markers.find((m) => m.key === key)?.notes);
-    const notes = [...new Set([marker?.notes, entity.notes, ...pinNotes, row.about && text(row.about), category?.description])];
+    const notes = [...new Set([marker?.notes, entity.notes, pin?.notes, ...pinNotes, row.about && text(row.about), category?.description])];
 
     return [
       ...top,

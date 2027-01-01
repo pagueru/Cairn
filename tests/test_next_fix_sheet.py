@@ -134,3 +134,17 @@ def test_a_creature_listed_and_pinned_is_one_search_result(page, site: str) -> N
     _sheet(page, "point", "marker:bones/rib")  # the pin keeps its own sheet and mark
     sheet.get_by_role("button", name="Mark as done").click()
     _until(page, lambda: _server(page, site)["done"] == ["marker:bones/rib"])
+
+
+def test_an_entry_carries_what_its_pin_says(page, site: str) -> None:
+    def noted(route) -> None:
+        answer = route.fetch().json()
+        pin = next(m for m in answer["markers"] if m["key"] == "marker:bones/rib")
+        pin.update(notes="Known as Old Rib", links=["https://a.example/rib"])
+        route.fulfill(json=answer)
+
+    page.route("**/modes/main", noted)
+    _open(page, site)
+    sheet = _sheet(page, "entry", "check:animals/bear")
+    expect(sheet.locator(".sheet-about")).to_contain_text("Known as Old Rib")
+    expect(sheet.locator(".sheet-links a")).to_have_attribute("href", "https://a.example/rib")
