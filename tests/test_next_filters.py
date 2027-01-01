@@ -57,22 +57,73 @@ def test_layer_switch_adds_and_removes_layer(page: Page, site: str) -> None:
 
 def test_counts_follow_the_filter(page: Page, site: str) -> None:
     _open(page, site)
-    expect(_count(page, "bones")).to_have_text("4")
+    # Server totals: the hidden bone and the closed relic count too.
+    expect(_count(page, "bones")).to_have_text("5")
+    expect(_count(page, "relics")).to_have_text("4")
     expect(_count(page, "shops")).to_have_text("2")
     _tick(page, site, "marker:bones/rib")
     page.reload()
     page.wait_for_selector('html[data-ready="true"]')
-    expect(_count(page, "bones")).to_have_text("3")
-    page.get_by_role("button", name="Everything").click()
     expect(_count(page, "bones")).to_have_text("4")
-    # A category owned by a list counts the list's entries, and says when nothing is left.
-    expect(_count(page, "relics")).to_have_text("3")
+    page.get_by_role("button", name="Everything").click()
+    expect(_count(page, "bones")).to_have_text("5")
     page.get_by_role("button", name="Only what's left").click()
     for item in ("old-coin", "lost-ring", "map-piece"):
         _tick(page, site, f"check:relics/{item}")
     page.reload()
     page.wait_for_selector('html[data-ready="true"]')
+    expect(_count(page, "relics")).to_have_text("1")
+    _tick(page, site, "check:relics/secret-relic")
+    page.reload()
+    page.wait_for_selector('html[data-ready="true"]')
     expect(_count(page, "relics")).to_have_text("complete")
+
+
+def test_count_follows_a_tick_in_the_list(page: Page, site: str) -> None:
+    _open(page, site)
+    _name(page, "bones").click()
+    page.locator("#panel input[type=checkbox]").first.click()  # the row leaves the list
+    expect(_count(page, "bones")).to_have_text("4")
+
+
+def test_empty_list_says_what_is_left_is_closed(page: Page, site: str) -> None:
+    for pin in ("rib", "skull", "jaw", "femur"):
+        _tick(page, site, f"marker:bones/{pin}")
+    _open(page, site)
+    expect(_count(page, "bones")).to_have_text("1")
+    _name(page, "bones").click()
+    panel = page.locator("#panel")
+    expect(panel).to_contain_text("What is left is in regions not open yet.")
+    expect(panel).not_to_contain_text("Nothing left here.")
+
+
+def test_list_controls_keep_focus_across_redraws(page: Page, site: str) -> None:
+    _open(page, site)
+    _name(page, "relics").click()
+    panel = page.locator("#panel")
+    for control in (
+        panel.get_by_role("button", name="Old coin"),
+        panel.get_by_role("button", name="Reveal"),
+        panel.get_by_role("button", name="Close"),
+    ):
+        control.focus()
+        page.evaluate("window.ctx.store.set({ summary: { ...window.ctx.store.get().summary } })")
+        expect(control).to_be_focused()
+
+
+def test_failed_tick_of_the_last_item_keeps_focus(page: Page, site: str) -> None:
+    for pin in ("rib", "skull", "jaw"):
+        _tick(page, site, f"marker:bones/{pin}")
+    _open(page, site)
+    page.route("**/modes/main/progress", lambda route: route.fulfill(status=500, body="no"))
+    _name(page, "bones").click()
+    panel = page.locator("#panel")
+    box = panel.locator("input[type=checkbox]")
+    box.focus()
+    page.keyboard.press("Space")
+    expect(page.locator("#notice")).to_contain_text("Could not save")
+    expect(box).to_have_count(1)
+    expect(panel.get_by_role("button", name="Close")).to_be_focused()
 
 
 def test_group_button_switches_every_layer(page: Page, site: str) -> None:

@@ -18,6 +18,12 @@ export function backToList(ctx) {
   root.scrollTop = listReturn.scrollTop;
 }
 
+// The server's { done, total } of a category that can be completed.
+export function serverCount(summary, category) {
+  const stat = category.list == null ? summary?.categories?.[category.id] : summary?.checklists?.[category.list];
+  return stat ?? { done: 0, total: 0 };
+}
+
 export function mount(root, ctx) {
   const { store } = ctx;
   const section = el("section", { class: "panel-list" });
@@ -40,7 +46,7 @@ export function mount(root, ctx) {
     }) : el("span");
     if (check) box.checked = done;
     return el("li", { class: done ? "list-row done" : "list-row" }, box, sheet
-      ? el("button", { type: "button", "data-open": key, onclick: () => open(key, marker) }, name)
+      ? el("button", { type: "button", "data-open": key, "data-focus": `open:${key}`, onclick: () => open(key, marker) }, name)
       : el("span", {}, name));
   }
 
@@ -53,7 +59,7 @@ export function mount(root, ctx) {
           el("span", { class: "muted" }, part.count === 1
             ? t("{level} · {n} item hidden", values) : t("{level} · {n} items hidden", values)),
           el("button", {
-            type: "button", class: "btn",
+            type: "button", class: "btn", "data-focus": `reveal:${part.id}`,
             onclick: () => {
               if (confirm(t("Reveal everything up to {level}? This may show story spoilers.", { level: part.levelName }))) {
                 ctx.setReveal(part.level);
@@ -97,7 +103,7 @@ export function mount(root, ctx) {
     const list = view.checklists.find((l) => l.id === category.list);
     const body = [list ? entries(list, state) : points(category, state)].flat(2).filter(Boolean);
     const close = el("button", {
-      type: "button", class: "close", "aria-label": t("Close"),
+      type: "button", class: "close", "aria-label": t("Close"), "data-focus": "close",
       onclick: () => {
         ctx.closePanel();
         // The opener is gone if the sidebar was redrawn, or forgotten after a trip to the map.
@@ -106,18 +112,22 @@ export function mount(root, ctx) {
         }
       },
     }, "×");
+    // The sidebar counts closed regions too, so an empty list may still have something left.
+    const { done, total } = completable(category) ? serverCount(state.summary, category) : { done: 0, total: 0 };
+    const empty = (state.onlyMissing ? total - done : total) > 0
+      ? t("What is left is in regions not open yet.") : t("Nothing left here.");
     section.replaceChildren(
       el("div", { class: "list-head" }, el("h2", {}, category.name), close),
-      ...(body.length ? body : [el("p", { class: "muted" }, t("Nothing left here."))]),
+      ...(body.length ? body : [el("p", { class: "muted" }, empty)]),
     );
     if (!section.isConnected) root.append(section);
     drawn = category.id;
     root.scrollTop = top;
 
-    if (!focus) return;
-    // The same box, or the one that took its place when the item left the list.
-    const same = section.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
-    const next = boxes()[Math.min(at, boxes().length - 1)];
+    if (!active) return;
+    // The same control, the box that took its place when the item left the list, or the close button.
+    const same = section.querySelector(`[data-focus="${CSS.escape(focus)}"]:not(:disabled)`);
+    const next = at < 0 ? null : boxes()[Math.min(at, boxes().length - 1)];
     (same || next || close).focus({ preventScroll: true });
   }
 
