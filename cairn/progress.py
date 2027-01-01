@@ -400,9 +400,9 @@ _WHEN = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 # Item guide delivered ingredients, stored as one "delivered" setting value in JSON:
 # {item key ("check:<checklist>/<item>"): {ingredient id: count}}.
 DELIVERED_KEY = "delivered"
-DELIVERED_MAX_ITEMS = 100
-DELIVERED_MAX_ROWS = 500
-DELIVERED_MAX_BYTES = 4000
+DELIVERED_MAX_ITEMS = 500
+DELIVERED_MAX_ROWS = 2000
+DELIVERED_MAX_BYTES = 64000
 DELIVERED_ID_MAX = 100
 DELIVERED_MAX_COUNT = 9999
 _ITEM_KEY = re.compile(r"^check:[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_-]*$")

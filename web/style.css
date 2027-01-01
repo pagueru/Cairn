@@ -564,7 +564,7 @@ dialog.guide[open] { display: flex; }
   margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .1em;
   color: var(--muted); font-weight: 600;
 }
-.guide-group { padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.guide-group { padding: 14px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .guide-group h3 { color: var(--text); letter-spacing: .06em; }
 .guide-note, .guide-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .guide-warning {
@@ -583,6 +583,7 @@ dialog.guide[open] { display: flex; }
 .guide-member.done { opacity: .7; }
 .guide-member-head { display: flex; align-items: center; gap: 8px; }
 .guide-member-name { font-weight: 600; overflow-wrap: anywhere; }
+button.guide-member-name { padding: 0; font-size: inherit; text-align: left; color: var(--text); }
 .guide-member-left { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
 .guide-badge {
   margin-left: auto; padding: 0 6px; border: 1px solid var(--border); border-radius: 3px;

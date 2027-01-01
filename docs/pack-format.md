@@ -248,7 +248,7 @@ entry at a time by `GET .../locations/<checklist>/<item>`). Unknown item ids are
 - `where` names another checklist entry as `{checklist, item}`. It is kept only when that entry exists in the mode and has locations to draw ("Show where to find it on the map"); otherwise the ingredient stays, without the map button. `sources[].url` must be `http` or `https`.
 - The mode API lists each checklist's `guided` item ids. `GET /api/games/<game>/modes/<mode>/guides/<checklist>/<item>` serves the item's guide and, when it belongs to a group, every member's entry; 404 when the item has no guide.
 
-A profile's delivered ingredient counts are a mode setting (`PUT .../settings` with `delivered`, stored under the `delivered` key): `{item key: {ingredient id: count}}`, at most 100 items, 500 counts and 4000 bytes, each count checked against that item's guide and quantity. They never count towards progress or the percentage. Backups carry the setting (a backup's value is used only when the profile has none, like `reveal`); the CSV export lists entries only and carries no settings.
+A profile's delivered ingredient counts are a mode setting (`PUT .../settings` with `delivered`, stored under the `delivered` key): `{item key: {ingredient id: count}}`, at most 500 items, 2000 counts and 64000 bytes, each count checked against that item's guide and quantity. Counts for an ingredient the guide no longer has are left out when the page loads. They never count towards progress or the percentage. Backups carry the setting (a backup's value is used only when the profile has none, like `reveal`); the CSV export lists entries only and carries no settings.
 
 
 ## Translations

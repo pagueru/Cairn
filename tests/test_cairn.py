@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import math
 import re
 import secrets
@@ -5109,9 +5110,9 @@ def test_guide_delivered_settings_are_validated_and_per_profile(tmp_path, packs)
         {key: {"nope": 1}},
         {key: {"pelt": 3}},
         {key: {"pelt": -1}},
-        {key: {f"ing{i}": 1 for i in range(501)}},
-        {f"check:story/item{i}": {"pelt": 1} for i in range(101)},
-        {key: {f"{'x' * 96}-{i:03d}": 1 for i in range(60)}},
+        {key: {f"ing{i}": 1 for i in range(2001)}},
+        {f"check:story/item{i}": {"pelt": 1} for i in range(501)},
+        {key: {f"{'x' * 96}-{i:03d}": 1 for i in range(700)}},
     ]:
         rr = c.put(BASE + "/settings", json={"delivered": bad}, headers=ann)
         assert rr.status_code == 400, (bad, rr.text)
@@ -5123,6 +5124,25 @@ def test_guide_delivered_settings_are_validated_and_per_profile(tmp_path, packs)
     assert c.put(BASE + "/settings", json={"delivered": {key: {"hide": 1}}}, headers=ann).status_code == 200
     assert c.delete(BASE + "/progress", headers=ann).status_code == 200
     assert c.get(BASE + "/progress", headers=ann).json()["delivered"] == {}
+
+
+def test_delivered_counts_survive_a_changed_guide(tmp_path, packs):
+    guide = packs / "valley" / "main" / "checklists" / "story.guide.local.json"
+
+    def write(*ingredients):
+        guide.write_text(json.dumps({"items": {"move-in": {"ingredients": list(ingredients)}}}), encoding="utf-8")
+
+    write({"id": "pelt", "qty": 3}, {"id": "hide", "qty": 1})
+    client = TestClient(create_app(packs, tmp_path / "cairn.db", editing=True))
+    key = "check:story/move-in"
+    assert client.put(BASE + "/settings", json={"delivered": {key: {"pelt": 3, "hide": 1}}}).status_code == 200
+    write({"id": "pelt", "qty": 2}, {"id": "antler", "qty": 1})
+    os.utime(guide, (1, 1))
+    served = client.get(BASE + "/progress").json()["delivered"]
+    assert served == {key: {"pelt": 2}}
+    # What the page got back can be saved again, with a new mark on top.
+    served[key]["antler"] = 1
+    assert client.put(BASE + "/settings", json={"delivered": served}).status_code == 200
 
 
 def test_backup_carries_delivered_ingredients(tmp_path, packs):

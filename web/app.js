@@ -2329,6 +2329,10 @@ function guideGroupBlock(group, itemKey) {
       el("li", {}, el("span", {}, guideLabel(m)), el("span", { class: "guide-qty" }, `×${m.missing}`))))
     : el("p", { class: "guide-ready" }, t("Nothing left."));
   const members = el("ol", { class: "guide-members" }, needs.items.map((member) => {
+    // The served name is the pack's own; the list's entry carries the translated one.
+    const target = guideWhereTarget({ checklist: guideList.id, item: member.id });
+    const name = target ? target.item.name : member.name;
+    const opens = target && member.entry && member.key !== itemKey;
     const isNext = needs.next && needs.next.id === member.id;
     const missing = member.missing === null ? ""
       : member.done ? t("Done")
@@ -2338,7 +2342,12 @@ function guideGroupBlock(group, itemKey) {
       class: `guide-member${member.done ? " done" : ""}${isNext ? " next" : ""}${member.key === itemKey ? " current" : ""}`,
     },
       el("div", { class: "guide-member-head" },
-        el("span", { class: "guide-member-name" }, member.name),
+        opens
+          ? el("button", {
+            type: "button", class: "link guide-member-name",
+            onclick: () => openGuide(target.list, target.item, guideTrigger),
+          }, name)
+          : el("span", { class: "guide-member-name" }, name),
         isNext ? el("span", { class: "guide-badge next" }, t("Next")) : null,
         member.done ? el("span", { class: "guide-badge" }, t("Done")) : null),
       missing ? el("span", { class: "guide-member-left" }, missing) : null);
@@ -2367,7 +2376,7 @@ function guideIngredients(itemKey, ingredients) {
     const where = guideWhereTarget(ing.where);
     return el("li", { class: "guide-ingredient", "data-ingredient": ing.id },
       el("div", { class: "guide-ingredient-row" },
-        el("span", { class: "guide-ingredient-name" }, ing.name),
+        el("span", { class: "guide-ingredient-name" }, guideLabel(ing)),
         el("span", { class: "guide-qty" }, `×${qty}`),
         el("label", { class: "guide-delivered" }, control, el("span", {}, t("Delivered")))),
       where ? el("button", {
@@ -2394,7 +2403,6 @@ function renderGuide(focusIngredient = null) {
       el("strong", {}, t("Not confirmed")),
       entry.conflict ? el("span", {}, ` — ${entry.conflict}`) : null));
   }
-  if (group) body.append(guideGroupBlock(group, itemKey));
   if (entry.ingredients && entry.ingredients.length) body.append(guideIngredients(itemKey, entry.ingredients));
   if (entry.how) body.append(guideSection(t("How"), el("p", { class: "guide-text" }, entry.how)));
   if (entry.unlock && entry.unlock.length) {
@@ -2410,6 +2418,9 @@ function renderGuide(focusIngredient = null) {
   if (entry.conflict && entry.confirmed !== false) {
     body.append(guideSection(t("Conflict"), el("p", { class: "guide-text" }, entry.conflict)));
   }
+  // The group's sum only says something when its entries have ingredients.
+  const sums = group && group.items.some((m) => m.entry && (m.entry.ingredients || []).length);
+  if (sums) body.append(guideGroupBlock(group, itemKey));
   if (entry.sources && entry.sources.length) {
     const links = entry.sources.map((s) => {
       const url = safeUrl(s.url);

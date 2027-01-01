@@ -710,7 +710,7 @@ def create_app(
             "done": sorted(with_needs(mode, done) & mode.tracked_keys()),
             "summary": summarise(mode, done),
             "reveal": progress.reveal(profile, mode),
-            "delivered": progress.delivered(profile, mode),
+            "delivered": known_delivered(mode, progress.delivered(profile, mode)),
             "sources": progress.sources(profile, mode),
             "notes": progress.notes(profile, mode),
             "steam": {
@@ -932,6 +932,26 @@ def create_app(
             progress.set_delivered(profile, mode, out["delivered"])
         if not out:
             raise HTTPException(400, "nothing to save")
+        return out
+
+    def known_delivered(mode: Mode, data: dict[str, dict[str, int]]) -> dict[str, dict[str, int]]:
+        """The stored counts that still fit the local guides, so a guide edited since can't
+        make the page send back (and have refused) counts for an ingredient that is gone."""
+        items = mode.checklist_items()
+        docs: dict[str, dict[str, Any]] = {}
+        out: dict[str, dict[str, int]] = {}
+        for key, marks in data.items():
+            item = items.get(key)
+            if item is None:
+                continue
+            checklist = mode.checklists[item.checklist]
+            if checklist.id not in docs:
+                docs[checklist.id] = guide_doc(mode, checklist) or {"items": {}}
+            entry = docs[checklist.id]["items"].get(item.id) or {}
+            allowed = {ing["id"]: ing["qty"] for ing in entry.get("ingredients", [])}
+            kept = {i: min(n, allowed[i]) for i, n in marks.items() if i in allowed}
+            if kept:
+                out[key] = kept
         return out
 
     def validate_delivered(mode: Mode, data: dict[str, dict[str, int]]) -> dict[str, dict[str, int]]:
