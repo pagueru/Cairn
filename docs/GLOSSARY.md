@@ -22,3 +22,4 @@
 | **Spoiler level** | One step in a mode's ordered progression, such as a chapter. Sections, checklist entries and pins in a spoiler area can be hidden until it is reached. |
 | **Player note** | Free text a profile adds to an item ("came back at night"), stored per profile with progress and kept by Reset. Not the pack's own `notes` field, which every player sees. |
 | **Reveal level** | The furthest spoiler level a profile has chosen to see, or reached by completing an entry. |
+| **Inventory** | What the last imported save holds, by place. Read-only; never progress. |

@@ -90,3 +90,56 @@ function guideGroupNeeds(group, delivered, done) {
   }
   return { materials, items, next };
 }
+
+// The delivered map with the save's deposited units added, for a group that says where a
+// delivery counts (`deposit`). The units held there, less what finished items used (a deposit
+// seems to keep a pelt after it is spent, and saying "missing" is the safer mistake), go to
+// unfinished items in the file's order. Each ingredient gets the larger of the manual mark and
+// the save. `holdings` maps item hashes to {place: count}.
+function guideWithSave(group, delivered, done, holdings) {
+  const out = {};
+  for (const [key, marks] of Object.entries(delivered || {})) out[key] = { ...marks };
+  if (!group || !group.deposit) return out;
+  const doneSet = done && typeof done.has === "function" ? done : new Set(Array.isArray(done) ? done : []);
+  const members = (group.items || []).map((m) => ({
+    key: m.key, ingredients: ((m.entry && m.entry.ingredients) || []).filter((i) => i.save),
+  }));
+  const pool = {};
+  for (const { ingredients } of members) {
+    for (const i of ingredients) pool[i.save] = ((holdings || {})[i.save] || {})[group.deposit] || 0;
+  }
+  for (const { key, ingredients } of members) {
+    if (!doneSet.has(key)) continue;
+    for (const i of ingredients) pool[i.save] = Math.max(0, pool[i.save] - i.qty);
+  }
+  for (const { key, ingredients } of members) {
+    if (doneSet.has(key)) continue;
+    for (const i of ingredients) {
+      const given = Math.min(i.qty, pool[i.save]);
+      if (given <= 0) continue;
+      pool[i.save] -= given;
+      const manual = guideDeliveredCount(delivered, key, i.id, i.qty);
+      out[key] = { ...(out[key] || {}), [i.id]: Math.max(manual, given) };
+    }
+  }
+  return out;
+}
+
+// Where the save holds an item: [{ place, qty }] in the order of `places`, unlisted ones last.
+function guideHeld(holdings, places, hash) {
+  const held = (holdings || {})[hash] || {};
+  const order = Object.keys(places || {});
+  const rank = (place) => (order.indexOf(place) + 1) || order.length + 1;
+  return Object.entries(held).map(([place, qty]) => ({ place, qty })).sort((a, b) => rank(a.place) - rank(b.place));
+}
+
+// Inventory groups narrowed to rows whose name contains the query, ignoring case and accents.
+// `text` turns a row's name (a string or {language: string}) into what is shown.
+function inventoryFilter(groups, query, text) {
+  const fold = (s) => String(s).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  const wanted = fold(query || "").trim();
+  if (!wanted) return groups || [];
+  return (groups || [])
+    .map((g) => ({ ...g, rows: g.rows.filter((r) => fold(text(r.name)).includes(wanted)) }))
+    .filter((g) => g.rows.length);
+}

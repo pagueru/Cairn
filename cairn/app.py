@@ -58,6 +58,7 @@ def host_of(value: str) -> str:
         if netloc.endswith(default):
             netloc = netloc[: -len(default)]
     return netloc
+from . import inventory
 from . import onedrive as od
 from . import saves
 from .steam import STEAM_ID_RE, Fetcher, SteamError, can_sync, fetch_summary, fetch_unlocked, sync_mode
@@ -693,7 +694,8 @@ def create_app(
     @app.get(base)
     def mode_detail(game_id: str, mode_id: str) -> dict:
         mode = get_mode(game_id, mode_id)
-        return {**mode.to_api(), "languages": languages(mode.path), "icons": local_icons(mode)}
+        return {**mode.to_api(), "languages": languages(mode.path), "icons": local_icons(mode),
+                "inventory": inventory.load(mode) is not None}
 
     @app.get(base + "/i18n/{lang}")
     def mode_i18n(game_id: str, mode_id: str, lang: str) -> dict:
@@ -701,6 +703,16 @@ def create_app(
         if lang not in languages(mode.path):
             raise HTTPException(404, f"no {lang!r} translation for {game_id}/{mode_id}")
         return catalogue(mode.path, lang)
+
+    @app.get(base + "/inventory")
+    def get_inventory(game_id: str, mode_id: str, user: User = Depends(current_user)) -> dict:
+        """The inventory of the profile's last imported save; 404 without inventory.local.json."""
+        mode = get_mode(game_id, mode_id)
+        local = inventory.load(mode)
+        if local is None:
+            raise HTTPException(404, "this mode has no inventory")
+        stored = progress.get_setting(user.profile, mode, inventory.SETTING)
+        return inventory.view(local, stored, local_icons(mode))
 
     @app.get(base + "/progress")
     def get_progress(game_id: str, mode_id: str, user: User = Depends(current_user)) -> dict:
@@ -811,6 +823,7 @@ def create_app(
                 "id": group["id"],
                 "title": group["title"],
                 "note": group["note"],
+                "deposit": group.get("deposit"),
                 "items": [
                     {
                         "id": member,

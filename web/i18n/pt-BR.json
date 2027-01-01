@@ -329,5 +329,14 @@
   "Price": "Preço",
   "Places": "Locais",
   "Conflict": "Conflito",
-  "Sources": "Fontes"
+  "Sources": "Fontes",
+  "Inventory": "Inventário",
+  "No inventory yet: update your save in Settings.": "Ainda sem inventário: atualize o save em Configurações.",
+  "Search items\u2026": "Buscar itens…",
+  "No matching items.": "Nenhum item encontrado.",
+  "Items without a known name: {count}": "Itens sem nome conhecido: {count}",
+  "Save of {date}": "Save de {date}",
+  "Not in your inventory": "Não está no seu inventário",
+  "Elsewhere": "Em outro lugar",
+  "From your save: {count}": "Do seu save: {count}"
 }

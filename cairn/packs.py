@@ -1081,6 +1081,12 @@ def _valid_guide_ingredients(raw: Any, mode: "Mode", where: str) -> list[dict[st
         quality = _guide_text(ing.get("quality"))
         if quality:
             entry["quality"] = quality
+        if ing.get("save") is not None:
+            item_hash = re.fullmatch(r"0x([0-9a-fA-F]{8})", str(ing.get("save")))
+            if item_hash:
+                entry["save"] = item_hash[1].lower()
+            else:
+                log.warning("%s: ingredient %r: save must be 0x and 8 hex digits; skipped", where, ingredient_id)
         if ing.get("where") is not None:
             valid_where = _valid_guide_where(ing.get("where"), mode, f"{where}: ingredient {ingredient_id}")
             if valid_where:
@@ -1195,6 +1201,8 @@ def _valid_guide_groups(raw: Any, item_ids: set[str], where: str) -> list[dict[s
             "note": _guide_text(group.get("note")),
             "items": members,
         })
+        if deposit := _guide_text(group.get("deposit")):
+            groups[-1]["deposit"] = deposit
     return groups
 
 

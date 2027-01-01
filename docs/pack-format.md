@@ -365,3 +365,21 @@ Packs from the first release had `pack.yaml` at the top level and no game level.
 ## Sync sources (save files)
 
 A game with `platforms.save.format` can import progress from the player's save file. The format's reader (`cairn/saves.py`) turns the file into facts such as `mission:12`, and each checklist entry or marker whose `save:` matches a fact is marked done (a checklist entry together with its `implies`). The rules are the same as for Steam sync: it only adds marks, and it skips anything the player unticked. Formats that need a key read it from the server's environment (`CAIRN_RDR1_SAVE_KEY` for `rdr1`, `CAIRN_RDR2_SAVE_KEY` for `rdr2`). The `rdr2` format stores names only as hashes, so its facts are written with the game's own names (`mission:wnt1`, `found:bone_02`) and hashed when compared; `found:0x91377ff2` gives a hash directly where the name isn't known. A fact can tick one checklist entry and one marker (the same thing, listed and on the map, such as a treasure hunt rank and its pin), but not two entries or two markers. Save links on markers belong to the pack: when a player has edited a marker file, an update still brings the bundled `save:` links to their copies of the bundled markers. Without it, the UI says that import is not set up.
+
+## Inventory (local only)
+
+`<mode>/inventory.local.json` adds an Inventory tab listing what the last imported save holds.
+It is never committed, counted or backed up.
+
+```json
+{"groups": [{"id": "bag", "name": {"en": "Bag", "pt-BR": "Bolsa"}}],
+ "places": {"0000000a": {"id": "bag", "label": "Bag", "group": "bag"}},
+ "items": {"0000000b": {"name": "Example", "group": "bag", "pinned": false, "icon": "animals/example"}}}
+```
+
+Keys of `places` and `items` are the save's hashes, 8 lowercase hex digits. A row goes to its
+place's `group`, else its item's, else the last group; `pinned` makes the item's group win.
+Items without a name are only counted. `icon` is a key of `icons.local.json`.
+
+In a guide file, an ingredient's `save` (`"0x0000000B"`) shows where the save holds it, and a
+group's `deposit` (a place `id`) counts what is held there as delivered, without marking it.

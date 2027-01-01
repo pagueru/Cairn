@@ -59,14 +59,19 @@ skyrim  The Elder Scrolls V: Skyrim saves (.ess; Special Edition, and the older
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import struct
 import zlib
 from typing import Callable
 
+from . import inventory
+
 MAX_SAVE_BYTES = 2 * 1024 * 1024
 TICKED_KEPT = 1000  # how many newly ticked keys an import remembers for the panel
+
+log = logging.getLogger(__name__)
 
 
 class SaveError(ValueError):
@@ -228,6 +233,7 @@ def joaat(text: str) -> int:
 RDR2_MISSIONS = joaat("missions")  # the field holding the mission list
 # One item the player carries (struct and field names are hashes; their names aren't known).
 RDR2_INVENTORY_ITEM, RDR2_ITEM, RDR2_COUNT = 0x8CE2CF3F, 0xF50C1B43, 0x02B6478E
+RDR2_PLACE = 0x72F3252E  # where that item is (a slot's name hash)
 # Collectable records: a "key" (the collectable's name hash) and one of "found" (bool),
 # "state" (enum) or "foundCount". These field names hash case-sensitively.
 RDR2_KEY, RDR2_FOUND, RDR2_STATE, RDR2_FOUND_COUNT = 0xE9806307, 0x66593D26, 0x77A848C7, 0xD0D66478
@@ -420,6 +426,25 @@ def rdr2_inventory(data: bytes, key: bytes) -> dict[int, int]:
         return items
     except (struct.error, KeyError) as e:
         raise SaveError("the save file is damaged or incomplete") from e
+
+
+def rdr2_inventory_places(data: bytes, key: bytes) -> list[tuple[int, int, int]]:
+    """(item name hash, place hash, count) for everything the save's inventory lists: carried,
+    stored with someone, worn or fitted. The place field says which."""
+    pso = _Pso(data, key)
+    try:
+        fields = {f[0]: f[2] for f in pso.structs[RDR2_INVENTORY_ITEM][1]}
+        item_at, place_at, count_at = fields[RDR2_ITEM], fields[RDR2_PLACE], fields[RDR2_COUNT]
+        held: dict[tuple[int, int], int] = {}
+        for start in pso.records(RDR2_INVENTORY_ITEM):
+            (item,) = struct.unpack_from(">I", pso.p, start + item_at)
+            (place,) = struct.unpack_from(">I", pso.p, start + place_at)
+            (n,) = struct.unpack_from(">Q", pso.p, start + count_at)
+            if n:
+                held[item, place] = held.get((item, place), 0) + n
+        return [(item, place, n) for (item, place), n in held.items()]
+    except (struct.error, KeyError) as e:
+        raise SaveError("the save's inventory can't be read") from e
 
 
 def rdr2_collectables(data: bytes, key: bytes) -> dict[int, int]:
@@ -678,7 +703,10 @@ def rdr2_stat_goals(data: bytes, key: bytes) -> set[str]:
 
 def rdr2_facts(data: bytes, key: bytes, name: str = "") -> set[str]:
     facts = {f"mission:0x{h:08x}" for h, state in rdr2_missions(data, key).items() if state >= RDR2_DONE}
-    facts |= {f"item:0x{h:08x}" for h in rdr2_inventory(data, key)}
+    try:
+        facts |= {f"item:0x{h:08x}" for h in rdr2_inventory(data, key)}
+    except SaveError as exc:  # the other marks still import
+        log.warning("inventory not read: %s", exc)
     facts |= {f"found:0x{h:08x}" for h in rdr2_collectables(data, key)}
     facts |= {f"flag:0x{h:08x}" for h in rdr2_flags(data, key)}
     facts |= {f"compendium:0x{h:08x}" for h in rdr2_compendium(data, key)}
@@ -1131,6 +1159,10 @@ def max_bytes(fmt: str | None) -> int:
     return MAX_BYTES.get(fmt or "", MAX_SAVE_BYTES)
 # Formats whose files say when they were saved: data -> naive local datetime or None.
 SAVED_AT: dict[str, Callable[[bytes], object]] = {"rdr2": rdr2_saved_at}
+# Formats whose saves list an inventory by place, for the Inventory tab.
+INVENTORY_READERS: dict[str, tuple[Callable[[bytes, bytes], list], Callable[[], bytes | None]]] = {
+    "rdr2": (rdr2_inventory_places, rdr2_key),
+}
 # How a pack's save: value is turned into what the reader produces, where the two differ.
 FACT_KEYS: dict[str, Callable[[str], str]] = {"rdr2": rdr2_fact_key, "skyrim": skyrim_fact_key}
 
@@ -1242,12 +1274,15 @@ def import_save(progress, profile: str, mode, data: bytes, name: str = "", tz_of
         raise SaveError(f"none of this save's progress belongs on this page. {describe(facts, name)} "
                         f"Is it a save for another mode (for example an Undead Nightmare save, RDR2ZOMBIESAVE…)?")
     when: dict[str, str] = {}
+    when_saved = None
     saved = SAVED_AT[fmt](data) if fmt in SAVED_AT else None
     if saved is not None:
         utc = saved + timedelta(minutes=tz_offset if tz_offset is not None and abs(tz_offset) <= 14 * 60 else 0)
         if utc <= datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=1):  # not a clock gone wrong
-            when = dict.fromkeys(keys, utc.strftime("%Y-%m-%dT%H:%M:%SZ"))
+            when_saved = utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+            when = dict.fromkeys(keys, when_saved)
     added = progress.apply_sync(profile, mode, keys, "save", when)
+    _keep_inventory(progress, profile, mode, fmt, data, when_saved)
     items = mode.checklist_items()
     for k in added:
         if k in items:
@@ -1257,6 +1292,22 @@ def import_save(progress, profile: str, mode, data: bytes, name: str = "", tz_of
         "ticked": added[:TICKED_KEPT],  # so the panel can list them after a reload
     }))
     return {"found": hits, "linked": len(linked), "added": added}
+
+
+def _keep_inventory(progress, profile: str, mode, fmt: str, data: bytes, saved_at: str | None) -> None:
+    """Replaces the profile's stored inventory with this save's. It never stops an import: an
+    inventory that can't be read clears the old one, which would pass for current."""
+    import json
+
+    if fmt not in INVENTORY_READERS:
+        return
+    reader, key_for = INVENTORY_READERS[fmt]
+    try:
+        value = json.dumps({"saved_at": saved_at, "rows": reader(data, key_for())}, separators=(",", ":"))
+    except Exception as exc:  # noqa: BLE001 - a damaged inventory must not lose the marks
+        log.warning("inventory not read: %s", exc)
+        value = ""
+    progress.set_setting(profile, mode, inventory.SETTING, value)
 
 
 def read_facts(fmt: str, data: bytes, name: str = "") -> set[str]:

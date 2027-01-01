@@ -20,6 +20,8 @@ from fastapi.testclient import TestClient
 
 from cairn.app import create_app
 from cairn.auth import AuthStore
+from cairn import saves
+from cairn.saves import joaat
 from cairn.i18n import known_fields
 from cairn.packs import PackError, PackStore, load_game, seed_packs
 
@@ -661,6 +663,97 @@ def test_guide_js_checks_pass():
     script = Path(__file__).resolve().parent / "guide_check.mjs"
     done = subprocess.run(["node", str(script)], capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+# ---- save inventory ----
+
+def _inventory_app(tmp_path, monkeypatch, local: bool = True):
+    key = bytes(range(32))
+    monkeypatch.setenv("CAIRN_RDR2_SAVE_KEY", key.hex())
+    root = tmp_path / "packs"
+    write_game(root, game={"format": 1, "id": "valley", "name": "Valley", "platforms": {"save": {"format": "rdr2"}}},
+               modes={"main": ({"id": "main", "name": "Main"}, {})},
+               checklists={"main": {"story": {"name": "Story", "sections": [
+                   {"id": "one", "name": "One", "items": [{"id": "m", "name": "Move in", "save": "mission:aaa"}]}]}}})
+    mode = root / "valley" / "main"
+    if local:
+        (mode.parent / "assets").mkdir(exist_ok=True)
+        (mode.parent / "assets" / "hare.png").write_bytes(b"png")
+        (mode / "icons.local.json").write_text(json.dumps({"animals/hare": "hare.png"}))
+        (mode / "inventory.local.json").write_text(json.dumps({
+            "groups": [{"id": "bag", "name": {"en": "Bag", "pt-BR": "Bolsa"}}, {"id": "store", "name": "Store"},
+                       {"id": "papers", "name": "Papers"}, {"id": "empty", "name": "Empty"}],
+            "places": {"409f50cb": {"id": "bag", "label": "Bag", "group": "bag"},
+                       "00000002": {"id": "store", "label": "Stored", "group": "store"}},
+            "items": {f"{joaat('pelt'):08x}": {"name": "Hare pelt", "icon": "animals/hare"},
+                      f"{joaat('note'):08x}": {"name": "Note", "group": "papers", "pinned": True}},
+        }))
+    app = create_app(root, tmp_path / "cairn.db", access_profiles="ann@example.com=ann")
+    return TestClient(app), key
+
+
+def test_save_inventory_is_kept_per_profile_and_replaced(tmp_path, monkeypatch):
+    c, key = _inventory_app(tmp_path, monkeypatch)
+    ann = {"Cf-Access-Authenticated-User-Email": "ann@example.com"}
+    owner = {"Cf-Access-Authenticated-User-Email": "owner@example.com"}
+    assert c.get(BASE, headers=ann).json()["inventory"] is True
+    assert c.get(BASE + "/inventory", headers=ann).json()["imported"] is False
+    save = make_rdr2_save(key, {"aaa": 2}, items={"pelt": (2, 2), "note": 1, "mystery": 4, "other": 1})
+    r = c.post(BASE + "/sync/save", content=save, headers=ann)
+    assert r.status_code == 200, r.text
+    got = c.get(BASE + "/inventory", headers=ann).json()
+    assert got["imported"] is True and got["saved_at"] is None or got["saved_at"].endswith("Z")
+    assert [(g["id"], g["rows"]) for g in got["groups"]] == [
+        ("store", [{"name": "Hare pelt", "qty": 2, "icon": "/api/games/valley/assets/hare.png"}]),
+        ("papers", [{"name": "Note", "qty": 1, "icon": None}]),
+    ]
+    assert got["unknown"] == 2
+    assert got["holdings"][f"{joaat('pelt'):08x}"] == {"store": 2}
+    assert got["places"] == {"bag": "Bag", "store": "Stored"}
+    assert c.get(BASE + "/inventory", headers=owner).json()["imported"] is False
+    # The next import replaces it; nothing of it counts as progress or goes into a backup.
+    save = make_rdr2_save(key, {"aaa": 2}, items={"pelt": 1})
+    r = c.post(BASE + "/sync/save", content=save, headers=ann)
+    assert r.status_code == 200, r.text
+    got = c.get(BASE + "/inventory", headers=ann).json()
+    assert [g["id"] for g in got["groups"]] == ["bag"] and got["unknown"] == 0
+    assert "save_inventory" not in c.get("/api/backup", headers=ann).text
+
+
+def test_unreadable_inventory_does_not_stop_the_import(tmp_path, monkeypatch):
+    c, key = _inventory_app(tmp_path, monkeypatch)
+    ann = {"Cf-Access-Authenticated-User-Email": "ann@example.com"}
+
+    def broken(data, key):
+        raise saves.SaveError("no inventory here")
+
+    monkeypatch.setattr(saves, "rdr2_inventory", broken)
+    monkeypatch.setitem(saves.INVENTORY_READERS, "rdr2", (broken, saves.rdr2_key))
+    r = c.post(BASE + "/sync/save", content=make_rdr2_save(key, {"aaa": 2}), headers=ann)
+    assert r.status_code == 200 and r.json()["added"] == ["check:story/m"]
+    assert c.get(BASE + "/inventory", headers=ann).json()["imported"] is False
+
+
+def test_inventory_needs_the_local_file(tmp_path, monkeypatch):
+    c, _key = _inventory_app(tmp_path, monkeypatch, local=False)
+    ann = {"Cf-Access-Authenticated-User-Email": "ann@example.com"}
+    assert c.get(BASE, headers=ann).json()["inventory"] is False
+    assert c.get(BASE + "/inventory", headers=ann).status_code == 404
+
+
+def test_guide_keeps_the_save_item_and_deposit_place(tmp_path, packs):
+    checklists = packs / "valley" / "main" / "checklists"
+    (checklists / "story.guide.local.json").write_text(json.dumps({
+        "groups": [{"id": "kit", "title": "Kit", "items": ["move-in"], "deposit": "store"}],
+        "items": {"move-in": {"ingredients": [
+            {"id": "pelt", "name": "Pelt", "save": "0xC24749A2"},
+            {"id": "bad", "name": "Bad", "save": "nope"},
+        ]}},
+    }), encoding="utf-8")
+    c = TestClient(create_app(packs, tmp_path / "cairn.db"))
+    got = c.get(BASE + "/guides/story/move-in").json()
+    assert got["group"]["deposit"] == "store"
+    assert [i.get("save") for i in got["entry"]["ingredients"]] == ["c24749a2", None]
 
 
 # ---- progress ----
@@ -1918,7 +2011,8 @@ def make_rdr2_save(key: bytes, missions: dict[str, int], title: str = "(Autosave
     for i, (name, count) in enumerate((items or {}).items()):
         rec = bytearray(48)
         struct.pack_into(">QI", rec, 8, i + 1, 0)
-        struct.pack_into(">II", rec, 24, name if isinstance(name, int) else joaat(name), 0x409F50CB)
+        count, place = count if isinstance(count, tuple) else (count, 0x409F50CB)
+        struct.pack_into(">II", rec, 24, name if isinstance(name, int) else joaat(name), place)
         struct.pack_into(">Q", rec, 40, count)
         carried += bytes(rec)
     found = b"".join(struct.pack(">II", k if isinstance(k, int) else joaat(k), v)

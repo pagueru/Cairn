@@ -1,0 +1,97 @@
+"""The inventory read from the last imported save, named and grouped for the Inventory tab.
+
+Item names, places and groups come from the mode's local-only inventory.local.json; without
+that file there is no tab. Nothing here counts as progress or goes into a backup.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+FILE = "inventory.local.json"
+SETTING = "save_inventory"  # not a backup setting: the next import brings it back
+
+
+def _text(value: Any) -> str | dict[str, str] | None:
+    """A plain string, or {language: string} for the page to pick from."""
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    if isinstance(value, dict):
+        out = {k: v.strip() for k, v in value.items() if isinstance(v, str) and v.strip()}
+        return out or None
+    return None
+
+
+def _table(data: dict, field: str) -> dict[str, dict]:
+    raw = data.get(field)
+    return {k.lower(): v for k, v in raw.items() if isinstance(v, dict)} if isinstance(raw, dict) else {}
+
+
+def load(mode) -> dict[str, Any] | None:
+    """The mode's inventory.local.json; None when it is missing or broken."""
+    path = mode.path / FILE
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError) as e:
+        log.warning("%s: %s; ignored", path, e)
+        return None
+    if not isinstance(data, dict):
+        log.warning("%s: must be an object; ignored", path)
+        return None
+    groups = [g for g in data.get("groups") or [] if isinstance(g, dict) and isinstance(g.get("id"), str)]
+    return {"groups": groups, "places": _table(data, "places"), "items": _table(data, "items")}
+
+
+def view(local: dict[str, Any], stored: str | None, icons: dict[str, str]) -> dict[str, Any]:
+    """What the page shows: rows by group in the file's order, the count of unnamed items and,
+    for the item guide, how many of each item each place holds.
+
+    An item's own group wins over its place's only when marked "pinned" (documents carried in
+    the bag); otherwise the place's group, then the item's, then the last group.
+    """
+    places = local["places"]
+    out: dict[str, Any] = {
+        "imported": False, "saved_at": None, "groups": [], "unknown": 0, "holdings": {},
+        "places": {p["id"]: _text(p.get("label")) or p["id"] for p in places.values() if isinstance(p.get("id"), str)},
+    }
+    try:
+        data = json.loads(stored) if stored else None
+        rows = [(f"{int(i):08x}", f"{int(p):08x}", int(n)) for i, p, n in data["rows"]] if data else None
+    except (ValueError, TypeError, KeyError, RecursionError):
+        rows = None
+    if rows is None:
+        return out
+    out["imported"], out["saved_at"] = True, data.get("saved_at")
+    order = [g["id"] for g in local["groups"]]
+    found: dict[str, dict[tuple, dict]] = {}
+    unknown: set[str] = set()
+    for item_hash, place_hash, qty in rows:
+        place = places.get(place_hash) or {}
+        held = out["holdings"].setdefault(item_hash, {})
+        place_id = place.get("id") if isinstance(place.get("id"), str) else "elsewhere"
+        held[place_id] = held.get(place_id, 0) + qty
+        item = local["items"].get(item_hash) or {}
+        name = _text(item.get("name"))
+        if name is None:
+            unknown.add(item_hash)
+            continue
+        first, second = (item, place) if item.get("pinned") else (place, item)
+        group = first.get("group") or second.get("group")
+        if group not in order:
+            group = order[-1] if order else None
+        icon = icons.get(item.get("icon")) if isinstance(item.get("icon"), str) else None
+        key = (json.dumps(name, sort_keys=True), icon)  # one row for same-named variants
+        row = found.setdefault(group, {}).setdefault(key, {"name": name, "qty": 0, "icon": icon})
+        row["qty"] += qty
+    out["groups"] = [
+        {"id": g["id"], "name": _text(g.get("name")) or g["id"], "rows": list(found[g["id"]].values())}
+        for g in local["groups"] if g["id"] in found
+    ]
+    out["unknown"] = len(unknown)
+    return out
