@@ -1,19 +1,18 @@
 // The map's sidebar: species on the map, what to show, and one switch per category.
 import { el } from "./dom.js";
 import { t, ICONS, ICON_DOT, whereGroups, whereGroupShown } from "./legacy.js";
-import { mount as mountList } from "./list.js";
+import { mount as mountList, serverCount } from "./list.js";
 import { completable, pinSvg, setIcons } from "./map/pins.js";
 import { loadPrefs } from "./prefs.js";
 
-// What the row says: what is left, or the total. A category with a list counts its entries.
-function quantity(view, category, onlyMissing) {
-  const list = view.checklists.find((l) => l.id === category.list);
-  const things = list
-    ? list.sections.flatMap((s) => (s.hidden ? [] : s.items.filter((item) => !item.hidden)))
-    : [...new Map(view.markers.filter((m) => m.category === category.id).map((m) => [m.doneKey, m])).values()];
-  if (!completable(category) || !onlyMissing) return String(things.length);
-  const left = things.filter((thing) => !thing.done).length;
-  return left || !things.length ? String(left) : t("complete");
+// What the row says: what is left, or the total, closed regions included.
+function quantity({ view, summary, onlyMissing }, category) {
+  if (!completable(category)) {
+    return String(new Set(view.markers.filter((m) => m.category === category.id).map((m) => m.doneKey)).size);
+  }
+  const { done, total } = serverCount(summary, category);
+  if (!onlyMissing) return String(total);
+  return total && done >= total ? t("complete") : String(total - done);
 }
 
 function segmented(options, current, pick) {
@@ -98,17 +97,17 @@ export function mount(root, ctx) {
       }) : null);
   }
 
-  function categoryRow(category, { view, layers, onlyMissing }) {
+  function categoryRow(category, state) {
     const pin = el("span", { class: "filters-pin" });
     pin.innerHTML = pinSvg(category, false); // fixed markup and a checked colour, no pack text
-    const on = layers.has(category.id);
+    const on = state.layers.has(category.id);
     return el("li", { class: "filters-row" },
       pin,
       el("button", {
         type: "button", class: "filters-name", "data-name": category.id, "data-focus": `name:${category.id}`,
         onclick: (e) => ctx.openPanel({ type: "list", category: category.id }, e.currentTarget),
       }, category.name),
-      el("span", { class: "muted", "data-count": category.id }, quantity(view, category, onlyMissing)),
+      el("span", { class: "muted", "data-count": category.id }, quantity(state, category)),
       el("button", {
         type: "button", role: "switch", class: "filters-switch", "aria-checked": String(on), "aria-label": category.name,
         "data-layer": category.id, "data-focus": `layer:${category.id}`, onclick: () => setLayers([category.id], !on),
@@ -155,5 +154,5 @@ export function mount(root, ctx) {
   draw();
   // The search box belongs to a front mounted after this one.
   queueMicrotask(draw);
-  store.subscribe(["view", "layers", "onlyMissing", "species", "speciesMode", "speciesGroups", "areas"], draw);
+  store.subscribe(["view", "layers", "onlyMissing", "species", "speciesMode", "speciesGroups", "areas", "summary"], draw);
 }
