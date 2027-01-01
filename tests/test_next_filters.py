@@ -20,7 +20,7 @@ def _expose(route) -> None:  # noqa: ANN001
 
 def _open(page: Page, site: str) -> None:
     """Open the app with its ctx on window, so tests can spy on other fronts' actions."""
-    page.route("**/next/js/main.js", _expose)
+    page.route("**/next/js/main.js*", _expose)
     open_next(page, site)
 
 

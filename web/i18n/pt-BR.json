@@ -357,5 +357,9 @@
   "Read by Cairn: {date}": "Lido pelo Cairn: {date}",
   "The save was imported, but the page could not be refreshed: {error}": "O save foi importado, mas não foi possível atualizar a página: {error}",
   "{n} of them has no date: it counts other entries.": "{n} deles não tem data: conta outras entradas.",
-  "{n} of them have no date: they count other entries.": "{n} deles não têm data: contam outras entradas."
+  "{n} of them have no date: they count other entries.": "{n} deles não têm data: contam outras entradas.",
+  "Show all": "Mostrar todos",
+  "Show none": "Ocultar todos",
+  "Search items…": "Buscar itens…",
+  "This page is out of date. Reload it and try again.": "Esta página está desatualizada. Recarregue e tente de novo."
 }

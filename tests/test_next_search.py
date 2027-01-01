@@ -62,8 +62,8 @@ def start(page: Page, site: str) -> None:
         body = response.text().replace(call, "    window.testMap = map;\n" + call)
         route.fulfill(response=response, body=body)
 
-    page.route("**/next/js/main.js", expose)
-    page.route("**/next/js/map/map.js", expose_map)
+    page.route("**/next/js/main.js*", expose)
+    page.route("**/next/js/map/map.js*", expose_map)
     open_next(page, site)
     page.wait_for_function("() => { const s = testCtx.store.get(); return s.areas && s.guides }")
 

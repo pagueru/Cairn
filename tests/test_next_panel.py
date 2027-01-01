@@ -83,7 +83,7 @@ def _open(page, site: str, *, guides: bool = True) -> None:
                                      "  window.testCtx = ctx;\n  for (const [selector, mount] of fronts)")
         route.fulfill(response=answer, body=body)
 
-    page.route("**/next/js/main.js", expose)
+    page.route("**/next/js/main.js*", expose)
     open_next(page, site)
     page.wait_for_function(
         "guides => { const s = testCtx.store.get(); return s.inventory && s.areas && (guides ? s.guides : s.guidesError) }",

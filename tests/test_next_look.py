@@ -75,7 +75,7 @@ def _open(page: Page, site: str) -> None:
     # legacy.js comes from another front; until it is here, the probe stands in for it.
     if not LEGACY.exists():
         page.route(
-            "**/next/js/legacy.js",
+            "**/next/js/legacy.js*",
             lambda route: route.fulfill(
                 content_type="text/javascript", body="export const t = globalThis.t;"
             ),

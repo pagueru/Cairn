@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import logging
 import math
@@ -169,7 +170,7 @@ class NoteIn(BaseModel):
 
 class SettingsIn(BaseModel):
     reveal: str | None = None
-    delivered: dict[str, dict[str, int]] | None = None  # replaces the whole map
+    delivered: dict[str, dict[str, int]] | None = None  # the whole map: refused
     deliver: dict[str, dict[str, int]] | None = None  # only these counts; zero removes one
 
 
@@ -1038,14 +1039,14 @@ def create_app(
         mode = get_mode(game_id, mode_id)
         profile = user.profile
         out: dict[str, Any] = {}
+        # Only a tab from before an upgrade sends this, and its whole map would undo newer counts.
+        if body.delivered is not None:
+            raise HTTPException(409, "This page is out of date. Reload it and try again.")
         if body.reveal is not None:
             if body.reveal not in mode.spoiler_ids():
                 raise HTTPException(400, f"unknown spoiler level {body.reveal!r}")
             progress.set_setting(profile, mode, "reveal", body.reveal)
             out["reveal"] = progress.reveal(profile, mode)
-        if body.delivered is not None:
-            out["delivered"] = validate_delivered(mode, body.delivered)
-            progress.set_delivered(profile, mode, out["delivered"])
         if body.deliver is not None:
             validate_delivered(mode, body.deliver)
             try:
@@ -1246,9 +1247,30 @@ def create_app(
         except LookupError:
             raise HTTPException(404, "no such marker")
 
+    def index_html() -> str:
+        """The page with ?v=<hash of every file it loads> on their URLs: a CDN that replaces
+        no-cache with a max-age (Cloudflare does, for .js and .css) would otherwise mix old
+        files into a new page."""
+        modules = sorted((web_dir / "next" / "js").rglob("*.js"))
+        files = sorted(p for p in (web_dir / "next").rglob("*") if p.is_file())
+        files += [web_dir / name for name in (
+            "icons.js", "i18n.js", "where.js", "themes.js", "guide.js",
+            "vendor/leaflet/leaflet.css", "vendor/leaflet/leaflet.js")]
+        digest = hashlib.sha256()
+        for path in files:
+            digest.update(path.relative_to(web_dir).as_posix().encode() + b"\0" + path.read_bytes())
+        v = digest.hexdigest()[:12]
+        html = (web_dir / "next" / "index.html").read_text(encoding="utf-8")
+        html = re.sub(r'((?:href|src)="/[^"?]+\.(?:js|css))"', rf'\1?v={v}"', html)
+        # Modules import each other by relative path; the map versions those without touching them.
+        urls = ["/" + p.relative_to(web_dir).as_posix() for p in modules]
+        imports = json.dumps({"imports": {url: f"{url}?v={v}" for url in urls}})
+        return html.replace('<script type="module"',
+                            f'<script type="importmap">{imports}</script>\n  <script type="module"', 1)
+
     @app.get("/")
     def index() -> HTMLResponse:
-        return HTMLResponse((web_dir / "next" / "index.html").read_text(encoding="utf-8"))
+        return HTMLResponse(index_html())
 
     # Where the UI was served while it was being built; the browser keeps the #game/mode.
     @app.get("/next")

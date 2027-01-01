@@ -180,7 +180,7 @@ def _spy_ctx(page: Page) -> None:
         head = "export function mount(root, ctx) {"
         route.fulfill(content_type="text/javascript", body=source.replace(head, head + " window.testCtx = ctx;"))
 
-    page.route("**/js/views/collection.js", serve)
+    page.route("**/js/views/collection.js*", serve)
 
 
 def _bag(page: Page) -> list[str]:
