@@ -1116,7 +1116,8 @@ def create_app(
         if not can_sync(mode):
             raise HTTPException(400, "this mode has no Steam achievements to sync")
         if not steam_key:
-            raise HTTPException(400, "Steam sync is not set up on the server: set STEAM_API_KEY")
+            log.warning("Steam sync requested but STEAM_API_KEY is not set")
+            raise HTTPException(400, "Steam sync is not turned on for this server. Whoever runs it can turn it on.")
         steam_id = user.steam_id
         if not steam_id:
             raise HTTPException(400, "link a Steam ID first")

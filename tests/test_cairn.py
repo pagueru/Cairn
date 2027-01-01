@@ -326,6 +326,15 @@ def test_ids_must_match_directories(tmp_path):
         load_game(d)
 
 
+def test_translation_of_the_rdr2_sources_ships_with_the_pack():
+    mode = load_game(REPO_PACKS / "rdr2").modes["story"]
+    shipped = json.loads((mode.path / "i18n" / "pt-BR.json").read_text(encoding="utf-8"))
+    known = known_fields(mode)
+    assert all("name" in known.get(key, set()) for key in shipped)
+    steam = shipped["source:https://store.steampowered.com/app/1174180/"]["name"]
+    assert "pertencem à Rockstar Games" in steam
+
+
 # ---- translations ----
 
 def test_translation_local_file_wins_field_by_field(client, packs):
@@ -1340,7 +1349,8 @@ def test_sync_needs_key_steam_id_and_linked_achievements(tmp_path, steam_app):
     assert "link a Steam ID" in c.post(BASE + "/sync/steam").json()["detail"]
     no_key = TestClient(create_app(tmp_path / "packs", tmp_path / "c2.db", steam_key="", sync_hours=0))
     no_key.put("/api/profile", json={"steam_id": STEAM_ID})
-    assert "STEAM_API_KEY" in no_key.post(BASE + "/sync/steam").json()["detail"]
+    detail = no_key.post(BASE + "/sync/steam").json()["detail"]
+    assert "not turned on" in detail and "STEAM_API_KEY" not in detail
     assert c.get("/api/config").json()["steam"] is True and no_key.get("/api/config").json()["steam"] is False
 
     # A mode with no linked achievements cannot sync.

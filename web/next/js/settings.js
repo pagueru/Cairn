@@ -114,7 +114,7 @@ export function mount(root, ctx) {
   } }, t("Sync now"));
   const steamRow = el("div", { class: "actions" }, steamInput, link);
   const steamOwn = el("p", { class: "muted" }, t("Syncing achievements for your account."));
-  const steamUnset = el("p", { class: "muted" }, t("Steam sync is not set up on the server. Set STEAM_API_KEY in its environment."));
+  const steamUnset = el("p", { class: "muted" }, t("Steam sync is not turned on for this server. Whoever runs it can turn it on."));
   const steamControls = el("div", {}, steamRow, steamOwn, el("div", { class: "actions" }, sync), steamLast, steamTicked, steamNote);
   const steam = section("Steam", steamUnset, steamControls);
 
