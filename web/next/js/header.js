@@ -27,7 +27,6 @@ export function mount(root, ctx) {
     node("div", { id: "search-slot" }),
     saveStatus,
     progress,
-    node("a", { class: "link", href: "/" }, t("Current interface")),
     node("div", { id: "settings-slot" }),
   );
 

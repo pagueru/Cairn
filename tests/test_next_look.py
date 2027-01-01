@@ -107,9 +107,6 @@ def test_header_shows_state_and_has_no_dead_controls(page: Page, site: str) -> N
     )
     assert page.locator("#progress").inner_text() == "4 of 10 (40%)"
     assert page.locator("#save-status").inner_text() == ""
-    link = page.get_by_role("link", name="Current interface")
-    assert link.get_attribute("href") == "/"
-    assert page.request.get(site + "/").ok
 
 
 @pytest.mark.parametrize("accent", ["#e05a4e", "#ffffff"])
@@ -131,7 +128,7 @@ def test_game_header_is_readable_over_a_white_picture(page: Page, site: str, acc
     page.add_style_tag(content=hide)
     shot = base64.b64encode(page.screenshot()).decode()
     ratios = page.evaluate(CONTRAST, {"shot": shot, "boxes": boxes})
-    assert len(ratios) >= 6
+    assert len(ratios) >= 5
     assert [pair for pair in ratios if pair[1] < 4.5] == []
 
 
