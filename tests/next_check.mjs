@@ -237,7 +237,9 @@ assert.deepEqual(closed.markers.map((m) => m.key), ["marker:bones/a", "marker:re
       return { needs: {} };
     }
     if (srv.fail) { srv.fail = false; throw new Error("offline"); }
-    srv.delivered = structuredClone(body.delivered);
+    for (const [item, marks] of Object.entries(body.deliver)) { // as the server merges them
+      srv.delivered[item] = { ...srv.delivered[item], ...marks };
+    }
     return { delivered: structuredClone(srv.delivered) };
   };
   const tab = async () => {

@@ -170,7 +170,8 @@ class NoteIn(BaseModel):
 
 class SettingsIn(BaseModel):
     reveal: str | None = None
-    delivered: dict[str, dict[str, int]] | None = None
+    delivered: dict[str, dict[str, int]] | None = None  # replaces the whole map
+    deliver: dict[str, dict[str, int]] | None = None  # only these counts; zero removes one
 
 
 class OneDriveLinkIn(BaseModel):
@@ -1046,6 +1047,13 @@ def create_app(
         if body.delivered is not None:
             out["delivered"] = validate_delivered(mode, body.delivered)
             progress.set_delivered(profile, mode, out["delivered"])
+        if body.deliver is not None:
+            validate_delivered(mode, body.deliver)
+            try:
+                merged = progress.merge_delivered(profile, mode, body.deliver)
+            except DeliveredError as exc:
+                raise HTTPException(400, str(exc))
+            out["delivered"] = known_delivered(mode, merged)
         if not out:
             raise HTTPException(400, "nothing to save")
         return out

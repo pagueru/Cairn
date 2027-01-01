@@ -111,8 +111,7 @@ export function createProgress({ api, store, modeUrl, onError = () => {}, guideS
     return Boolean(answer);
   }
 
-  // The server replaces the whole map, so each write starts from the server's current one: another
-  // tab's deliveries stay.
+  // Only the changed count is sent and the server merges it, so another tab's deliveries stay.
   async function setDelivered(itemKey, ingredientId, count, qty) {
     const { ref, delivered: previous } = store.get();
     const url = modeUrl();
@@ -124,8 +123,8 @@ export function createProgress({ api, store, modeUrl, onError = () => {}, guideS
     store.set({ delivered: change(previous, count) });
     const write = deliveries.then(async () => {
       try {
-        const { delivered } = await api("GET", `${url}/progress`);
-        return await api("PUT", `${url}/settings`, { delivered: change(delivered || {}, count) });
+        const value = change({}, count)[itemKey]?.[ingredientId] ?? 0; // clamped
+        return await api("PUT", `${url}/settings`, { deliver: { [itemKey]: { [ingredientId]: value } } });
       } catch (err) {
         onError(err);
         return undefined;
