@@ -351,7 +351,7 @@ def test_history_explains_the_entries_without_a_date(crafted: Path, site: str, p
     page.click("#screen-now button:text-is('See the history')")
     history = page.locator("#screen-history")
     expect(history.locator(".chart-head h3")).to_contain_text("3 of")
-    expect(history).to_contain_text("1 of them has no date: it counts other entries.")
+    expect(history).to_contain_text("1 of them has no date: it ticks itself once enough other entries are done.")
 
 
 @pytest.fixture

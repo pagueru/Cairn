@@ -312,6 +312,7 @@ class Mode:
 
     def to_api(self) -> dict[str, Any]:
         game = self.game
+        saved = bool(self.save_items())  # this mode has a save import at all
         return {
             "game": {"id": game.id, "name": game.name, "platforms": game.platforms, "theme": game.theme},
             "id": self.id,
@@ -323,7 +324,11 @@ class Mode:
             "markers": [m.to_api() for m in self.markers.values()],
             "spoilers": self.spoilers,
             "spoiler_areas": self.spoiler_areas,
-            "checklists": [c.to_api() for c in self.checklists.values()],
+            # manual: the save import never ticks anything on this list (nor does Steam or needs).
+            "checklists": [
+                {**c.to_api(), "manual": saved and not any(i.save or i.steam or i.needs for i in c.items())}
+                for c in self.checklists.values()
+            ],
         }
 
 
