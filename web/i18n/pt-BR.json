@@ -469,5 +469,8 @@
   "Back to what's here": "Voltar ao que há aqui",
   "Can be missed": "Dá para perder",
   "{n} more: type more of the name": "Mais {n}: digite mais do nome",
-  "And {n} more in this region.": "E mais {n} nesta região."
+  "And {n} more in this region.": "E mais {n} nesta região.",
+  "Saved by the game: {date}": "Salvo pelo jogo: {date}",
+  "Read by Cairn: {date}": "Lido pelo Cairn: {date}",
+  "The save was imported, but the page could not be refreshed: {error}": "O save foi importado, mas não foi possível atualizar a página: {error}"
 }

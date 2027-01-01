@@ -158,7 +158,11 @@ export function mount(root, ctx) {
   } }, t("Install Cairn as an app"));
   const app = el("section", {}, install);
   app.hidden = true;
-  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); prompt = e; app.hidden = false; });
+  // Offered only while the page links a manifest: until the swap, /next/ does not.
+  window.addEventListener("beforeinstallprompt", (e) => {
+    if (!document.querySelector('link[rel="manifest"]')) return;
+    e.preventDefault(); prompt = e; app.hidden = false;
+  });
   window.addEventListener("appinstalled", () => { app.hidden = true; prompt = null; });
 
   const email = el("span");

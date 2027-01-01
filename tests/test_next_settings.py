@@ -249,13 +249,12 @@ def test_account_shows_email_and_sign_out(page: Page, site: str) -> None:  # noq
     expect(sign_out).to_have_attribute("href", "/cdn-cgi/access/logout")
 
 
-def test_install_only_when_the_browser_offers_it(page: Page, site: str) -> None:  # noqa: F811
+def test_install_waits_for_the_swap(page: Page, site: str) -> None:  # noqa: F811
     open_next(page, site)
     open_settings(page)
-    button = page.get_by_role("button", name=re.compile("Install Cairn"))
-    expect(button).to_be_hidden()
+    assert page.locator('link[rel="manifest"]').count() == 0
     page.evaluate("window.dispatchEvent(new Event('beforeinstallprompt', { cancelable: true }))")
-    expect(button).to_be_visible()
+    expect(page.get_by_role("button", name=re.compile("Install Cairn"))).to_be_hidden()
 
 
 @pytest.mark.parametrize("width", [1100, 960])
@@ -358,3 +357,43 @@ def test_room_for_point_editing(page: Page, site: str) -> None:  # noqa: F811
     slot = page.locator('[role="switch"] + #settings-edit')
     expect(slot).to_be_attached()
     expect(slot).to_be_hidden()
+
+
+def test_a_failed_reload_is_not_a_failed_import(page: Page, site: str) -> None:  # noqa: F811
+    open_next(page, site)
+    open_save(page)
+    page.route("**/progress", lambda route: route.fulfill(status=500, json={"detail": "boom"}))
+    page.locator(SAVE_INPUT).set_input_files(PAYLOAD)
+    dialog = page.locator("#save-dialog")
+    expect(dialog).to_contain_text("The save was imported, but the page could not be refreshed")
+    assert "Import failed" not in dialog.inner_text()
+
+
+@pytest.fixture
+def with_bag(frontier: Path) -> None:  # noqa: F811
+    local = {"groups": [], "places": {}, "items": {}}
+    (frontier / "frontier" / "main" / "inventory.local.json").write_text(json.dumps(local))
+
+
+def test_save_panel_tells_the_two_dates_apart(with_bag: None, page: Page, site: str) -> None:  # noqa: F811
+    assert page.request.post(f"{site}{MODE_API}/sync/save", data=SAVE).ok
+    saved = {"imported": True, "saved_at": "2026-03-04T12:00:00Z", "groups": [], "places": {}}
+    page.route("**/inventory", lambda route: route.fulfill(json=saved))
+    open_next(page, site)
+    open_save(page)
+    dialog = page.locator("#save-dialog")
+    expect(dialog).to_contain_text("Saved by the game: Mar 4, 2026")
+    expect(dialog).to_contain_text("Read by Cairn: ")
+
+
+def test_coming_back_to_the_tab_reloads_once_a_minute(page: Page, site: str) -> None:  # noqa: F811
+    api = f"{site}{MODE_API}/progress"
+    open_next(page, site)
+    back = "document.dispatchEvent(new Event('visibilitychange'))"
+    assert page.request.put(api, data={"item": "marker:bones/rib", "done": True}).ok
+    page.evaluate(back)
+    expect(page.locator("#progress")).to_contain_text("1 of")
+    assert page.request.put(api, data={"item": "marker:bones/skull", "done": True}).ok
+    page.evaluate(back)
+    page.wait_for_timeout(300)
+    expect(page.locator("#progress")).to_contain_text("1 of")

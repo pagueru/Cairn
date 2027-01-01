@@ -93,7 +93,8 @@ export function mount(root, ctx) {
   const status = el("p", { role: "status" });
   const ticked = el("div");
   const drop = el("p", { class: "muted" }, t("Or drop a save anywhere on the page."));
-  body.append(file, el("div", { class: "actions" }, again, browse), status, ticked, drop);
+  const dates = el("div", { class: "muted" });
+  body.append(file, el("div", { class: "actions" }, again, browse), dates, status, ticked, drop);
 
   function render() {
     const { save, language } = ctx.store.get();
@@ -102,6 +103,12 @@ export function mount(root, ctx) {
     const problem = save.problem;
     warning.hidden = !(problem || error);
     const last = save.last_import;
+    const when = (at) => new Date(at).toLocaleString(language || undefined, { dateStyle: "medium", timeStyle: "short" });
+    const saved = ctx.store.get().inventory?.saved_at;
+    dates.replaceChildren(...[
+      saved && t("Saved by the game: {date}", { date: when(saved) }),
+      last?.at && t("Read by Cairn: {date}", { date: when(last.at) }),
+    ].filter(Boolean).map((line) => el("div", {}, line)));
     const record = problem
       ? t("Save import isn't set up yet: {problem}", { problem: tMessage(problem) })
       : last ? t("Last import {when}: {found} done in the save, {added} newly ticked.", {
@@ -145,7 +152,13 @@ export function mount(root, ctx) {
       if (res.status === 401) throw new Error(t("Please sign in."));
       const r = await res.json();
       if (!res.ok) throw new Error(typeof r.detail === "string" ? r.detail : res.statusText);
-      await ctx.reload();
+      // From here the save is in: failing to redraw is not a failed import.
+      try {
+        await ctx.reload();
+      } catch (err) {
+        fail(() => t("The save was imported, but the page could not be refreshed: {error}", { error: tMessage(err.message) }));
+        return true;
+      }
       reading = false;
       nothingNew = !r.added.length;
       render();
@@ -235,7 +248,7 @@ export function mount(root, ctx) {
 
   // A new record (import, reset, restore) outdates what was said about the one before.
   ctx.store.subscribe(["save"], () => { error = null; nothingNew = false; });
-  ctx.store.subscribe(["save", "view"], () => { render(); renderTicked(); });
+  ctx.store.subscribe(["save", "view", "inventory"], () => { render(); renderTicked(); });
   ctx.provide("openSave", () => show(document.activeElement));
   render();
   loadHandle();
