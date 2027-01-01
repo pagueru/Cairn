@@ -93,7 +93,7 @@ export async function mount(root, ctx) {
   // ---------- move and delete ----------
 
   function startMove(marker) {
-    ctx.closePanel();
+    if (ctx.closePanel() === false) return; // the typed note stays
     ctx.go("map");
     moving = { marker, map: ctx.mapView()?.map };
     drawBanner();

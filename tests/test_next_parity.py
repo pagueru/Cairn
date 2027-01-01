@@ -44,3 +44,24 @@ def test_the_closest_points_say_which_way(page, site: str) -> None:
     open_next(page, site)
     near = _sheet(page, site).locator("div:has(> h4:text-is('Closest to here')) li").first
     expect(near).to_have_text(__import__("re").compile(r"(N|NE|E|SE|S|SW|W|NW|here)\s*$"))
+
+
+@pytest.fixture
+def editing(monkeypatch) -> None:
+    monkeypatch.setenv("CAIRN_EDITING", "1")
+
+
+def test_refusing_to_drop_a_note_does_not_start_a_move(editing: None, page, site: str) -> None:
+    open_next(page, site)
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("switch", name="Edit points", include_hidden=True).click()
+    page.keyboard.press("Escape")
+    page.locator(".pin[data-key^='marker:']").first.click()
+    sheet = page.locator(".panel-sheet")
+    sheet.get_by_role("button", name="Add a note").click()
+    sheet.get_by_role("textbox", name="Your note").fill("keep me")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    sheet.get_by_role("button", name="Move", exact=True).click()
+    expect(sheet.get_by_role("textbox", name="Your note")).to_have_value("keep me")
+    expect(page.locator(".edit-banner")).not_to_contain_text("Cancel")
+    expect(page.locator(".edit-banner")).to_contain_text("click the map to add a point")
