@@ -48,3 +48,21 @@ const full = towardsCompletion(view, needs);
 assert.deepEqual(full.items.map((i) => i.name), ["High", "Low", "Free"]);
 assert.deepEqual([full.done, full.total], [1, 6]);
 assert.equal(towardsCompletion({ checklists: view.checklists.slice(0, 2) }, {}), null);
+
+// One entry with needs is enough: the whole list is the road to 100%.
+const mixed = list("mixed", [{ key: "check:mixed/a", name: "A", done: false, needs: {} }, ...items(2, { done: true }), ...items(1)]);
+const road = towardsCompletion({ checklists: [mixed] }, { "check:mixed/a": { have: 0, want: 2 } });
+assert.deepEqual([road.done, road.total, road.items.length], [2, 4, 2]);
+assert.deepEqual(almostDone({ checklists: [mixed], categories: [] }, { checklists: { mixed: count(2, 4) } }), []);
+
+// Things made once come first; a single material held in part is one short.
+const recipe = (key, miss = []) => ({ key, done: false, owned: false, guide: { ingredients: [1] }, miss });
+const all = [recipe("check:ammo/a"), recipe("check:gear/hat"), recipe("check:kit/bag"),
+  recipe("check:ammo/part", [{ have: 9, missing: 1 }]), recipe("check:ammo/none", [{ have: 0, missing: 10 }])];
+const sorted = readyToMake(
+  { all: () => all, missing: (key) => all.find((x) => x.key === key).miss },
+  { view: { checklists: [list("gear", [], { counted: false }), list("ammo", []), list("kit", [])] },
+    guides: { groups: [{ items: ["kit/bag"], deposit: "store" }, { items: ["ammo/a"] }] } },
+);
+assert.deepEqual(sorted.ready.map((r) => r.entity.key), ["check:gear/hat", "check:kit/bag", "check:ammo/a"]);
+assert.deepEqual(sorted.oneShort.map((r) => r.entity.key), ["check:ammo/part"]);

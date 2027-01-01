@@ -13,8 +13,19 @@ export function mount(root, ctx) {
 
   const block = (name, title, note, ...children) => el("section", { "data-block": name },
     el("h2", {}, title), el("p", { class: "muted note" }, note), ...children);
-  const link = (label, screen) => el("p", { class: "more" },
-    el("button", { type: "button", class: "link", onclick: () => ctx.go(screen) }, label));
+  const action = (label, onclick) => el("p", { class: "more" },
+    el("button", { type: "button", class: "link", onclick }, label));
+  const opened = new Set(); // blocks showing all their rows
+
+  // The first `limit` rows, and a link that brings the others into the same block.
+  function capped(name, rows, limit, row) {
+    if (opened.has(name) || rows.length <= limit) return rows.map(row);
+    return [...rows.slice(0, limit).map(row), action(t("See all"), () => {
+      opened.add(name);
+      render(ctx.store.get());
+      root.querySelectorAll(`[data-block="${name}"] .now-row`)[limit]?.focus();
+    })];
+  }
 
   function changed({ history, historyError }) {
     const { at, entries } = changedLately(history);
@@ -26,21 +37,42 @@ export function mount(root, ctx) {
     return block("changed", t("What changed on {date}", { date: formatDate(at, { day: "numeric", month: "long" }) }),
       entries.length === 1 ? t("1 entry done that day") : t("{count} entries done that day", { count: entries.length }),
       ...entries.slice(0, CHANGES).map((entry) => entryRow(ctx, entry, false)),
-      link(t("See the history"), "history"));
+      action(t("See the history"), () => ctx.go("history")));
   }
 
-  function recipeRow({ entity, missing }) {
-    return el("button", { type: "button", class: "now-row recipe", "data-key": entity.key,
+  function recipeRow({ entity, missing }, icons) {
+    const [first] = missing;
+    const name = first && ctx.localText(first.name);
+    return el("button", { type: "button", class: icons ? "now-row recipe iconed" : "now-row recipe", "data-key": entity.key,
       onclick: (e) => ctx.openPanel({ type: "entry", key: entity.key }, e.currentTarget) },
+      icons ? (entity.icon ? el("img", { class: "icon", src: entity.icon, alt: "" }) : el("span")) : null,
       el("span", {}, entity.name,
-        missing.length ? el("span", { class: "muted sub" }, t("Missing {name}", { name: ctx.localText(missing[0].name) })) : null),
+        first ? el("span", { class: "muted sub" }, first.missing > 1
+          ? t("Missing {count} × {name}", { count: first.missing, name })
+          : t("Missing {name}", { name })) : null),
       el("span", { class: "muted" }, entity.group));
   }
 
   function recipes(name, title, note, rows) {
     if (!rows.length) return null;
-    return block(name, title, note, ...rows.slice(0, RECIPES).map(recipeRow),
-      rows.length > RECIPES ? link(t("See all"), "collection") : null);
+    const icons = rows.some(({ entity }) => entity.icon);
+    return block(name, title, note, ...capped(name, rows, RECIPES, (row) => recipeRow(row, icons)));
+  }
+
+  // The two recipe blocks, or why they cannot be worked out. Nothing while it loads.
+  function making({ view, guides, guidesError, inventory, inventoryError }) {
+    if (guidesError || inventoryError) return [block("ready", t("Ready to make"), t("Couldn't load what you can make."))];
+    if (!guides || !inventory) return [];
+    if (!inventory.imported) {
+      if (!ctx.entities.all().some((entity) => entity.guide?.ingredients?.length && !entity.done)) return [];
+      return [block("ready", t("Ready to make"), t("Import your save to see what you can make"),
+        el("button", { type: "button", class: "btn", onclick: () => ctx.openSave() }, t("Import save")))];
+    }
+    const { ready, oneShort } = readyToMake(ctx.entities, { view, guides });
+    return [
+      recipes("ready", t("Ready to make"), t("There is material for each one, but not for all of them together"), ready),
+      recipes("one-short", t("One material short"), t("The next hunt that pays off"), oneShort),
+    ];
   }
 
   function goal(attrs, name, done, total) {
@@ -52,23 +84,23 @@ export function mount(root, ctx) {
 
   function render(state) {
     const { view, summary } = state;
-    const { ready, oneShort } = readyToMake(ctx.entities);
     const close = almostDone(view, summary);
     const full = towardsCompletion(view, summary.needs);
     root.replaceChildren(el("div", { class: "now" },
       el("div", {},
         changed(state),
-        recipes("ready", t("Ready to make"), t("There is material for each one, but not for all of them together"), ready),
-        recipes("one-short", t("One material short"), t("The next hunt that pays off"), oneShort)),
+        making(state)),
       el("div", {},
         close.length ? block("almost", t("Almost done"), t("The collections closest to the end"),
-          ...close.map((c) => goal({ "data-goal": c.id, onclick: () => ctx.go("collection") }, c.name, c.done, c.total))) : null,
+          ...close.map((c) => goal(
+            { "data-goal": `${c.kind === "list" ? "list" : "cat"}:${c.id}`,
+              onclick: () => ctx.openCollection(`${c.kind === "list" ? "list" : "cat"}:${c.id}`) },
+            c.name, c.done, c.total))) : null,
         full?.items.length ? block("full", t("Towards 100%"),
           t("{done} of {total} requirements done. These are the furthest along.", { done: full.done, total: full.total }),
-          ...full.items.slice(0, GOALS).map((item) => goal(
+          ...capped("full", full.items, GOALS, (item) => goal(
             { "data-key": item.key, onclick: (e) => ctx.openPanel({ type: "entry", key: item.key }, e.currentTarget) },
-            item.name, item.have, item.want)),
-          link(t("See all"), "collection")) : null)));
+            item.name, item.have, item.want))) : null)));
   }
   liveScreen(ctx, "now", render);
 }

@@ -7,7 +7,14 @@ export function changedLately(history) {
   return { at: entries[0].at, entries: entries.filter((entry) => day(entry) === day(entries[0])) };
 }
 
-export function readyToMake(entities) {
+// `view` and `guides` say which recipes are made once: those go first.
+export function readyToMake(entities, { view, guides } = {}) {
+  const uncounted = new Set((view?.checklists ?? []).filter((list) => list.counted === false).map((list) => list.id));
+  const deposited = new Set((guides?.groups ?? []).filter((group) => group.deposit).flatMap((group) => group.items));
+  const once = ({ key }) => {
+    const ref = key.slice("check:".length);
+    return uncounted.has(ref.split("/")[0]) || deposited.has(ref);
+  };
   const ready = [];
   const oneShort = [];
   for (const entity of entities.all()) {
@@ -15,18 +22,17 @@ export function readyToMake(entities) {
     if (!size || entity.done || entity.owned) continue;
     const missing = entities.missing(entity.key);
     if (!missing.length) ready.push({ entity, missing });
-    else if (missing.length === 1 && size > 1) oneShort.push({ entity, missing });
+    // A lone material counts once some of it is held.
+    else if (missing.length === 1 && (size > 1 || missing[0].have > 0)) oneShort.push({ entity, missing });
   }
-  return { ready, oneShort };
+  const onceFirst = (a, b) => once(b.entity) - once(a.entity);
+  return { ready: ready.sort(onceFirst), oneShort: oneShort.sort(onceFirst) };
 }
 
 const shownItems = (list) => list.sections.flatMap((section) => (section.hidden ? [] : section.items.filter((i) => !i.hidden)));
 
-// A list mostly made of entries counted from other entries: the road to 100%, not a collection.
-function isRoadmap(list) {
-  const items = shownItems(list);
-  return items.filter((item) => item.needs).length * 2 > items.length;
-}
+// A list with entries counted from other entries is the road to 100%, not a collection.
+const isRoadmap = (list) => shownItems(list).some((item) => item.needs);
 
 export function almostDone(view, summary) {
   const lists = view.checklists
@@ -46,21 +52,19 @@ export function towardsCompletion(view, needs) {
   let total = 0;
   const items = [];
   for (const list of view.checklists) {
-    const roadmap = isRoadmap(list);
-    const counts = shownItems(list).filter((item) => roadmap || item.needs);
+    if (!isRoadmap(list)) continue;
+    const counts = shownItems(list);
     done += counts.filter((item) => item.done).length;
     total += counts.length;
-    if (roadmap) {
-      // What is still closed counts, but is never listed.
-      for (const section of list.sections) total += section.hidden ? section.count : section.items.filter((i) => i.hidden).length;
-    }
+    // What is still closed counts, but is never listed.
+    for (const section of list.sections) total += section.hidden ? section.count : section.items.filter((i) => i.hidden).length;
     for (const item of counts) {
       if (item.done || item.name === undefined) continue;
       const { have, want } = needs?.[item.key] ?? {};
       items.push({ key: item.key, name: item.name, have, want });
     }
   }
-  if (!view.checklists.some((list) => shownItems(list).some((item) => item.needs))) return null;
+  if (!view.checklists.some(isRoadmap)) return null;
   const share = (item) => (item.want ? item.have / item.want : -1);
   return { done, total, items: items.sort((a, b) => share(b) - share(a)) };
 }
