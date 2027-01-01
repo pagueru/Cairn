@@ -1,6 +1,8 @@
 // Builds the page: loads the mode, holds its state and hands every front the same ctx.
 import { api, onSignIn } from "./api.js";
 import { el, notify } from "./dom.js";
+import { createEntities } from "./entity.js";
+import { mount as mountHeader } from "./header.js";
 import { t, applyTheme, guideSetDelivered, savedTheme, setInterface, tMessage } from "./legacy.js";
 import { loadPack, packUrl } from "./pack.js";
 import { loadPrefs, mergeLayers, readPref, savePrefs, writePref } from "./prefs.js";
@@ -10,8 +12,13 @@ import { visiblePack } from "./visible.js";
 
 const SCREEN_KEY = "cairn:next:screen";
 
-// One line per front: [root selector, its mount(root, ctx)].
-const fronts = [];
+// One line per front: [root selector, its mount(root, ctx)]. The header comes first: it makes the
+// slots other fronts fill.
+const fronts = [
+  ["#top", mountHeader],
+];
+
+const STEAM_ART = "https://cdn.cloudflare.steamstatic.com/steam/apps";
 
 const ready = () => { document.documentElement.dataset.ready = "true"; };
 
@@ -42,7 +49,7 @@ async function start() {
     ref, language, config, view: null, reveal: null, found: new Set(), summary: null, sources: {}, save: null,
     steam: null, notes: {}, delivered: {}, hideLater: saved?.hideLater !== false,
     layers: new Set(mergeLayers(saved, pack.categories)), onlyMissing: saved?.onlyMissing !== false,
-    filtersOpen: saved?.filtersOpen !== false, panel: null, screen: "map",
+    filtersOpen: saved?.filtersOpen !== false, panel: null, screen: "map", screens: [{ id: "map", label: t("Map"), order: 0 }],
     inventory: null, inventoryError: false, guides: null, guidesError: false, areas: null, areasError: false,
     history: null, historyError: false, species: new Map(), speciesMode: "points", speciesGroups: {},
   });
@@ -65,8 +72,15 @@ async function start() {
   store.subscribe(["layers", "onlyMissing", "filtersOpen", "hideLater"], (s) => {
     savePrefs({ ...s, layers: [...s.layers], known: s.view.categories.map((c) => c.id) });
   });
-  applyTheme(pack.game.theme || {});
-  if (!savedTheme()) document.documentElement.dataset.look = "game";
+  // The chosen theme, or the game's own colours and art.
+  const applyLook = () => {
+    const root = document.documentElement;
+    applyTheme(pack.game.theme || {});
+    if (savedTheme()) delete root.dataset.look; else root.dataset.look = "game";
+    const app = pack.game.platforms?.steam?.app_id;
+    if (app) root.style.setProperty("--hero", `url("${STEAM_ART}/${encodeURIComponent(app)}/library_hero.jpg")`);
+  };
+  applyLook();
 
   // The secondary data: one failing leaves the others.
   const loadExtra = async (key, path, use = (data) => data) => {
@@ -88,7 +102,11 @@ async function start() {
     api,
     modeUrl,
     entities: null,
-    screens: [{ id: "map", label: t("Map") }],
+    applyLook,
+    // A tab in the header, in `order`.
+    addScreen(screen) {
+      store.set({ screens: [...store.get().screens, screen].sort((a, b) => a.order - b.order) });
+    },
     go(screen) {
       for (const node of document.querySelectorAll('[id^="screen-"]')) node.hidden = node.id !== `screen-${screen}`;
       writePref(SCREEN_KEY, screen);
@@ -118,25 +136,22 @@ async function start() {
     },
   };
 
-  // The single place to connect entity.js:
-  // ctx.entities = createEntities({ ...store.get(), sources: store.get().view.sources, needs: store.get().summary.needs })
-  const buildEntities = () => { ctx.entities = null; };
+  // Text from a local file: a string, or {language: string}.
+  const localText = (value) => (value && typeof value === "object"
+    ? value[language] || value.en || Object.values(value)[0] || "" : value || "");
+  ctx.localText = localText;
+  // Subscribed before any front, so a front that hears one of these keys finds the new entities.
+  const buildEntities = () => {
+    const { view, guides, inventory, notes, sources, summary } = store.get();
+    ctx.entities = createEntities({ view, guides, inventory, notes, sources, needs: summary.needs || {}, text: localText });
+  };
   buildEntities();
-  store.subscribe(["view", "guides", "inventory", "notes", "summary"], buildEntities);
+  store.subscribe(["view", "guides", "inventory", "notes", "sources", "summary"], buildEntities);
 
   for (const [selector, mount] of fronts) mount(document.querySelector(selector), ctx);
 
-  // Stands in for the header's #progress while no front provides one.
-  if (!document.getElementById("progress")) {
-    const node = el("p", { id: "progress" });
-    const show = ({ summary }) => { node.textContent = t("{done} of {total}", summary); };
-    show(store.get());
-    store.subscribe(["summary"], show);
-    document.body.append(node);
-  }
-
   const last = readPref(SCREEN_KEY);
-  ctx.go(ctx.screens.some((s) => s.id === last) ? last : "map");
+  ctx.go(store.get().screens.some((s) => s.id === last) ? last : "map");
   ready();
 
   loadInventory();

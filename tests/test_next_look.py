@@ -21,13 +21,13 @@ MOUNT = """async () => {
   const { mount } = await import("/next/js/header.js");
   const store = createStore({
     screen: "map", language: "en", summary: { done: 3, total: 10 },
+    screens: [{ id: "map", label: "Map" }, { id: "now", label: "Now" }],
     save: { last_import: { at: "2026-12-30T18:00:00Z" } },
   });
   const went = [];
   const root = document.querySelector("#top");
   root.replaceChildren();
-  mount(root, { store, screens: [{ id: "map", label: "Map" }, { id: "now", label: "Now" }],
-    go: (screen) => { went.push(screen); store.set({ screen }); } });
+  mount(root, { store, go: (screen) => { went.push(screen); store.set({ screen }); } });
   window.probe = { store, went };
 }"""
 

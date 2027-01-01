@@ -10,12 +10,15 @@ function node(tag, attrs = {}, text = "") {
 
 export function mount(root, ctx) {
   const nav = node("nav");
-  const tabs = ctx.screens.map(({ id, label }) => {
-    const tab = node("button", { type: "button" }, label);
-    tab.addEventListener("click", () => ctx.go(id));
-    nav.append(tab);
-    return [id, tab];
-  });
+  let tabs = [];
+  function renderTabs({ screens }) {
+    tabs = screens.map(({ id, label }) => {
+      const tab = node("button", { type: "button" }, label);
+      tab.addEventListener("click", () => ctx.go(id));
+      return [id, tab];
+    });
+    nav.replaceChildren(...tabs.map(([, tab]) => tab));
+  }
   const saveStatus = node("div", { id: "save-status" });
   const progress = node("div", { id: "progress" });
   root.replaceChildren(
@@ -38,6 +41,8 @@ export function mount(root, ctx) {
       : "";
     progress.textContent = summary ? t("{done} of {total}", { done: summary.done, total: summary.total }) : "";
   }
+  renderTabs(ctx.store.get());
   render(ctx.store.get());
+  ctx.store.subscribe(["screens"], (state) => { renderTabs(state); render(state); });
   ctx.store.subscribe(["screen", "save", "summary", "language"], render);
 }
