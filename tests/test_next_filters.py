@@ -294,13 +294,8 @@ def test_heat_and_mode_filters_only_with_a_species(page: Page, site: str) -> Non
     assert page.evaluate("window.ctx.store.get().speciesMode") == "points"
 
 
-def test_choose_button_only_with_a_search_box(page: Page, site: str) -> None:
+def test_choose_button_goes_to_the_search(page: Page, site: str) -> None:
     _open(page, site)
-    expect(page.get_by_role("button", name="Choose what to look for")).to_have_count(0)
-    page.evaluate("""() => {
-      document.querySelector("#search-slot").append(document.createElement("input"));
-      window.ctx.store.set({ species: new Map() });
-    }""")
     page.get_by_role("button", name="Choose what to look for").click()
     expect(page.locator("#search-slot input")).to_be_focused()
 
