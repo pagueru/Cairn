@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
 API = "/api/games/frontier/modes/main"
 ANIMALS = 21
+CROWD = 5000
+FEW_HUNDRED = 500
 
 
 @pytest.fixture
@@ -26,11 +28,20 @@ def frontier(base_frontier: Path) -> Path:
     """The test game plus species with points, and a second game with no map."""
     checklists = base_frontier / "frontier" / "main" / "checklists"
     items = [{"id": f"a{n}", "name": f"Animal {n}"} for n in range(ANIMALS)]
+    items.append({"id": "crowd", "name": "Crowd"})
+    items.append({"id": "shy", "name": "Shy", "secret": True})
     animals = {"name": "Animals", "sections": [{"id": "all", "name": "All", "items": items}]}
     (checklists / "animals.yaml").write_text(json.dumps(animals))
     # a0 has two points in the open, one far from them and one inside the closed region.
     points = {f"a{n}": [[-300, 100 + n]] for n in range(ANIMALS)}
     points["a0"] = [[-300, 100], [-310, 110], [-100, 700], [-550, 700]]
+    # Spread over the whole map, clear of the closed region.
+    points["crowd"] = [[-(n % 100) * 6, (n // 100) * 11] for n in range(CROWD)]
+    points["shy"] = [[-300, 300]]
+    assets = base_frontier / "frontier" / "assets"
+    (assets / "crowd.png").write_bytes((assets / "maps" / "plains.png").read_bytes())
+    icons = {"animals/crowd": "crowd.png"}
+    (base_frontier / "frontier" / "main" / "icons.local.json").write_text(json.dumps(icons))
     (checklists / "animals.locations.json").write_text(json.dumps(points))
     section = {"id": "s", "name": "S", "items": [{"id": "q", "name": "Q"}]}
     quest = {"name": "Quests", "sections": [section]}
@@ -213,3 +224,114 @@ def test_a_dot_opens_the_sheet_with_the_spot(page: Page, site: str) -> None:
         "group": None,
         "layer": {"areasLabel": None, "areasSource": None, "note": None},
     }
+
+
+def test_a_count_says_what_is_in_it(page: Page, site: str) -> None:
+    open_next(page, site)
+    page.locator(".cluster").hover()
+    expect(page.locator(".leaflet-tooltip")).to_have_text("3 Bones")
+
+
+def test_pictures_are_only_made_near_the_view(page: Page, site: str) -> None:
+    start(page, site)
+    front(page, "ctx.showSpecies('animals/crowd')")
+    page.wait_for_function(
+        "() => testCtx.store.get().species.get('animals/crowd')?.loading === false"
+    )
+    page.wait_for_timeout(600)  # the zoom that fits the species is still running
+    front(page, "ctx.focusMarker('marker:bones/femur'); ctx.store.set({panel: null})")
+    page.locator("#map .leaflet-control-zoom-in").click()
+    page.wait_for_timeout(600)
+    assert page.locator("#map .leaflet-marker-icon").count() < FEW_HUNDRED
+    assert page.locator("path.species-dot").count() == 0
+    box = page.locator("#map").bounding_box()
+    # A point of the crowd near the middle of the view, four pixels to the unit at zoom 2.
+    centre = page.evaluate("() => testCtx.map.centre()")
+    lat, lng = -306, 495  # one of the crowd's columns
+    page.mouse.click(
+        box["x"] + box["width"] / 2 + (lng - centre["lng"]) * 4,
+        box["y"] + box["height"] / 2 + (centre["lat"] - lat) * 4,
+    )
+    assert page.evaluate("() => testCtx.store.get().panel.key") == "check:animals/crowd"
+
+
+def test_a_done_secret_species_can_be_shown(page: Page, site: str) -> None:
+    start(page, site)
+    front(page, "ctx.showSpecies('animals/shy')")
+    assert page.evaluate("() => testCtx.store.get().species.size") == 0
+    front(page, "await ctx.markDone('check:animals/shy', true); ctx.showSpecies('animals/shy')")
+    expect(page.locator("path.species-dot")).to_have_count(1)
+
+
+def test_limiting_a_remembered_species_keeps_it(page: Page, site: str) -> None:
+    start(page, site)
+    front(page, "ctx.showSpecies('animals/a0')")
+    expect(page.locator("path.species-dot")).to_have_count(3)
+    circle = "{circle: {lat: -300, lng: 100, radius: 50}}"
+    front(page, f"ctx.showSpecies('animals/a0', {{within: {circle}}})")
+    expect(page.locator("path.species-dot")).to_have_count(2)
+    page.reload()
+    expect(page.locator("path.species-dot")).to_have_count(3)
+
+
+def test_mode_filter_is_remembered(page: Page, site: str) -> None:
+    start(page, site)
+    front(page, "ctx.store.set({speciesGroups: {night: false}})")
+    page.evaluate(
+        """() => {
+          const all = JSON.parse(localStorage.getItem('cairn:next:species-modes'));
+          all['frontier/main'].junk = 'x';
+          localStorage.setItem('cairn:next:species-modes', JSON.stringify(all));
+        }"""
+    )
+    page.reload()
+    page.wait_for_selector('html[data-ready="true"]')
+    assert page.evaluate("() => testCtx.store.get().speciesGroups") == {"night": False}
+
+
+def test_restored_species_draw_once(page: Page, site: str) -> None:
+    start(page, site)
+    front(page, "for (const n of [0, 1, 2]) ctx.showSpecies(`animals/a${n}`)")
+    expect(page.locator("path.species-dot")).to_have_count(5)
+    page.add_init_script(
+        """window.loaded = [];
+        let ctx;
+        Object.defineProperty(window, 'testCtx', { get: () => ctx, set(value) {
+          ctx = value;
+          ctx.store.subscribe(['species'], (s) => window.loaded.push(
+            [...s.species.values()].filter((r) => !r.loading).length));
+        } });"""
+    )
+    page.reload()
+    expect(page.locator("path.species-dot")).to_have_count(5)
+    assert page.evaluate("() => [...new Set(window.loaded)]") == [0, 3]
+
+
+def test_a_species_can_be_shown_without_moving_the_map(page: Page, site: str) -> None:
+    start(page, site)
+    view = "() => [testCtx.mapView().zoom, testCtx.map.centre()]"
+    before = page.evaluate(view)
+    front(page, "ctx.showSpecies('animals/a1', {fit: false})")
+    expect(page.locator("path.species-dot")).to_have_count(1)
+    page.wait_for_timeout(600)
+    assert page.evaluate(view) == before
+    front(page, "ctx.showSpecies('animals/a1')")
+    page.wait_for_timeout(600)
+    assert page.evaluate(view) != before
+
+
+def test_a_click_on_a_dot_stays_off_the_map(page: Page, site: str) -> None:
+    # The map itself, to hear what reaches it.
+    def expose(route) -> None:  # noqa: ANN001
+        response = route.fetch()
+        hook = "\nL.Map.addInitHook(function () { window.testMap = this; });"
+        route.fulfill(response=response, body=response.text() + hook)
+
+    page.route("**/vendor/leaflet/leaflet.js", expose)
+    start(page, site)
+    front(page, "ctx.showSpecies('animals/a1')")
+    page.wait_for_timeout(600)
+    page.evaluate("() => { window.clicks = 0; testMap.on('click', () => window.clicks++) }")
+    page.locator("path.species-dot").click()
+    assert page.evaluate("() => testCtx.store.get().panel.key") == "check:animals/a1"
+    assert page.evaluate("() => window.clicks") == 0

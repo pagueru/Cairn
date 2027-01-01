@@ -124,6 +124,13 @@ export function mount(root, ctx) {
     return L.divIcon({ className: "cluster", html: el("span", {}, count), iconSize: [30, 30] });
   }
 
+  // One line per category: "2 Bones".
+  function countByCategory(members) {
+    const counts = new Map();
+    for (const m of members) counts.set(m.category, (counts.get(m.category) || 0) + 1);
+    return el("div", {}, [...counts].map(([id, n]) => el("div", {}, `${n} ${category(id).name}`)));
+  }
+
   function zoomInto(members) {
     const bounds = L.latLngBounds(members.map((m) => [m.lat, m.lng]));
     const fits = map.getBoundsZoom(bounds, false, L.point(80, 80));
@@ -165,7 +172,9 @@ export function mount(root, ctx) {
         want.add(group.key);
         place(group.key, `${zoom}|${members.length}|${members.map((m) => m.key)}`, at, () => L.marker(at, {
           icon: clusterIcon(members.length), keyboard: false,
-        }).on("click", () => zoomInto(members)));
+        })
+          .bindTooltip(() => countByCategory(members), { direction: "top", offset: [0, -14] })
+          .on("click", () => zoomInto(members)));
         continue;
       }
       const { marker } = group.members[0];
