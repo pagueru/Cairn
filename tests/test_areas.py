@@ -111,3 +111,37 @@ def test_hidden_regions_are_neither_counted_nor_answered(client):
 def test_circle_needs_all_of_its_numbers(client):
     assert client.get(f"{BASE}/lives-here?lat=-10&lng=10").status_code == 422
     assert client.get(f"{BASE}/lives-here?lat=nan&lng=10&radius=3").status_code == 422
+
+
+def test_all_guides_come_in_one_answer_with_groups_as_references(client, root):
+    guide = root / "valley" / "main" / "checklists" / "gear.guide.local.json"
+    doc = {**GUIDE, "groups": [*GUIDE["groups"], {"id": "again", "title": "Again", "items": ["bag", "hat"]}]}
+    guide.write_text(json.dumps(doc))
+    data = client.get(f"{BASE}/guides").json()
+    assert data["items"] == {
+        f"gear/{i}": client.get(f"{BASE}/guides/gear/{i}").json()["entry"] for i in ("bag", "hat")
+    }
+    assert data["groups"] == [
+        {"id": "bags", "checklist": "gear", "title": "Bags", "note": None, "deposit": "post",
+         "items": ["gear/bag"]},
+        {"id": "other", "checklist": "gear", "title": "Other", "note": None, "deposit": None,
+         "items": ["gear/hat"]},
+        {"id": "again", "checklist": "gear", "title": "Again", "note": None, "deposit": None,
+         "items": ["gear/bag", "gear/hat"]},
+    ]
+
+
+def test_a_broken_guide_file_leaves_the_other_lists_in_the_batch(tmp_path, root):
+    checklists = root / "valley" / "main" / "checklists"
+    (checklists / "beasts.guide.local.json").write_text(json.dumps({"items": {"deer": {"how": "Track it."}}}))
+    client = TestClient(create_app(root, tmp_path / "cairn.db"))
+    assert sorted(client.get(f"{BASE}/guides").json()["items"]) == ["beasts/deer", "gear/bag", "gear/hat"]
+    (checklists / "gear.guide.local.json").write_text("{not json")
+    data = client.get(f"{BASE}/guides").json()
+    assert (list(data["items"]), data["groups"]) == (["beasts/deer"], [])
+
+
+def test_a_mode_without_guides_has_an_empty_batch(tmp_path, root):
+    (root / "valley" / "main" / "checklists" / "gear.guide.local.json").unlink()
+    client = TestClient(create_app(root, tmp_path / "cairn.db"))
+    assert client.get(f"{BASE}/guides").json() == {"items": {}, "groups": []}
