@@ -132,7 +132,11 @@ button.primary { background: var(--accent); color: var(--on-accent); border-colo
 #inventory .list { max-width: 760px; margin: 0 auto 28px; }
 #inventory h2 { font-size: 18px; margin: 8px 0 4px; }
 #inventory .saved, #inventory .unknown { color: var(--muted); font-size: 13px; }
-#inventory input[type="search"] { width: 100%; min-height: 44px; font-size: 16px; margin: 4px 0 12px; }
+#inventory input[type="search"] {
+  width: 100%; min-height: 44px; font: inherit; font-size: 16px; margin: 4px 0 12px; padding: 8px 12px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+}
+#inventory input[type="search"]:focus { border-color: var(--accent); outline: none; }
 #inventory details { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; }
 #inventory summary { display: flex; justify-content: space-between; gap: 10px; min-height: 44px; align-items: center; padding: 0 12px; cursor: pointer; }
 #inventory .section-name { font-weight: 600; }
@@ -142,7 +146,7 @@ button.primary { background: var(--accent); color: var(--on-accent); border-colo
 #inventory li img { width: 32px; height: 32px; object-fit: contain; }
 #inventory li .name { flex: 1; overflow-wrap: anywhere; }
 .guide-from-save, .guide-held { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
-.guide-from-save { color: var(--accent); }
+.guide-from-save { color: var(--text); }
 #history h2 { font-size: 18px; margin: 8px 0 4px; }
 #history h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 20px 0 6px; }
 #history .count { font-weight: normal; }
