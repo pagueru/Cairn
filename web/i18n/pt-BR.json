@@ -464,5 +464,7 @@
   "and {n} more": "e mais {n}",
   "on the map": "no mapa",
   "{done} of {total} ({percent}%)": "{done} de {total} ({percent}%)",
-  "Discard what you typed?": "Descartar o que você digitou?"
+  "Discard what you typed?": "Descartar o que você digitou?",
+  "Back to what's here": "Voltar ao que há aqui",
+  "Can be missed": "Dá para perder"
 }

@@ -5,6 +5,7 @@ import {
 } from "./legacy.js";
 import { el, safeUrl } from "./dom.js";
 import { backToList, cameFromList } from "./list.js";
+import * as area from "./area.js"; // its way back is optional
 
 const SHEETS = new Set(["point", "entry", "item"]);
 const NEAREST = 5;
@@ -18,6 +19,7 @@ export function mount(root, ctx) {
   let shown = null; // identity of the sheet on screen
   let spots = null; // locations answer of that sheet: { data } or { failed }
   let editing = false;
+  const opened = new Map(); // folded blocks the player opened or closed on this sheet
 
   const identity = (panel) => (panel && SHEETS.has(panel.type)
     ? JSON.stringify([panel.type, panel.key, panel.point?.point ?? null]) : null);
@@ -42,6 +44,19 @@ export function mount(root, ctx) {
     },
     el("span", {}, el("span", {}, name), detail ? el("span", { class: "muted" }, detail) : null),
     side ? el("span", {}, side) : null));
+
+  // A block that folds, and stays as the player left it across redraws.
+  const fold = (id, label, byDefault, cls, ...children) => el("details",
+    { class: cls, open: opened.get(id) ?? byDefault },
+    el("summary", { "data-focus": `fold:${id}`, onclick: (e) => opened.set(id, !e.currentTarget.parentNode.open) }, label),
+    ...children);
+
+  // Where the save holds an item, by the places' own names.
+  function placesOf(hash) {
+    const { inventory } = store.get();
+    return guideHeld(inventory?.holdings, inventory?.places, hash)
+      .map(({ place, qty }) => `${text(inventory.places?.[place]) || t("Elsewhere")}: ${qty}`).join(" · ");
+  }
 
   // How to put a thing on the map, or null when it has no place there.
   function onMap(entity, markerKey) {
@@ -74,13 +89,23 @@ export function mount(root, ctx) {
       || (entity.kind === "marker" && Boolean(category) && (category.tracked !== false || Boolean(category.list)));
   }
 
+  function back() {
+    const state = store.get();
+    if (cameFromList(state)) return button("back", t("Back to list"), () => backToList(ctx), { class: "link sheet-back" });
+    return area.cameFromArea?.(state)
+      ? button("back", t("Back to what's here"), () => area.backToArea(ctx), { class: "link sheet-back" }) : null;
+  }
+
+  // Filled by the editing front; kept across redraws so what it puts there stays.
+  const tools = () => el("div", { class: "sheet-tools", "data-section": "tools", "data-keep": "tools" });
+
   function head(entity, marker) {
     const status = !markable(entity, marker) ? null : entity.done ? t("done") : t("missing");
     const source = entity.done && entity.source
       ? { save: t("marked by the save"), steam: t("marked by Steam") }[entity.source] ?? t("marked by hand") : null;
     const art = entity.icon ? el("img", { class: "sheet-art", src: entity.icon, alt: "" }) : null;
     return el("header", { "data-section": "head" },
-      cameFromList(ctx.store.get()) ? button("back", t("Back to list"), () => backToList(ctx), { class: "link sheet-back" }) : null,
+      back(),
       art,
       el("div", {},
         el("h2", {}, entity.secret ? t("Hidden entry") : entity.name),
@@ -182,17 +207,18 @@ export function mount(root, ctx) {
           },
         });
       const where = ing.where ? entityOf(`${ing.where.checklist}/${ing.where.item}`) : null;
-      // A deposit already counts in `given`.
-      const lacking = !entity.done && given < qty && (Boolean(group?.deposit) || (have ?? 0) < qty - given);
+      const go = onMap(where);
       return el("li", { class: "sheet-ingredient", "data-ingredient": ing.id },
         el("div", {},
           el("span", {}, guideLabel(ing)),
           el("span", { class: "muted" }, [
             have === null ? null : t("You have {n}", { n: have }), t("need {n}", { n: qty }),
             saved ? t("From your save: {count}", { count: saved }) : null,
-          ].filter(Boolean).join(" · "))),
+          ].filter(Boolean).join(" · ")),
+          ing.save && inventory?.imported
+            ? el("span", { class: "muted" }, placesOf(ing.save) || t("Not in your inventory")) : null),
         el("label", {}, control, t("Delivered")),
-        lacking ? mapButton(`where:${ing.id}`, onMap(where), "link") : null);
+        go ? button(`where:${ing.id}`, t("Where to find: {name}", { name: where.name }), go, { class: "link" }) : null);
     });
     return section("materials", t("Materials"), el("ul", {}, rows), groupSum(group, effective, itemKey));
   }
@@ -200,16 +226,25 @@ export function mount(root, ctx) {
   function groupSum(group, effective, itemKey) {
     if (!group?.items.some((m) => m.entry?.ingredients?.length)) return null;
     const needs = guideGroupNeeds(group, effective, store.get().found);
-    const next = needs.next && needs.next.key !== itemKey ? entityOf(needs.next.key) : null;
+    // A member in a closed section has no entity and is not named.
+    const members = needs.items.map((member) => ({ ...member, entity: entityOf(member.key) })).filter((m) => m.entity);
+    const left = (member) => {
+      if (member.done) return t("done");
+      if (member.missing === null) return null;
+      return member.missing === 0 ? t("Ready") : member.left.map((x) => `${guideLabel(x)} ×${x.missing}`).join(" · ");
+    };
     return el("div", { class: "sheet-group" },
       el("h4", {}, `${t("Still needed")} · ${group.title}`),
       para(group.note, "muted"),
       needs.materials.length
         ? el("ul", {}, needs.materials.map((m) => line(null, guideLabel(m), null, `×${m.missing}`)))
         : para(t("Nothing left.")),
-      next ? el("ul", {}, line(`next:${next.key}`, next.name, t("Next"), null,
-        (e) => ctx.openPanel({ type: "entry", key: next.key }, e.currentTarget))) : null,
-      needs.next?.key === itemKey ? para(t("This is the next one to do."), "muted") : null);
+      needs.next?.key === itemKey ? para(t("This is the next one to do."), "muted") : null,
+      fold("members", `${group.title} (${members.length})`, members.filter((m) => !m.done).length > 1, "sheet-members",
+        el("ul", {}, members.map((m) => line(
+          `member:${m.key}`, m.entity.secret ? t("Hidden entry") : m.entity.name, left(m),
+          needs.next?.key === m.key ? t("Next") : null,
+          m.key === itemKey ? null : (e) => ctx.openPanel({ type: "entry", key: m.key }, e.currentTarget))))));
   }
 
   function holding(entity) {
@@ -224,8 +259,13 @@ export function mount(root, ctx) {
       if (!held.length) add(entity.item, entity.item.qty);
     } else if (entity.kind === "entry") {
       // What was hunted here and is in the bag.
+      const hunted = new Map(); // item code -> row, the same code can sit in two groups
       for (const row of (inventory?.groups ?? []).flatMap((g) => g.rows)) {
-        if (row.where && `${row.where.checklist}/${row.where.item}` === ref) add(row, row.qty);
+        if (!row.where || `${row.where.checklist}/${row.where.item}` !== ref) continue;
+        hunted.set(row.id, { ...row, qty: (hunted.get(row.id)?.qty ?? 0) + row.qty });
+      }
+      for (const row of hunted.values()) {
+        rows.push(line(null, text(row.name), placesOf(row.id) || null, String(row.qty)));
       }
     }
     return [
@@ -236,12 +276,14 @@ export function mount(root, ctx) {
 
   function usedIn(entity) {
     const open = entity.uses.filter((u) => !u.done);
-    const done = entity.uses.length - open.length;
+    const done = entity.uses.filter((u) => u.done);
+    const detail = (use) => [use.maker, use.set].filter(Boolean).join(" · ") || null;
     return [
       open.length ? el("ul", {}, open.map((use) => line(
-        `use:${use.key ?? use.name}`, use.name, use.maker, use.qty > 1 ? `${use.qty}×` : null,
+        `use:${use.key ?? use.name}`, use.name, detail(use), use.qty > 1 ? `${use.qty}×` : null,
         use.key ? (e) => ctx.openPanel({ type: "entry", key: use.key }, e.currentTarget) : null))) : null,
-      done ? para(t("{n} already done.", { n: done }), "muted") : null,
+      done.length ? fold("done-uses", t("{n} already done.", { n: done.length }), false, "muted",
+        el("p", {}, done.map((use) => use.name).join(" · "))) : null,
     ];
   }
 
@@ -291,7 +333,7 @@ export function mount(root, ctx) {
     const { view } = store.get();
     const marker = view.markers.find((m) => m.key === (panel.type === "point" ? panel.key
       : entity.kind === "marker" ? entity.markers[0] : null));
-    const top = [head(entity, marker), actions(entity, marker)];
+    const top = [head(entity, marker), tools(), actions(entity, marker)];
     if (entity.secret) return top;
     const guide = entity.guide ?? {};
     const row = entity.item ?? {};
@@ -322,14 +364,17 @@ export function mount(root, ctx) {
       section("needs", t("Requirements"),
         entity.need ? para(t("{done} of {total}", { done: entity.need.have, total: entity.need.want })) : null,
         list(guide.unlock)),
-      section("when", t("When"), para(guide.available), para(guide.missable)),
+      section("when", t("When"),
+        guide.available ? [el("h4", {}, t("Available")), para(guide.available)] : null,
+        guide.missable ? [el("h4", {}, t("Can be missed")), para(guide.missable, "sheet-warning")] : null),
       section("effect", t("Effect"), para(guide.effect)),
       section("price", t("Price"), para(guide.price), para(row.value)),
       section("about", t("About"),
         marker && marker.name !== entity.name ? para(marker.name) : null,
         notes.filter(Boolean).map((n) => para(n, "sheet-text")),
         guide.confirmed !== false ? para(guide.conflict) : null),
-      section("links", t("Links"), links.length ? el("ul", { class: "sheet-list" }, links) : null),
+      section("links", t("Links"), links.length ? el("ul", { class: "sheet-list" }, links) : null,
+        guide.source ? para(t("Source: {source}", { source: guide.source }), "muted") : null),
       noteSection(entity, marker),
     ];
   }
@@ -377,6 +422,7 @@ export function mount(root, ctx) {
       shown = at;
       spots = null;
       editing = false;
+      opened.clear();
       sheet.replaceChildren();
     }
     if (!at) return;

@@ -69,12 +69,15 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
     }
   }
 
+  // The entries that exist and are closed. Without the list, any closed one in the list may be it.
+  const closed = view.closedEntries ? new Set(view.closedEntries) : null;
+
   // Map points: a point with an owning entry is part of it.
   for (const marker of view.markers) {
     let entity = byKey.get(marker.doneKey);
     if (!entity) {
       const owner = categories.get(marker.category)?.list;
-      if (owner && marker.doneKey !== marker.key && hasClosed.has(owner)) continue;
+      if (owner && marker.doneKey !== marker.key && (closed ? closed.has(marker.doneKey) : hasClosed.has(owner))) continue;
       entity = add(marker.key, marker.doneKey, {
         ...fromData(marker), kind: "marker", group: categories.get(marker.category)?.name ?? marker.category,
         done: Boolean(marker.done),
@@ -167,7 +170,8 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
     if (entity.secret) return;
     const found = new Map(byPlace.get(ref));
     for (const [recipe, qty] of byCode.get(row?.id) ?? []) found.set(recipe, qty);
-    const uses = [...found].map(([recipe, qty]) => recipeUse(recipe, qty));
+    const sets = new Map((row?.uses ?? []).filter((use) => use.set).map((use) => [use.entry, text(use.set)]));
+    const uses = [...found].map(([recipe, qty]) => ({ ...recipeUse(recipe, qty), set: sets.get(recipe) ?? null }));
     for (const use of row?.uses ?? []) {
       const target = use.entry ? byRef.get(use.entry) : null;
       if (target?.secret || found.has(use.entry)) continue;
@@ -175,7 +179,7 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
       if (target) found.set(use.entry, use.qty);
       uses.push({
         key: target?.key ?? null, name: text(use.name), maker: use.by ? text(use.by) : null,
-        qty: use.qty, done: Boolean(target?.done),
+        qty: use.qty, done: Boolean(target?.done), set: use.set ? text(use.set) : null,
       });
     }
     entity.uses = uses.sort(doneLast);
