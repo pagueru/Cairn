@@ -43,6 +43,8 @@ def _details(item: dict) -> dict[str, Any]:
     where = item.get("where")
     if isinstance(where, dict) and all(isinstance(where.get(f), str) for f in ("checklist", "item")):
         out["where"] = {"checklist": where["checklist"], "item": where["item"]}
+    if item.get("money") is True:  # the quantity is in cents
+        out["money"] = True
     return out
 
 
@@ -92,11 +94,13 @@ def view(local: dict[str, Any], stored: str | None, icons: dict[str, str]) -> di
     found: dict[str, dict[tuple, dict]] = {}
     unknown: set[str] = set()
     for item_hash, place_hash, qty in rows:
+        item = local["items"].get(item_hash) or {}
+        if item.get("empty") is True:  # the game's "None" placeholder for a free slot
+            continue
         place = places.get(place_hash) or {}
         held = out["holdings"].setdefault(item_hash, {})
         place_id = place.get("id") if isinstance(place.get("id"), str) else "elsewhere"
         held[place_id] = held.get(place_id, 0) + qty
-        item = local["items"].get(item_hash) or {}
         name = _text(item.get("name"))
         if name is None:
             unknown.add(item_hash)
