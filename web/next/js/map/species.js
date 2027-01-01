@@ -114,7 +114,7 @@ export function createSpecies(ctx, root, host) {
     return image;
   }
 
-  // web/app.js's whereImageMarker: a circle on a canvas with the image on it. No page element per
+  // A circle on a canvas with the image on it. No page element per
   // spot, and Leaflet draws only those on screen, so thousands of spots stay cheap.
   function pictureMarker(latlng, options) {
     PictureMarker ||= L.CircleMarker.extend({

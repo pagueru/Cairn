@@ -1,4 +1,4 @@
-// The pack as the player may see it at their reveal level. Everything the new interface shows
+// The pack as the player may see it at their reveal level. Everything the interface shows
 // comes from here, so what is still closed never reaches the page.
 
 export function visiblePack(pack, { reveal, found, hideLater }) {
@@ -6,7 +6,7 @@ export function visiblePack(pack, { reveal, found, hideLater }) {
   const indexOf = (id) => levels.findIndex((level) => level.id === id);
   const levelName = (id) => levels[indexOf(id)]?.name ?? id;
   const isClosed = (spoiler) => spoiler != null && indexOf(spoiler) > indexOf(reveal);
-  // With two lists owning a category, the first wins, as in the current interface.
+  // With two lists owning a category, the first wins.
   const owners = new Map(pack.checklists.filter((list) => list.markers).reverse().map((list) => [list.markers, list.id]));
 
   const markers = [];

@@ -1,5 +1,5 @@
 // One canvas summing the active species' points, anchored to the map pane below the pins.
-// The same drawing as the current interface's heat map; the ramp and reference are where.js's.
+// The heat map drawing; the ramp and reference are where.js's.
 import { whereHeatLookup, whereHeatReference, whereLatLng } from "../legacy.js";
 
 const PAD = 0.35; // extra canvas around the view so a drag shows no blank strip

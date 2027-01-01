@@ -48,7 +48,7 @@ export function tickedList(ctx, keys, box, trigger) {
     [...groups].map(([label, entries]) => el("div", {}, el("h3", {}, `${label} (${entries.length})`), el("ul", {}, entries))));
 }
 
-// The same database as the current interface, so a save picked there is offered here.
+// The database name the first interface used, so a save picked there is still offered.
 const HANDLES = "handles";
 
 function handleStore(mode, use) {

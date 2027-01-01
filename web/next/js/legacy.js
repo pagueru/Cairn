@@ -1,4 +1,4 @@
-// The classic scripts the new interface shares with the current one, as module exports. No other
+// The classic scripts the interface uses, as module exports. No other
 // module reads their globals. The aliases keep each name unbound here, so it resolves to the global.
 const i18n = [t, tMessage, setInterface, localise, localiseMarker, pickLanguage, english, fold, searchRank];
 const [_t, _tMessage, _setInterface, _localise, _localiseMarker, _pickLanguage, _english, _fold, _searchRank] = i18n;
