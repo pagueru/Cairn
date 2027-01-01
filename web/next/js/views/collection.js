@@ -5,7 +5,7 @@ import { completable } from "../map/pins.js";
 import { readPref, writePref } from "../prefs.js";
 
 const KEY = "cairn:next:collection";
-const FILTERS = [["missing", "Missing"], ["done", "Done"], ["all", "All"]];
+const FILTERS = [["missing", "Missing"], ["done", "Completed"], ["all", "All"]];
 const KEYS = ["screen", "view", "found", "summary", "sources", "notes", "inventory", "guides",
   "inventoryError", "guidesError", "delivered"];
 
@@ -160,7 +160,7 @@ export function mount(root, ctx) {
         category && state.view.markers.some((m) => m.category === category.id) && el("button", {
           type: "button", class: "btn",
           onclick: () => {
-            ctx.store.set({ layers: new Set([category.id]) });
+            ctx.store.set({ layers: new Set([...ctx.store.get().layers, category.id]) });
             ctx.go("map");
           },
         }, t("See on the map")),

@@ -22,7 +22,7 @@ export function describeKey(ctx, key) {
   if (!entity) return { name: t("Hidden entry"), where, panel: null };
   const section = list?.sections.find((s) => !s.hidden && s.items.some((i) => i.key === `check:${owner}/${id}`));
   const panel = entity.kind === "marker" ? { type: "point", key: entity.markers[0] } : { type: "entry", key: entity.key };
-  return { name: entity.name ?? t("Hidden entry"), where: section ? `${list.name} · ${section.name}` : where, panel };
+  return { name: entity.name ?? t("Hidden entry"), where: section && section.name !== list.name ? `${list.name} · ${section.name}` : where, panel };
 }
 
 // A line of the history: a button when there is something to open.
@@ -75,6 +75,10 @@ function progressChart(state, entries) {
   const scope = scopes.find((s) => s.id === chartScope);
   const times = entries.filter((e) => scopesOf(state.view, e.item).includes(chartScope))
     .map((e) => Date.parse(e.at)).sort((a, b) => a - b);
+  // Done through the entries they count, so the history has no date for them.
+  const dated = new Set(entries.map((e) => e.item));
+  const undated = [...state.found].filter((key) => state.summary.needs?.[key] && !dated.has(key)
+    && scopesOf(state.view, key).includes(chartScope)).length;
   const select = el("select", { "aria-label": t("Show progress for"), onchange: (e) => {
     chartScope = e.target.value;
     const next = progressChart(state, entries);
@@ -83,9 +87,12 @@ function progressChart(state, entries) {
   } }, scopes.map((s) => el("option", { value: s.id }, s.name)));
   select.value = chartScope;
   const head = el("div", { class: "chart-head" },
-    el("h3", {}, t("{done} of {total} done", { done: times.length, total: scope.total })), select);
+    el("h3", {}, t("{done} of {total} done", { done: times.length + undated, total: scope.total })), select);
+  const explain = undated ? el("p", { class: "muted" }, undated === 1
+    ? t("{n} of them has no date: it counts other entries.", { n: undated })
+    : t("{n} of them have no date: they count other entries.", { n: undated })) : null;
   if (times.length < 2) {
-    return el("div", { class: "chart" }, head,
+    return el("div", { class: "chart" }, head, explain,
       el("p", { class: "muted" }, times.length ? t("One entry done so far: the chart starts with the second.") : t("Nothing done here yet.")));
   }
   // Points: (time, done count after it), one per distinct time.
@@ -145,7 +152,7 @@ function progressChart(state, entries) {
   hit.addEventListener("pointermove", (e) => show(e.clientX));
   hit.addEventListener("pointerdown", (e) => show(e.clientX));
   hit.addEventListener("pointerleave", hide);
-  return el("div", { class: "chart" }, head, el("div", { class: "chart-plot" }, chart, tip));
+  return el("div", { class: "chart" }, head, explain, el("div", { class: "chart-plot" }, chart, tip));
 }
 
 // Draws `render` only while its screen shows, and fetches the history again on the way back.

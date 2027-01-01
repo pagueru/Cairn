@@ -470,7 +470,10 @@
   "Can be missed": "Dá para perder",
   "{n} more: type more of the name": "Mais {n}: digite mais do nome",
   "And {n} more in this region.": "E mais {n} nesta região.",
+  "Completed": "Feitos",
   "Saved by the game: {date}": "Salvo pelo jogo: {date}",
   "Read by Cairn: {date}": "Lido pelo Cairn: {date}",
-  "The save was imported, but the page could not be refreshed: {error}": "O save foi importado, mas não foi possível atualizar a página: {error}"
+  "The save was imported, but the page could not be refreshed: {error}": "O save foi importado, mas não foi possível atualizar a página: {error}",
+  "{n} of them has no date: it counts other entries.": "{n} deles não tem data: conta outras entradas.",
+  "{n} of them have no date: they count other entries.": "{n} deles não têm data: contam outras entradas."
 }

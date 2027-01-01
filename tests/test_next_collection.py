@@ -9,10 +9,12 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 from cairn import inventory
-from next_ui import frontier, open_next, page, site
+from next_ui import frontier, open_next, page, site, sync_api
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
+
+expect = sync_api.expect
 
 PELT, HARE, OWNED, SPARE, JUNK = "0000000a", "0000000b", "0000000c", "0000000d", "0000000e"
 
@@ -98,7 +100,7 @@ def test_collection_draws_one_list(crafted: Path, site: str, page: Page) -> None
     assert _names(page) == ["Old coin", "Lost ring", "Map piece"]
     page.get_by_role("checkbox", name="Old coin").click()
     page.wait_for_function("!document.querySelector('#screen-collection').textContent.includes('Old coin')")
-    _show(page, "Done")
+    _show(page, "Completed")
     assert _names(page) == ["Old coin"]
     _show(page, "All")
     assert _names(page) == ["Old coin", "Lost ring", "Map piece"]
@@ -309,7 +311,7 @@ def test_category_says_how_many_are_not_on_the_map(crafted: Path, site: str, pag
     assert more.count() == 1
     _show(page, "All")
     assert more.count() == 1
-    _show(page, "Done")
+    _show(page, "Completed")
     assert more.count() == 0
     _choose(page, "Relics")
     assert "not on the map yet" not in page.locator("#screen-collection").inner_text()
@@ -324,3 +326,46 @@ def test_hand_marked_delivery_redraws_the_rows(crafted: Path, site: str, page: P
     page.evaluate("window.row = document.querySelector('#screen-collection .col-row')")
     page.evaluate("window.testCtx.setDelivered('check:crafts/hat', 'i000000f1', 1, 1)")
     page.wait_for_function("!window.row.isConnected")
+
+
+def test_see_on_the_map_keeps_the_other_categories(crafted: Path, site: str, page: Page) -> None:
+    _open(page, site, "Collection")
+    _choose(page, "Bones")
+    page.click("#screen-collection button:text-is('See on the map')")
+    before = page.evaluate("Object.values(localStorage).find((v) => v.includes('known'))")
+    assert {"bones", "towns"} <= set(json.loads(before)["layers"])
+
+
+def test_done_filter_agrees_in_portuguese(crafted: Path, site: str, page: Page) -> None:
+    page.add_init_script("localStorage.setItem('cairn:lang', 'pt-BR')")
+    open_next(page, site)
+    page.click("#top nav button:text-is('Coleção')")
+    assert page.locator("#screen-collection .seg button").all_inner_texts() == ["Faltam", "Feitos", "Todos"]
+
+
+def test_history_explains_the_entries_without_a_date(crafted: Path, site: str, page: Page) -> None:
+    for bone in ("rib", "skull"):
+        data = {"item": f"marker:bones/{bone}", "done": True}
+        assert page.request.put(f"{site}/api/games/frontier/modes/main/progress", data=data).ok
+    _open(page, site, "Now")
+    page.click("#screen-now button:text-is('See the history')")
+    history = page.locator("#screen-history")
+    expect(history.locator(".chart-head h3")).to_contain_text("3 of")
+    expect(history).to_contain_text("1 of them has no date: it counts other entries.")
+
+
+@pytest.fixture
+def same_named(crafted: Path) -> Path:
+    crafts = {**CRAFTS, "sections": [{**CRAFTS["sections"][0], "name": "Crafts"}]}
+    path = crafted / "frontier" / "main" / "checklists" / "crafts.yaml"
+    path.write_text(yaml.safe_dump(crafts))
+    return crafted
+
+
+def test_a_section_named_like_its_list_is_shown_once(same_named: Path, site: str, page: Page) -> None:
+    data = {"item": "check:crafts/coat", "done": True}
+    assert page.request.put(f"{site}/api/games/frontier/modes/main/progress", data=data).ok
+    _open(page, site, "Now")
+    row = page.locator('#screen-now [data-block="changed"] .entry')
+    expect(row).to_contain_text("Crafts")
+    assert "Crafts · Crafts" not in row.inner_text()
