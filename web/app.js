@@ -2226,11 +2226,13 @@ function pickArea(latlng) {
   drawArea();
   renderLives();
   refreshCounts();
-  // The tapped spot stays in sight: the panel covers the right side, or the bottom on a phone.
-  if (area && map && lives.panel) {
+  // The whole area fits beside the panel, which covers the right side, or the bottom on a phone.
+  const bounds = area && map && lives.panel && lives.shape ? lives.shape.getBounds() : null;
+  if (bounds && bounds.isValid()) {
     const sheet = window.matchMedia("(max-width: 700px)").matches;
-    map.panInside(latlng, { paddingTopLeft: [60, 60],
-      paddingBottomRight: sheet ? [20, lives.panel.offsetHeight + 60] : [lives.panel.offsetWidth + 60, 60] });
+    const padding = { paddingTopLeft: [60, 20], paddingBottomRight: sheet ? [20, lives.panel.offsetHeight + 20] : [lives.panel.offsetWidth + 30, 20] };
+    if (area.region) map.fitBounds(bounds, padding);
+    else map.panInside(latlng, padding);
   }
 }
 
