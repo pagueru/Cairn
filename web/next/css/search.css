@@ -31,3 +31,4 @@
 .area-need { color: var(--accent); font-size: var(--sm); }
 html[style*="color-scheme: light"] .area-need { color: var(--text); font-weight: 600; }
 .area-species > .link { display: block; margin: 0 0 6px auto; font-size: var(--sm); }
+#search-results img.icon, .panel-area img.icon { border-radius: var(--radius); background: light-dark(#2b2725, transparent); }

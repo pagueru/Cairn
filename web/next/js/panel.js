@@ -19,6 +19,7 @@ export function mount(root, ctx) {
   let shown = null; // identity of the sheet on screen
   let spots = null; // locations answer of that sheet: { data } or { failed }
   let editing = false;
+  let draft = null; // the note's textarea while it is being edited
   const opened = new Map(); // folded blocks the player opened or closed on this sheet
 
   const identity = (panel) => (panel && SHEETS.has(panel.type)
@@ -108,7 +109,7 @@ export function mount(root, ctx) {
       back(),
       art,
       el("div", {},
-        el("h2", {}, entity.secret ? t("Hidden entry") : entity.name),
+        el("h2", { tabindex: "-1" }, entity.secret ? t("Hidden entry") : entity.name),
         el("p", { class: "muted" }, [entity.group, status, source].filter(Boolean).join(" · "))),
       button("close", "×", () => ctx.closePanel(), { class: "close", "aria-label": t("Close"), title: t("Close") }));
   }
@@ -233,8 +234,9 @@ export function mount(root, ctx) {
       if (member.missing === null) return null;
       return member.missing === 0 ? t("Ready") : member.left.map((x) => `${guideLabel(x)} ×${x.missing}`).join(" · ");
     };
-    return el("div", { class: "sheet-group" },
-      el("h4", {}, `${t("Still needed")} · ${group.title}`),
+    // Only a deposit (a satchel) is filled material by material; other groups would bury the piece.
+    return fold("group", `${t("Still needed")} · ${group.title} (${needs.materials.length})`,
+      Boolean(group.deposit), "sheet-group",
       para(group.note, "muted"),
       needs.materials.length
         ? el("ul", {}, needs.materials.map((m) => line(null, guideLabel(m), null, `×${m.missing}`)))
@@ -282,7 +284,7 @@ export function mount(root, ctx) {
       open.length ? el("ul", {}, open.map((use) => line(
         `use:${use.key ?? use.name}`, use.name, detail(use), use.qty > 1 ? `${use.qty}×` : null,
         use.key ? (e) => ctx.openPanel({ type: "entry", key: use.key }, e.currentTarget) : null))) : null,
-      done.length ? fold("done-uses", t("{n} already done.", { n: done.length }), false, "muted",
+      done.length ? fold("done-uses", done.length === 1 ? t("1 already done.") : t("{n} already done.", { n: done.length }), false, "muted",
         el("p", {}, done.map((use) => use.name).join(" · "))) : null,
     ];
   }
@@ -302,9 +304,11 @@ export function mount(root, ctx) {
           if (ok && shown === at) focusOn(`note:${key}`);
         }, { class: "link" }) : null);
     }
-    const stop = () => { editing = false; render(); focusOn(`note:${key}`); };
+    const stop = () => { editing = false; draft = null; render(); focusOn(`note:${key}`); };
     const area = el("textarea", { rows: 3, maxlength: 2000, "aria-label": t("Your note"), "data-focus": "note-text" });
     area.value = entity.note ?? "";
+    // A redraw keeps the first box on screen, so only that one is the draft.
+    if (!sheet.querySelector('[data-keep="editing"]')) draft = area;
     const status = el("p", { class: "muted", role: "status" });
     const save = async () => {
       const at = shown;
@@ -422,6 +426,7 @@ export function mount(root, ctx) {
       shown = at;
       spots = null;
       editing = false;
+      draft = null;
       opened.clear();
       sheet.replaceChildren();
     }
@@ -433,6 +438,17 @@ export function mount(root, ctx) {
       loadSpots(panel, at);
     }
   }
+
+  // Every way to another sheet goes through ctx, so a typed note is asked about here.
+  const typed = () => {
+    if (!editing || !draft) return false;
+    return draft.value !== (entityOf(store.get().panel?.key)?.note ?? "");
+  };
+  const mayLeave = (next) => identity(next) === shown || !typed()
+    || confirm(t("Discard what you typed?"));
+  const { openPanel, closePanel } = ctx;
+  ctx.openPanel = (panel, trigger) => (mayLeave(panel) ? openPanel(panel, trigger) : false);
+  ctx.closePanel = () => (mayLeave(null) ? closePanel() : false);
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || !shown || document.querySelector("dialog[open]")) return;

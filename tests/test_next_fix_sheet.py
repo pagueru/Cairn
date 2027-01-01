@@ -1,0 +1,76 @@
+# ruff: noqa: INP001, F811 (tests/ is not a package; fixtures are imported)
+"""Browser tests of the final fixes to the sheet, search, area and map in /next/."""
+
+import pytest
+from next_ui import frontier, page, site  # noqa: F401
+from test_next_panel import _open, _sheet, extras  # noqa: F401
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+
+def _choose(page, text: str) -> None:
+    page.locator("#search").fill(text)
+    page.locator("#search").press("Enter")
+
+
+def test_search_moves_the_focus_to_the_sheet_and_escape_returns_it(page, site: str) -> None:
+    _open(page, site)
+    _choose(page, "lost ring")
+    title = page.locator(".panel-sheet h2")
+    expect(title).to_be_focused()
+    expect(page.locator("#search")).to_have_value("")
+    page.keyboard.press("Escape")
+    expect(page.locator("#panel")).to_be_hidden()
+    expect(page.locator("#search")).to_be_focused()
+
+
+def test_a_group_without_deposit_starts_folded(page, site: str) -> None:
+    def drop_deposit(route) -> None:
+        answer = route.fetch().json()
+        del answer["groups"][0]["deposit"]
+        route.fulfill(json=answer)
+
+    page.route("**/modes/main/guides", drop_deposit)
+    _open(page, site)
+    group = _sheet(page, "entry", "check:relics/map-piece").locator(".sheet-group")
+    expect(group).not_to_have_attribute("open", "")
+    expect(group.locator("summary").first).to_have_text("Still needed · Kit (1)")
+
+
+def test_a_deposit_group_starts_open(page, site: str) -> None:
+    _open(page, site)
+    group = _sheet(page, "entry", "check:relics/map-piece").locator(".sheet-group")
+    expect(group).to_have_attribute("open", "")
+
+
+def test_a_typed_note_is_not_dropped_silently(page, site: str) -> None:
+    _open(page, site)
+    sheet = _sheet(page, "entry", "check:relics/map-piece")
+    sheet.get_by_role("button", name="Add a note").click()
+    sheet.get_by_role("textbox", name="Your note").fill("keep me")
+    asked = []
+
+    def refuse(dialog) -> None:
+        asked.append(dialog.message)
+        dialog.dismiss()
+
+    page.once("dialog", refuse)
+    _sheet(page, "entry", "check:relics/lost-ring")
+    assert asked == ["Discard what you typed?"]
+    expect(sheet.locator("h2")).to_have_text("Map piece")
+    expect(sheet.get_by_role("textbox", name="Your note")).to_have_value("keep me")
+    page.once("dialog", lambda d: d.accept())
+    _sheet(page, "entry", "check:relics/lost-ring")
+    expect(sheet.locator("h2")).to_have_text("Lost ring")
+
+
+def test_art_has_a_dark_ground_on_a_light_theme(page, site: str) -> None:
+    _open(page, site)
+    colour = page.evaluate("""() => {
+      document.documentElement.style.colorScheme = 'light';
+      const img = Object.assign(document.createElement('img'), { className: 'sheet-art' });
+      document.querySelector('.panel-sheet').append(img);
+      return getComputedStyle(img).backgroundColor;
+    }""")
+    assert colour == "rgb(43, 39, 37)"
