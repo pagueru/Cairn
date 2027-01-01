@@ -5,6 +5,7 @@ import { createEntities } from "./entity.js";
 import { mount as mountFilters } from "./filters.js";
 import { mount as mountHeader } from "./header.js";
 import { t, applyTheme, guideSetDelivered, savedTheme, setInterface, tMessage } from "./legacy.js";
+import { mount as mountMap } from "./map/map.js";
 import { loadPack, packUrl } from "./pack.js";
 import { mount as mountPanel } from "./panel.js";
 import { loadPrefs, mergeLayers, readPref, savePrefs, writePref } from "./prefs.js";
@@ -32,6 +33,7 @@ const fronts = [
   ["#filters", mountFilters],
   ["#screen-now", mountNow],
   ["#screen-history", mountHistory],
+  ["#map-area", mountMap],
 ];
 
 const STEAM_ART = "https://cdn.cloudflare.steamstatic.com/steam/apps";
