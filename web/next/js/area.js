@@ -22,7 +22,7 @@ export function backToArea(ctx) {
 }
 
 // Which way a spot lies from the centre, north up.
-const bearing = (dLat, dLng) => t(["N", "NE", "E", "SE", "S", "SW", "W", "NW"][
+export const bearing = (dLat, dLng) => t(["N", "NE", "E", "SE", "S", "SW", "W", "NW"][
   Math.round(((Math.atan2(dLng, dLat) * 180 / Math.PI + 360) % 360) / 45) % 8]);
 
 export function mount(root, ctx) {

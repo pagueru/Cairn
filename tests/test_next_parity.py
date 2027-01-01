@@ -38,3 +38,9 @@ def test_every_filter_can_be_switched_at_once(page, site: str) -> None:
     expect(on).to_have_count(0)
     page.get_by_role("button", name="Show all", exact=True).click()
     expect(on).to_have_count(switches.count())
+
+
+def test_the_closest_points_say_which_way(page, site: str) -> None:
+    open_next(page, site)
+    near = _sheet(page, site).locator("div:has(> h4:text-is('Closest to here')) li").first
+    expect(near).to_have_text(__import__("re").compile(r"(N|NE|E|SE|S|SW|W|NW|here)\s*$"))
