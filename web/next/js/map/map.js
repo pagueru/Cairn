@@ -14,7 +14,7 @@ export function mount(root, ctx) {
   const maps = store.get().view.maps;
   if (!maps.length) {
     box.append(el("p", { class: "no-map muted" }, t("This game has no map.")));
-    ctx.map = { bounds: () => null, centre: () => null, distance: () => null, onMoveEnd: () => () => {}, showArea() {} };
+    ctx.map = { bounds: () => null, centre: () => null, distance: () => null, onMoveEnd: () => () => {}, onClick() {}, showArea() {} };
     ctx.provide("mapView", () => null);
     ctx.provide("regionShape", () => null);
     return;
@@ -31,6 +31,7 @@ export function mount(root, ctx) {
   const drawn = new Map(); // key -> { marker, sig }
   const visited = new Set(); // jumped to by "nearest" since the last drag
   const moveListeners = new Set();
+  const clickListeners = new Set();
 
   const closeZoom = () => map.getMaxZoom() - 2;
   const resize = (options) => map.invalidateSize({ animate: false, ...options });
@@ -94,6 +95,10 @@ export function mount(root, ctx) {
     map.on("moveend zoomend resize", draw);
     map.on("moveend", () => moveListeners.forEach((fn) => fn()));
     map.on("dragstart", () => visited.clear());
+    map.on("click", (e) => {
+      const at = { lat: e.latlng.lat, lng: e.latlng.lng, map: def.id };
+      clickListeners.forEach((fn) => fn(at));
+    });
     drawArea();
     draw();
     species.onMap(map);
@@ -252,6 +257,7 @@ export function mount(root, ctx) {
       moveListeners.add(fn);
       return () => moveListeners.delete(fn);
     },
+    onClick(fn) { clickListeners.add(fn); }, // a click on the map itself, not on a pin
     showArea(polygons) {
       areaPolygons = polygons?.length ? polygons : null;
       drawArea();
