@@ -108,8 +108,9 @@ def test_turning_species_on_moves_nothing_under_the_cursor(located: Path, page, 
     expect(rows).to_have_count(2)
 
     def tops() -> list[float]:
-        # One read for every row: a redraw between two reads would leave a detached one.
-        return rows.evaluate_all("(all) => all.map((row) => row.getBoundingClientRect().y)")
+        # Found and measured in one step: a redraw in between would leave detached rows, at 0.
+        return page.evaluate("""() => [...document.querySelectorAll("#filters .species-choice")]
+          .map((row) => row.getBoundingClientRect().y)""")
 
     before = tops()
     for i in range(2):
