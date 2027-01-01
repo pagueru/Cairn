@@ -6,8 +6,34 @@
   <title>Cairn</title>
   <link rel="icon" href="/icons/cairn.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/next/css/base.css">
+  <link rel="stylesheet" href="/next/css/map.css">
+  <link rel="stylesheet" href="/next/css/filters.css">
+  <link rel="stylesheet" href="/next/css/panel.css">
+  <link rel="stylesheet" href="/next/css/settings.css">
+  <link rel="stylesheet" href="/next/css/now.css">
+  <link rel="stylesheet" href="/next/css/collection.css">
+  <link rel="stylesheet" href="/next/css/search.css">
+  <link rel="stylesheet" href="/next/css/edit.css">
 </head>
 <body>
+  <header id="top"></header>
+  <main id="stage">
+    <div id="screen-map">
+      <div id="filters"></div>
+      <div id="map-area">
+        <div id="map"></div>
+        <div id="map-tools"></div>
+      </div>
+    </div>
+    <div id="screen-now" hidden></div>
+    <div id="screen-collection" hidden></div>
+    <div id="screen-bag" hidden></div>
+    <div id="screen-history" hidden></div>
+    <aside id="panel" hidden></aside>
+  </main>
+  <div id="notice" role="status"></div>
+  <div id="dialogs"></div>
   <script src="/vendor/leaflet/leaflet.js"></script>
   <script src="/icons.js"></script>
   <script src="/i18n.js"></script>
