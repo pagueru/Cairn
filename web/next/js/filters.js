@@ -153,6 +153,12 @@ export function mount(root, ctx) {
       speciesSection(state),
       segmented([[true, t("Only what's left"), "only"], [false, t("Everything"), "all"]],
         state.onlyMissing, (onlyMissing) => store.set({ onlyMissing })),
+      // The view's categories only: nothing of a closed chapter or region is in them.
+      el("div", { class: "filters-head" }, [[true, t("Show all"), "show-all"], [false, t("Show none"), "show-none"]]
+        .map(([on, label, focus]) => el("button", {
+          type: "button", class: "link", "data-focus": focus,
+          onclick: () => setLayers(store.get().view.categories.map((c) => c.id), on),
+        }, label))),
       ...categorySections(state),
     ].filter(Boolean));
     root.scrollTop = top;

@@ -28,3 +28,13 @@ def test_pins_use_the_packs_category_picture(page, site: str, frontier: Path) ->
     (game / "main" / "icons.local.json").write_text(json.dumps({"category/bones": "bone.svg"}))
     open_next(page, site)
     expect(page.locator(".filters-pin image[href*='bone.svg']")).to_have_count(1)
+
+
+def test_every_filter_can_be_switched_at_once(page, site: str) -> None:
+    open_next(page, site)
+    switches = page.locator("#filters .filters-switch")
+    on = page.locator("#filters .filters-switch[aria-checked=true]")
+    page.get_by_role("button", name="Show none", exact=True).click()
+    expect(on).to_have_count(0)
+    page.get_by_role("button", name="Show all", exact=True).click()
+    expect(on).to_have_count(switches.count())
