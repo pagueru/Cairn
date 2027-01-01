@@ -137,12 +137,14 @@ export async function mount(root, ctx) {
   const panelRoot = document.querySelector("#panel");
   const actions = el("div", { class: "panel-edit-actions", hidden: true });
   const section = el("section", { class: "panel-edit", hidden: true });
-  panelRoot.append(actions, section);
+  panelRoot.append(section);
 
   function drawActions() {
     const { panel } = store.get();
     const marker = on && panel?.type === "point" ? find(panel.key) : null;
     actions.hidden = !marker;
+    // The sheet was drawn first: it subscribed to the panel before this front.
+    panelRoot.querySelector(".sheet-tools")?.append(actions);
     if (!marker) return;
     const button = (label, onclick, cls = "btn") => el("button", { type: "button", class: cls, onclick }, label);
     actions.replaceChildren(

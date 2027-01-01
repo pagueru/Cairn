@@ -50,7 +50,8 @@ import { visiblePack } from "../web/next/js/visible.js";
   const itemOf = (v, sectionId, index) => v.checklists[0].sections.find((s) => s.id === sectionId).items[index];
 
   const closed = view("c1");
-  assert.deepEqual(closed.markers.map((m) => m.key), ["marker:bones/a", "marker:relics/coin"]);
+  assert.ok(closed.closedEntries instanceof Set && closed.closedEntries.has("check:relics/late") && !closed.closedEntries.has("check:relics/coin"));
+assert.deepEqual(closed.markers.map((m) => m.key), ["marker:bones/a", "marker:relics/coin"]);
   assert.equal(closed.markers[1].doneKey, "check:relics/coin");
   assert.deepEqual(closed.levels, PACK.spoilers.levels);
   assert.deepEqual(closed.maps, PACK.maps);

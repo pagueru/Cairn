@@ -9,12 +9,6 @@
 #map.editing, #map.editing .leaflet-interactive:not(.leaflet-marker-icon) { cursor: crosshair; }
 .panel-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: var(--gap); border-bottom: 1px solid var(--border); }
 .panel-edit-actions[hidden] { display: none; }
-/* The sheet redraws its own children, so the buttons stay outside it and are only placed under its title. */
-#panel:has(> .panel-edit-actions:not([hidden])) { display: flex; flex-direction: column; }
-#panel:has(> .panel-edit-actions:not([hidden])) > * { flex-shrink: 0; }
-#panel:has(> .panel-edit-actions:not([hidden])) > .panel-sheet { display: contents; }
-#panel:has(> .panel-edit-actions:not([hidden])) > .panel-sheet > header { order: -2; }
-#panel > .panel-edit-actions { order: -1; }
 .panel-edit header { display: flex; align-items: center; justify-content: space-between; padding: var(--gap); border-bottom: 1px solid var(--border); }
 .panel-edit form { display: flex; flex-direction: column; gap: 12px; padding: var(--gap); }
 .panel-edit label { display: flex; flex-direction: column; gap: 4px; font-size: var(--sm); }

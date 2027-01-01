@@ -39,6 +39,11 @@ export function visiblePack(pack, { reveal, found, hideLater }) {
     return view;
   };
 
+  // Keys only, for telling "still closed" from "has no entry": never shown.
+  const closedEntries = pack.checklists.flatMap((list) => list.sections.flatMap((section) => section.items
+    .filter((item) => isClosed(section.spoiler) || (isClosed(item.spoiler) && !found.has(item.key)))
+    .map((item) => item.key)));
+
   const { id, name, platforms, theme } = pack.game || {};
   return {
     game: { id, name, platforms, theme },
@@ -55,6 +60,7 @@ export function visiblePack(pack, { reveal, found, hideLater }) {
     checklists: pack.checklists.map(listView),
     // Map areas still closed, as {map, polygon}: what lies inside stays off the map.
     closedAreas: hideLater ? (pack.spoiler_areas || []).filter((area) => isClosed(area.spoiler)) : [],
+    closedEntries: new Set(closedEntries),
     regions: (regions) => regions.filter((region) => !(hideLater && isClosed(region.spoiler))),
   };
 }
