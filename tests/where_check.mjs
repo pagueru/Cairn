@@ -227,3 +227,108 @@ assert.equal(nearestWherePoint([groupedLayer], [0, 0], distance, 10, new Set(["g
 assert.equal(nearestWherePoint([{ ...groupedLayer, points: [[0, 0]] }], [0, 0], distance, 10, new Set()).group.id, "g-glow");
 assert.equal(nearestWherePoint(layers, [9, 10], distance, 10).group, null);
 assert.equal(areaHit.group, null);
+
+// Hidden regions (spoiler areas): points and areas inside them leave the spots, the counts,
+// the hits and the title's habitat count. Polygon edges count as inside, like the server.
+const newAustin = [[-141, 0], [-96, 0], [-96, 93], [-141, 93]];
+assert.equal(whereInPolygon([-100, 50], newAustin), true);
+assert.equal(whereInPolygon([-50, 50], newAustin), false);
+assert.equal(whereInPolygon([-141, 50], newAustin), true);  // on an edge
+assert.equal(whereInPolygon([-96, 93], newAustin), true);  // on a corner
+assert.equal(whereInPolygon([-50, 50], [[-141, 0], [-96, 0]]), false);  // too short
+assert.equal(whereInHiddenRegion([-100, 50], [newAustin]), true);
+assert.equal(whereInHiddenRegion([-100, 50], [{ map: "m1", spoiler: "ep1", polygon: newAustin }]), true);
+assert.equal(whereInHiddenRegion([-50, 50], [newAustin]), false);
+assert.equal(whereInHiddenRegion([-50, 50], []), false);
+
+const located = {
+  points: [[-100, 50], [-50, 50]], areas: [[-110, 10], [-40, 40]], groups: [],
+};
+assert.deepEqual(plain(whereDots(located, new Set(), [newAustin]).map((d) => d.point)), [[-50, 50]]);
+assert.equal(whereDotCount(located, new Set(), [newAustin]), 1);
+assert.deepEqual(plain(whereAreas(located, [newAustin])), [[-40, 40]]);
+assert.deepEqual(plain(whereSpots(located, new Set(), [newAustin])), [[-50, 50], [-40, 40]]);
+const groupedLocated = {
+  points: [], areas: [[-110, 10]],
+  groups: [{ id: "g", name: "G", points: [[-100, 50], [-50, 50]] }],
+};
+assert.deepEqual(plain(whereDots(groupedLocated, new Set(), [newAustin]).map((d) => d.point)), [[-50, 50]]);
+assert.equal(whereDotCount(groupedLocated, new Set(), [newAustin]), 1);
+const box = [[-1, -1], [-1, 1], [1, 1], [1, -1]];
+assert.equal(nearestWherePoint([{ key: "a", points: [[0, 0], [5, 0]], areas: [[0, 0]] }],
+  [5, 0], distance, 100, new Set(), [box]).point[0], 5);
+
+// The heat map sums the visible points of every active entry on the map shown, after hidden
+// groups and hidden regions; entries on other maps and still loading add nothing.
+const heatEntries = [
+  { key: "a", map: "m1", points: [[1, 1], [2, 2]], areas: [[9, 9]] },
+  { key: "b", map: "m1", points: [], groups: [
+    { id: "g1", name: "G1", points: [[3, 3], [-100, 50]] },
+    { id: "g2", name: "G2", points: [[4, 4]] },
+  ] },
+  { key: "c", map: "m2", points: [[5, 5]] },
+  { key: "d", map: "m1", points: null },
+];
+assert.deepEqual(plain(whereHeatPoints(heatEntries, "m1", new Set(), [])), [[1, 1], [2, 2], [3, 3], [-100, 50], [4, 4]]);
+assert.deepEqual(plain(whereHeatPoints(heatEntries, "m1", new Set(["g2"]), [])), [[1, 1], [2, 2], [3, 3], [-100, 50]]);
+assert.deepEqual(plain(whereHeatPoints(heatEntries, "m1", new Set(), [newAustin])), [[1, 1], [2, 2], [3, 3], [4, 4]]);
+assert.deepEqual(plain(whereHeatPoints(heatEntries, "m2", new Set(), [])), [[5, 5]]);
+assert.deepEqual(plain(whereHeatPoints([], "m1", new Set(), [])), []);
+
+// Heat colours: one ramp for the beige map, transparent at zero, no alpha floor on the edge,
+// and capped opacity so the terrain stays readable under the hottest colour.
+assert.equal(WHERE_HEAT_STOPS.length, 5);
+assert.equal(WHERE_HEAT_STOPS[0][1], "#1d4ed8");
+assert.equal(WHERE_HEAT_MAX_ALPHA, 0.6);
+const lookup = whereHeatLookup();
+assert.equal(lookup.length, 256 * 4);
+assert.deepEqual(plain(Array.from(lookup.slice(0, 4))), [0, 0, 0, 0]);
+assert.ok(lookup[1 * 4 + 3] <= 8);  // no 0.12 floor halo (index 1 would have been 30)
+assert.ok(lookup[255 * 4 + 3] > lookup[32 * 4 + 3]);  // denser is more opaque
+assert.ok(lookup[255 * 4 + 3] <= Math.ceil(255 * 0.6));  // capped around 0.6
+
+// Normalisation uses a high percentile of the drawn intensities: many points keep most of
+// the map below full colour (only the densest few per cent reach red)...
+const many = new Array(1000);
+for (let i = 0; i < 1000; i++) many[i] = i < 900 ? 150 : i < 950 ? 200 : i < 970 ? 240 : 255;
+const refMany = whereHeatReference(many, 0.95);
+assert.equal(refMany, 200);
+assert.ok(refMany < 255);
+let full = 0;
+for (let i = 0; i < 1000; i++) if (many[i] >= refMany) full++;
+assert.ok(full <= 1000 * 0.1, `${full} of 1000 pixels reached full colour`);
+// ...while a rare entry with few, low points still maps its peak to a visible colour.
+const few = new Array(100);
+for (let i = 0; i < 100; i++) few[i] = 1 + (i % 20);
+const refFew = whereHeatReference(few, 0.97);
+assert.ok(refFew > 0);
+let peak = 0;
+for (let i = 0; i < 100; i++) peak = Math.max(peak, few[i]);
+assert.ok(peak >= refFew);
+assert.ok(Math.round((255 * peak) / refFew) >= 255);
+assert.equal(whereHeatReference(new Array(16).fill(0), 0.97), 0);
+
+// Local points may carry their game-hour window in slots 2 and 3; 0 and 0 means any time.
+assert.equal(wherePointTime([1, 2]), null);
+assert.deepEqual(plain(wherePointTime([1, 2, 0, 0])), { start: 0, end: 0 });
+assert.deepEqual(plain(wherePointTime([1, 2, 20, 3])), { start: 20, end: 3 });
+assert.deepEqual(plain(wherePointTime([1, 2, 8, 24])), { start: 8, end: 24 });
+assert.equal(wherePointTime([1, 2, 5, 5]), null);
+assert.equal(wherePointTime([1, 2, 25, 3]), null);
+assert.equal(wherePointTime([1, 2, "20", 3]), null);
+assert.deepEqual(plain(whereLatLng([1, 2, 20, 3])), [1, 2]);
+assert.deepEqual(plain(whereLatLng([3, 4])), [3, 4]);
+
+// A timed hit is found like any other point, and the dot is drawn at its [lat, lng] pair only.
+const timedLayer = { key: "t", points: [], groups: [{ id: "g", name: "G", points: [[0, 0, 20, 3]] }] };
+assert.equal(nearestWherePoint([timedLayer], [0, 1], distance, 10, new Set(), []).point[2], 20);
+
+// An entry's local image is used only zoomed in, and only when it has one.
+const whereIcon = vm.runInContext("whereIcon", context);
+const icons = { "animals/elk": "/a/elk.png" };
+assert.equal(whereIcon(icons, { listId: "animals", itemId: "elk" }, true), "/a/elk.png");
+assert.equal(whereIcon(icons, { listId: "animals", itemId: "elk" }, false), null);
+assert.equal(whereIcon(icons, { listId: "animals", itemId: "owl" }, true), null);
+assert.equal(whereIcon(undefined, { listId: "animals", itemId: "elk" }, true), null);
+
+console.log("where checks passed");
