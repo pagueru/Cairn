@@ -107,6 +107,16 @@ export function mount(root, ctx) {
       ? button("back", t("Back to what's here"), () => backToArea(ctx), { class: "link sheet-back" }) : null;
   }
 
+  // Where a link leads, said by its domain.
+  function siteOf(url) {
+    const { hostname, pathname } = new URL(url, location.href);
+    const host = hostname.replace(/^(www|m)\./, "");
+    if (host === "youtube.com" || host === "youtu.be") {
+      return host === "youtu.be" || /^\/(watch|shorts|embed|live)\b/.test(pathname) ? t("Video on YouTube") : "YouTube";
+    }
+    return host === "reddead.fandom.com" ? "Red Dead Wiki" : host;
+  }
+
   // Filled by the editing front; kept across redraws so what it puts there stays.
   const tools = () => el("div", { class: "sheet-tools", "data-section": "tools", "data-keep": "tools" });
 
@@ -360,8 +370,12 @@ export function mount(root, ctx) {
     // What is said only on the pin an entry implies belongs to the entry too.
     const pin = entity.point ? view.markers.find((m) => m.key === entity.point) : null;
     const links = [...new Set([...entity.links, ...(marker?.links ?? []), ...(pin?.links ?? [])])].map(safeUrl).filter(Boolean)
-      .map((url, i, all) => el("li", {}, el("a", { class: "link", href: url, target: "_blank", rel: "noopener noreferrer" },
-        all.length > 1 ? t("Link {n}", { n: i + 1 }) : t("Video / link"))));
+      .map((url, i, all) => {
+        const site = siteOf(url);
+        const same = all.filter((other) => siteOf(other) === site);
+        return el("li", {}, el("a", { class: "link", href: url, target: "_blank", rel: "noopener noreferrer" },
+          same.length > 1 ? `${site} (${same.indexOf(url) + 1})` : site));
+      });
     for (const source of guide.sources ?? []) {
       const url = safeUrl(source.url);
       if (url) links.push(el("li", {}, el("a", { class: "link", href: url, target: "_blank", rel: "noopener noreferrer" },
