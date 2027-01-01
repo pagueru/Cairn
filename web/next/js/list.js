@@ -47,7 +47,10 @@ export function mount(root, ctx) {
     if (check) box.checked = done;
     return el("li", { class: done ? "list-row done" : "list-row" }, box, sheet
       ? el("button", { type: "button", "data-open": key, "data-focus": `open:${key}`, onclick: () => open(key, marker) }, name)
-      : el("span", {}, name));
+      : el("span", {}, name),
+    need && need.want > 1
+      ? el("span", { class: "muted" }, t("{have} of {want}", { have: Math.min(need.have, need.want), want: need.want }))
+      : null);
   }
 
   function entries(list, { view, onlyMissing }) {

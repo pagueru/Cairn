@@ -16,9 +16,9 @@
 .panel-list { padding: var(--gap); }
 .list-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .panel-list h3 { margin: var(--gap) 0 4px; }
-.list-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 10px; min-height: 40px; border-top: 1px solid var(--border); }
+.list-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 40px; border-top: 1px solid var(--border); }
 .list-row:hover { background: var(--panel-2); }
 .list-row > button { align-self: stretch; }
-.list-row.done > :last-child { color: var(--muted); }
+.list-row.done > :nth-child(2) { color: var(--muted); }
 .list-row input { margin: 0; accent-color: var(--accent); }
 .list-closed { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: var(--gap); padding-top: 10px; border-top: 1px solid var(--border); }
