@@ -1178,6 +1178,8 @@ def test_the_service_worker_keeps_the_whole_ui(client):
     files = {"/" + p.relative_to(web).as_posix() for p in (web / "next").rglob("*")
              if p.is_file() and not p.name.startswith(".")}
     assert files <= set(shell), files - set(shell)
+    # A swallowed failure would activate the worker and delete the old copy.
+    assert 'cache: "reload"' in source and ".catch(() => {})" not in source
     assert 'CACHE = "cairn-shell-v2"' in source and 'TILES = "cairn-tiles-v1"' in source
 
 
