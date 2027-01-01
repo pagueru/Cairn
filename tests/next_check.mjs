@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { clusterPins, completable, inkOn, pinShape, pinSvg, setIcons } from "../web/next/js/map/pins.js";
+import { mergeLayers } from "../web/next/js/prefs.js";
+import { createProgress } from "../web/next/js/progress.js";
 import { createStore } from "../web/next/js/store.js";
 import { visiblePack } from "../web/next/js/visible.js";
 
@@ -105,4 +107,83 @@ import { visiblePack } from "../web/next/js/visible.js";
   assert.ok(pinSvg({ ...BONES, icon: "constructor" }, false).includes(ICON_DOT));
   const bad = pinSvg({ ...BONES, colour: '"><script>' }, false);
   assert.ok(bad.includes("#808080") && !bad.includes("<script"));
+}
+
+// ---------- visible.js: review fixes ----------
+{
+  const item = (id, extra = {}) => ({ id, key: `check:a/${id}`, name: id, spoiler: null, ...extra });
+  const pack = {
+    name: "Main", game: { id: "g", name: "G", platforms: { pc: 1 }, theme: { bg: "#000000" }, extra: 1 },
+    icons: { "category/c": "/i.png" }, sources: ["s"],
+    spoilers: { label: "Chapter", levels: [{ id: "c1" }, { id: "c2" }] },
+    maps: [], categories: [{ id: "c" }], markers: [{ id: "m", key: "marker:c/m", category: "c" }],
+    checklists: [
+      { id: "a", markers: "c", located: ["open", "closed", "secret", "shut", "gone"], guided: ["secret", "open"], sections: [
+        { id: "s1", items: [item("open"), item("closed", { spoiler: "c2" }), item("secret", { secret: true })] },
+        { id: "s2", spoiler: "c2", items: [item("shut")] },
+      ] },
+      { id: "b", markers: "c", sections: [] },
+    ],
+  };
+  const v = visiblePack(pack, { reveal: "c1", found: new Set(), hideLater: true });
+  assert.deepEqual(v.checklists[0].located, ["open"]);
+  assert.deepEqual(v.checklists[0].guided, ["open"]);
+  assert.equal(v.categories[0].list, "a");
+  assert.equal(v.markers[0].doneKey, "check:a/m");
+  assert.deepEqual(v.game, { id: "g", name: "G", platforms: { pc: 1 }, theme: { bg: "#000000" } });
+  assert.deepEqual([v.name, v.spoilerLabel, v.icons, v.sources], ["Main", "Chapter", pack.icons, ["s"]]);
+}
+
+// ---------- prefs.js ----------
+{
+  const cats = [{ id: "x" }, { id: "y", shown: true }, { id: "z" }, { id: "w", shown: false }];
+  assert.deepEqual(mergeLayers(null, cats), ["x", "y", "z"]);
+  assert.deepEqual(mergeLayers({ layers: ["x"], known: ["x", "y"] }, cats), ["x", "z"]);
+}
+
+// ---------- progress.js ----------
+{
+  const setup = (found = []) => {
+    const pending = [];
+    const api = (method, url, body) => new Promise((resolve, reject) => pending.push({ method, url, body, resolve, reject }));
+    const store = createStore({ ref: "g/m", found: new Set(found), summary: null, reveal: "c1", sources: {} });
+    const progress = createProgress({ api, store, modeUrl: () => "/api/m" });
+    return { pending, store, progress };
+  };
+  {
+    const { pending, store, progress } = setup();
+    const done = progress.markDone("k", true);
+    assert.ok(store.get().found.has("k"));
+    assert.equal(pending[0].url, "/api/m/progress");
+    pending[0].resolve({ done: 1, total: 2, reveal: "c2" });
+    assert.equal(await done, true);
+    assert.deepEqual(store.get().summary, { done: 1, total: 2 });
+    assert.equal(store.get().reveal, "c2");
+  }
+  {
+    const { pending, store, progress } = setup(["old"]);
+    const failed = progress.markDone("k", true);
+    progress.markDone("other", true);
+    pending[0].reject(new Error("offline"));
+    assert.equal(await failed, false);
+    assert.deepEqual([...store.get().found].sort(), ["old", "other"]);
+  }
+  {
+    const { pending, store, progress } = setup();
+    const first = progress.markDone("a", true);
+    const second = progress.markDone("b", true);
+    pending[1].resolve({ done: 2, reveal: "c2" });
+    await second;
+    pending[0].resolve({ done: 1, reveal: "c1" });
+    await first;
+    assert.equal(store.get().summary.done, 2);
+    assert.equal(store.get().reveal, "c2");
+  }
+  for (const [have, has] of [[2, true], [1, false]]) {
+    const { pending, store, progress } = setup(["n"]);
+    const done = progress.markDone("k", true);
+    pending[0].resolve({ needs: { n: { have, want: 2, ticked: false } }, reveal: "c1" });
+    await done;
+    assert.equal(store.get().found.has("n"), has);
+  }
 }

@@ -359,5 +359,7 @@
   "Numbers are spawn points, not the chance of meeting one.": "A quantidade é de pontos de aparição, não a chance de encontrar.",
   "Types shown": "Tipos exibidos",
   "Nothing of the chosen types here.": "Nada dos tipos escolhidos aqui.",
-  "Spawn points": "Pontos de aparição"
+  "Spawn points": "Pontos de aparição",
+  "Sign in on the current page": "Entre pela página atual",
+  "{done} of {total}": "{done} de {total}"
 }

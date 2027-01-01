@@ -6,7 +6,8 @@ export function visiblePack(pack, { reveal, found, hideLater }) {
   const indexOf = (id) => levels.findIndex((level) => level.id === id);
   const levelName = (id) => levels[indexOf(id)]?.name ?? id;
   const isClosed = (spoiler) => spoiler != null && indexOf(spoiler) > indexOf(reveal);
-  const owners = new Map(pack.checklists.filter((list) => list.markers).map((list) => [list.markers, list.id]));
+  // With two lists owning a category, the first wins, as in the current interface.
+  const owners = new Map(pack.checklists.filter((list) => list.markers).reverse().map((list) => [list.markers, list.id]));
 
   const markers = [];
   for (const marker of pack.markers) {
@@ -27,12 +28,29 @@ export function visiblePack(pack, { reveal, found, hideLater }) {
     ? { id: section.id, hidden: true, level: section.spoiler, levelName: levelName(section.spoiler), count: section.items.length }
     : { ...section, hidden: false, items: section.items.map(itemView) });
 
+  // An id is usually the name, so a list only names the entries that come out with one.
+  const listView = (list) => {
+    const sections = list.sections.map(sectionView);
+    const named = new Set(sections.flatMap((section, i) => (section.hidden
+      ? []
+      : list.sections[i].items.filter((item, j) => section.items[j].name !== undefined).map((item) => item.id))));
+    const view = { ...list, sections };
+    for (const key of ["located", "guided"]) if (list[key]) view[key] = list[key].filter((id) => named.has(id));
+    return view;
+  };
+
+  const { id, name, platforms, theme } = pack.game || {};
   return {
+    game: { id, name, platforms, theme },
+    name: pack.name,
+    spoilerLabel: pack.spoilers?.label,
+    icons: pack.icons || {},
+    sources: pack.sources,
     levels,
     categories: pack.categories.map((category) => ({ ...category, list: owners.get(category.id) ?? null })),
     maps: pack.maps,
     markers,
-    checklists: pack.checklists.map((list) => ({ ...list, sections: list.sections.map(sectionView) })),
+    checklists: pack.checklists.map(listView),
     regions: (regions) => regions.filter((region) => !(hideLater && isClosed(region.spoiler))),
   };
 }
