@@ -228,8 +228,7 @@ export function mount(root, ctx) {
     if (loaded) return;
     loaded = true;
     try {
-      const pack = await ctx.api("GET", ctx.modeUrl());
-      const offered = [...new Set(["en", ...(pack.languages || []).filter(Boolean)])];
+      const offered = [...new Set(["en", ...ctx.store.get().view.languages.filter(Boolean)])];
       language.replaceChildren(...offered.map((code) => el("option", { value: code }, languageName(code))));
       language.value = ctx.store.get().language;
       languageField.hidden = offered.length < 2;
