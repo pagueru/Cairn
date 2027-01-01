@@ -4,6 +4,7 @@ import {
   wherePopupHabitat, whereDots, whereRegionAt,
 } from "./legacy.js";
 import { el, safeUrl } from "./dom.js";
+import { backToList, cameFromList } from "./list.js";
 
 const SHEETS = new Set(["point", "entry", "item"]);
 const NEAREST = 5;
@@ -73,7 +74,7 @@ export function mount(root, ctx) {
       ? { save: t("marked by the save"), steam: t("marked by Steam") }[entity.source] ?? t("marked by hand") : null;
     const art = entity.icon ? el("img", { class: "sheet-art", src: entity.icon, alt: "" }) : null;
     return el("header", { "data-section": "head" },
-      ctx.listReturn && ctx.backToList ? button("back", t("Back to list"), () => ctx.backToList(), { class: "link sheet-back" }) : null,
+      cameFromList(ctx.store.get()) ? button("back", t("Back to list"), () => backToList(ctx), { class: "link sheet-back" }) : null,
       art,
       el("div", {},
         el("h2", {}, entity.secret ? t("Hidden entry") : entity.name),

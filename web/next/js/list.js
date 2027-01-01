@@ -3,8 +3,13 @@ import { el } from "./dom.js";
 import { t } from "./legacy.js";
 import { completable } from "./map/pins.js";
 
-// Where the list was when the player left it for one of its things.
-export const listReturn = { panel: null, scrollTop: 0 };
+// Where the list was when the player left it for one of its things, `key`.
+export const listReturn = { panel: null, scrollTop: 0, key: null };
+
+// Only the sheet the list itself opened offers the way back.
+export function cameFromList({ panel }) {
+  return Boolean(panel && listReturn.panel && panel.key === listReturn.key);
+}
 
 export function backToList(ctx) {
   if (!listReturn.panel) return;
@@ -21,6 +26,7 @@ export function mount(root, ctx) {
   function open(key, marker) {
     listReturn.panel = store.get().panel;
     listReturn.scrollTop = root.scrollTop;
+    listReturn.key = marker ? marker.key : key;
     if (marker) ctx.focusMarker(marker.key);
     else ctx.openPanel({ type: "entry", key }, root);
   }
