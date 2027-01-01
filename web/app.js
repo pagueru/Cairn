@@ -944,6 +944,8 @@ function setHint(text) {
 }
 
 function onMapClick(e) {
+  // A panel button that redrew itself is gone by now, so Leaflet can't tell the click was the panel's.
+  if (e.originalEvent && !e.originalEvent.target.isConnected) return;
   if (state.editMode) {
     if (state.moving) {
       finishMove(e.latlng);
@@ -2173,6 +2175,7 @@ function dropArea() {
   for (const rec of state.where.filter((r) => r.within)) turnOffWhere(rec.key);
   lives.area = null;
   lives.counts = null;
+  countsKey = ""; // the same area picked again has to be counted again
   drawArea();
 }
 
@@ -2223,6 +2226,12 @@ function pickArea(latlng) {
   drawArea();
   renderLives();
   refreshCounts();
+  // The tapped spot stays in sight: the panel covers the right side, or the bottom on a phone.
+  if (area && map && lives.panel) {
+    const sheet = window.matchMedia("(max-width: 700px)").matches;
+    map.panInside(latlng, { paddingTopLeft: [60, 60],
+      paddingBottomRight: sheet ? [20, lives.panel.offsetHeight + 60] : [lives.panel.offsetWidth + 60, 60] });
+  }
 }
 
 function setLivesMode(mode) {
@@ -2246,17 +2255,17 @@ function showAllPoints(key) {
 // Names of the items wanting each entry's pelt, leaving out items the reader can't see yet.
 function peltNeeds() {
   const holdings = state.inventory && state.inventory.holdings;
-  const visible = new Set();
+  const visible = new Map(); // key -> the item's name in the reader's language
   for (const list of state.pack.checklists) {
     for (const section of list.sections) {
       if (isHidden(section.spoiler)) continue;
-      for (const item of section.items) if (!isHidden(item.spoiler)) visible.add(item.key);
+      for (const item of section.items) if (!isHidden(item.spoiler)) visible.set(item.key, item.name);
     }
   }
   const out = {};
   const needs = guidePeltNeeds(state.areas.deposit_groups, state.delivered, state.found, holdings);
   for (const [key, members] of Object.entries(needs)) {
-    const names = members.filter((m) => visible.has(m.key)).map((m) => m.name);
+    const names = members.filter((m) => visible.has(m.key)).map((m) => visible.get(m.key));
     if (names.length) out[key] = names;
   }
   return out;
