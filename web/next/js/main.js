@@ -2,6 +2,7 @@
 import { api, onSignIn } from "./api.js";
 import { el, notify } from "./dom.js";
 import { createEntities } from "./entity.js";
+import { mount as mountFilters } from "./filters.js";
 import { mount as mountHeader } from "./header.js";
 import { t, applyTheme, guideSetDelivered, savedTheme, setInterface, tMessage } from "./legacy.js";
 import { loadPack, packUrl } from "./pack.js";
@@ -16,6 +17,7 @@ const SCREEN_KEY = "cairn:next:screen";
 // slots other fronts fill.
 const fronts = [
   ["#top", mountHeader],
+  ["#filters", mountFilters],
 ];
 
 const STEAM_ART = "https://cdn.cloudflare.steamstatic.com/steam/apps";

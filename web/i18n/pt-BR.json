@@ -363,5 +363,19 @@
   "Nothing of the chosen types here.": "Nada dos tipos escolhidos aqui.",
   "Spawn points": "Pontos de aparição",
   "Sign in on the current page": "Entre pela página atual",
-  "{done} of {total}": "{done} de {total}"
+  "{done} of {total}": "{done} de {total}",
+  "Hide filters": "Ocultar filtros",
+  "Show filters": "Mostrar filtros",
+  "Only what's left": "Só o que falta",
+  "complete": "completo",
+  "Hide": "Ocultar",
+  "Show": "Mostrar",
+  "Animals and plants": "Animais e plantas",
+  "Choose what to look for": "Escolher o que procurar",
+  "Show another": "Mostrar outro",
+  "{n} point": "{n} ponto",
+  "{n} points": "{n} pontos",
+  "Points": "Pontos",
+  "Heat map": "Mapa de calor",
+  "Nothing left here.": "Nada falta aqui."
 }
