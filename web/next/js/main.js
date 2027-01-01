@@ -5,6 +5,7 @@ import { createEntities } from "./entity.js";
 import { mount as mountHeader } from "./header.js";
 import { t, applyTheme, guideSetDelivered, savedTheme, setInterface, tMessage } from "./legacy.js";
 import { loadPack, packUrl } from "./pack.js";
+import { mount as mountPanel } from "./panel.js";
 import { loadPrefs, mergeLayers, readPref, savePrefs, writePref } from "./prefs.js";
 import { createProgress } from "./progress.js";
 import { createStore } from "./store.js";
@@ -16,6 +17,7 @@ const SCREEN_KEY = "cairn:next:screen";
 // slots other fronts fill.
 const fronts = [
   ["#top", mountHeader],
+  ["#panel", mountPanel],
 ];
 
 const STEAM_ART = "https://cdn.cloudflare.steamstatic.com/steam/apps";
