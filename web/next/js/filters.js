@@ -1,9 +1,10 @@
 // The map's sidebar: species on the map, what to show, and one switch per category.
 import { el } from "./dom.js";
-import { t, ICONS, ICON_DOT, whereAreas, whereDotCount, whereGroups, whereGroupShown, whereHidden } from "./legacy.js";
+import { t, fold, ICONS, ICON_DOT, whereAreas, whereDotCount, whereGroups, whereGroupShown, whereHidden } from "./legacy.js";
 import { mount as mountList, serverCount } from "./list.js";
 import { completable, pinSvg, setIcons } from "./map/pins.js";
 import { loadPrefs } from "./prefs.js";
+import { matchesNames } from "./search-data.js";
 
 // What the row says: what is left, or the total, closed regions included.
 function quantity({ view, summary, onlyMissing }, category) {
@@ -81,19 +82,102 @@ export function mount(root, ctx) {
       }, "×"));
   }
 
+  // The species picker. Its nodes outlive a redraw, so the filter keeps its text and caret.
+  let picking = false;
+  const filter = el("input", {
+    type: "search", class: "species-filter", "data-focus": "species-filter", "aria-label": t("Filter by name"),
+    placeholder: t("Filter by name"), oninput: () => { choices.scrollTop = 0; drawChoices(); },
+  });
+  const choices = el("div", { class: "species-choices" });
+  const picker = el("div", { class: "species-picker", id: "species-picker" }, filter, choices);
+
+  // What the reader may see and the map can draw: closed and secret entries are not among them.
+  const huntable = () => ctx.entities.all().filter((e) => e.kind === "entry" && e.located && !e.secret);
+  const refOf = (entity) => entity.key.slice("check:".length);
+
+  // The first recipe not made nor owned that still lacks this species (the rule of area.js).
+  const neededFor = (entity) => entity.uses.find((use) => {
+    const maker = use.key && !use.done && ctx.entities.get(use.key);
+    return maker && !maker.owned && ctx.entities.missing(use.key).some((i) => (
+      (i.where && `${i.where.checklist}/${i.where.item}` === refOf(entity)) || (i.save && i.save === entity.item?.id)));
+  });
+
+  // Those a recipe lacks, then the local file's species types, then one group per list for the rest.
+  function choiceGroups() {
+    const { view, areas } = store.get();
+    const rows = new Map(huntable()
+      .filter((e) => matchesNames([e.name, e.english], filter.value, fold))
+      .map((entity) => [refOf(entity), { entity, use: neededFor(entity) }]));
+    const groups = [];
+    const take = (name, refs) => {
+      const picked = refs.filter((ref) => rows.has(ref)).map((ref) => [ref, rows.get(ref)]);
+      picked.forEach(([ref]) => rows.delete(ref));
+      picked.sort((a, b) => a[1].entity.name.localeCompare(b[1].entity.name));
+      if (picked.length) groups.push({ name, rows: picked });
+    };
+    take(t("Needed for a recipe"), [...rows.keys()].filter((ref) => rows.get(ref).use));
+    for (const type of areas?.types ?? []) take(ctx.localText(type.name), type.entries);
+    for (const list of view.checklists) take(list.name, [...rows.keys()].filter((ref) => ref.startsWith(`${list.id}/`)));
+    return groups;
+  }
+
+  function choiceRow([ref, { entity, use }]) {
+    const record = store.get().species.get(ref);
+    return el("li", {}, el("button", {
+      type: "button", role: "switch", class: "species-choice", "aria-checked": String(Boolean(record)),
+      "data-choice": ref, "data-focus": `pick:${ref}`,
+      onclick: () => (store.get().species.has(ref) ? ctx.hideSpecies(ref) : ctx.showSpecies(ref)),
+    },
+    el("span", { class: "dot", style: record ? `background:${record.colour}` : null }),
+    el("span", { class: "species-choice-name" }, el("span", {}, entity.name),
+      use ? el("span", { class: "muted" }, t("Needed for {name}", { name: use.name })) : null),
+    el("span", { class: "switch" })));
+  }
+
+  function drawChoices() {
+    const top = choices.scrollTop;
+    const focus = choices.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
+    const groups = choiceGroups();
+    choices.replaceChildren(...(groups.length
+      ? groups.flatMap((group) => [el("h4", {}, group.name), el("ul", {}, group.rows.map(choiceRow))])
+      : [el("p", { class: "muted" }, t("Nothing found"))]));
+    choices.scrollTop = top;
+    if (focus) choices.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  }
+
+  function setPicking(open) {
+    picking = open;
+    if (!open) filter.value = "";
+    draw();
+    (open ? filter : root.querySelector('[data-focus="pick-species"]'))?.focus();
+  }
+
   function speciesSection({ species, speciesMode, speciesGroups, areas }) {
-    const search = document.querySelector("#search-slot input");
-    if (!species.size && !search) return null;
+    const any = huntable().length > 0;
+    if (!species.size && !any) return null;
+    if (!any) picking = false;
+    if (picking) drawChoices();
     const groups = areas?.groups?.length ? areas.groups : whereGroups([...species.values()]);
-    return el("section", { class: "filters-species" },
+    return el("section", {
+      class: "filters-species",
+      onkeydown: (e) => {
+        if (e.key !== "Escape" || !picking) return;
+        e.preventDefault(); // the panel stays open
+        e.stopPropagation();
+        setPicking(false);
+      },
+    },
       el("div", { class: "filters-head" },
         el("h3", {}, t("Animals and plants")),
         species.size ? el("button", {
           type: "button", class: "link", onclick: () => [...species.keys()].forEach((key) => ctx.hideSpecies(key)),
         }, t("Clear")) : null),
       el("ul", {}, [...species].map(speciesRow)),
-      search ? el("button", { type: "button", class: "btn", onclick: () => search.focus() },
-        species.size ? t("Show another") : t("Choose what to look for")) : null,
+      any ? el("button", {
+        type: "button", class: "btn", "data-focus": "pick-species", "aria-expanded": String(picking),
+        "aria-controls": "species-picker", onclick: () => setPicking(!picking),
+      }, species.size ? t("Show another") : t("Choose what to look for")) : null,
+      picking ? picker : null,
       species.size ? segmented([["points", t("Points"), "mode:points"], ["heat", t("Heat map"), "mode:heat"]],
         speciesMode, (mode) => store.set({ speciesMode: mode })) : null,
       species.size ? groups.map((group) => {
@@ -149,6 +233,7 @@ export function mount(root, ctx) {
     const state = store.get();
     const focus = root.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
     const top = root.scrollTop;
+    const choicesTop = choices.scrollTop; // lost when the picker leaves the page for a moment
     root.replaceChildren(...[
       speciesSection(state),
       segmented([[true, t("Only what's left"), "only"], [false, t("Everything"), "all"]],
@@ -161,13 +246,13 @@ export function mount(root, ctx) {
         }, label))),
       ...categorySections(state),
     ].filter(Boolean));
+    choices.scrollTop = choicesTop;
     root.scrollTop = top;
     if (focus) root.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   }
 
   showSidebar();
   draw();
-  // The search box belongs to a front mounted after this one.
-  queueMicrotask(draw);
-  store.subscribe(["view", "layers", "onlyMissing", "species", "speciesMode", "speciesGroups", "areas", "summary"], draw);
+  store.subscribe(["view", "layers", "onlyMissing", "species", "speciesMode", "speciesGroups", "areas", "summary",
+    "guides", "inventory", "delivered"], draw);
 }
