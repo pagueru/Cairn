@@ -86,7 +86,7 @@ def test_add_edit_move_delete_a_point(page: Page, site: str) -> None:
     form.get_by_label("Category").select_option("relics")
     form.get_by_label("Name").fill("Silver spur")
     form.get_by_label("Links (one per line)").fill("https://example.com/a")
-    form.get_by_role("button", name="Add marker").click()
+    form.get_by_role("button", name="Add a point").click()
     expect(pin(page, "relics/silver-spur")).to_have_count(1)
     expect(form).to_be_hidden()
     assert markers(page, site)["marker:relics/silver-spur"]["links"] == ["https://example.com/a"]
@@ -140,7 +140,7 @@ def test_failed_edit_keeps_the_form(page: Page, site: str) -> None:
     form = page.locator(".panel-edit")
     form.get_by_label("Name").fill("Nowhere")
     click_empty_map(page, 100, 20)  # picking another spot keeps what was typed
-    form.get_by_role("button", name="Add marker").click()
+    form.get_by_role("button", name="Add a point").click()
     expect(form.get_by_role("alert")).to_have_text("that spot is off the map")
     expect(form.get_by_label("Name")).to_have_value("Nowhere")
 

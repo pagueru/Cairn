@@ -14,7 +14,7 @@ export function mount(root, ctx) {
   const maps = store.get().view.maps;
   if (!maps.length) {
     box.append(el("p", { class: "no-map muted" }, t("This game has no map.")));
-    ctx.map = { bounds: () => null, centre: () => null, distance: () => null, onMoveEnd: () => () => {}, onClick() {}, showArea() {}, showRegions() {} };
+    ctx.map = { bounds: () => null, centre: () => null, distance: () => null, onMoveEnd: () => () => {}, onClick() {}, frame() {}, showArea() {}, showRegions() {} };
     ctx.provide("mapView", () => null);
     ctx.provide("regionShape", () => null);
     return;
@@ -312,6 +312,13 @@ export function mount(root, ctx) {
       return () => moveListeners.delete(fn);
     },
     onClick(fn) { clickListeners.add(fn); }, // a click on the map itself, not on a pin
+    // Moves the map to hold the polygons, clear of the buttons over its top edge.
+    frame(polygons) {
+      resize();
+      map.fitBounds(L.latLngBounds(polygons.flat()), {
+        paddingTopLeft: [32, 72], paddingBottomRight: [32, 32], maxZoom: closeZoom(),
+      });
+    },
     showArea(polygons) {
       areaPolygons = polygons?.length ? polygons : null;
       drawArea();

@@ -167,9 +167,11 @@ export async function mount(root, ctx) {
     const name = el("input", { name: "name", required: true, maxlength: "200", value: isNew ? "" : english(marker, "name") });
     const notes = el("textarea", { name: "notes", rows: "3", maxlength: "4000" }, isNew ? "" : english(marker, "notes") || "");
     const links = el("textarea", { name: "links", rows: "2" }, (marker?.links || []).join("\n"));
-    const position = el("p", { class: "muted edit-position" });
+    // Numbers only an editor who checks them needs: folded, under a name that says what they are.
+    const position = el("span", { class: "edit-position" });
+    const coordinates = el("details", { class: "muted" }, el("summary", {}, t("Map coordinates")), position);
     const error = el("p", { class: "error", role: "alert" });
-    const submit = el("button", { type: "submit", class: "btn main" }, isNew ? t("Add marker") : t("Save"));
+    const submit = el("button", { type: "submit", class: "btn main" }, isNew ? t("Add a point") : t("Save"));
     const last = readLast();
     const form = el("form", {},
       isNew ? field(t("Category"), el("select", { name: "category" }, store.get().view.categories.map(
@@ -177,7 +179,8 @@ export async function mount(root, ctx) {
       field(t("Name"), name), field(t("Notes"), notes), field(t("Links (one per line)"), links),
       variant ? field(variant.label, el("select", { name: "variant" }, option("", t("None")),
         variant.values.map((v) => option(v, v, v === marker?.variant)))) : null,
-      position, error,
+      isNew ? el("p", { class: "muted" }, t("Click elsewhere on the map to change the spot.")) : null,
+      coordinates, error,
       el("div", { class: "actions" }, submit, el("button", { type: "button", class: "btn", onclick: back }, t("Cancel"))));
     place(position, isNew ? at : marker);
 
@@ -223,7 +226,7 @@ export async function mount(root, ctx) {
   }
 
   function place(node, at) {
-    node.textContent = t("Position {lat}, {lng}", { lat: at.lat.toFixed(4), lng: at.lng.toFixed(4) });
+    node.textContent = `${at.lat.toFixed(4)}, ${at.lng.toFixed(4)}`;
   }
 
   function drawForm() {
