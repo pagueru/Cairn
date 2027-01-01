@@ -29,4 +29,4 @@ def test_shows_progress_from_the_server(page: Page, site: str) -> None:  # noqa:
     assert page.request.put(api, data={"item": "marker:bones/rib", "done": True}).ok
     total = page.request.get(api).json()["summary"]["total"]
     open_next(page, site)
-    expect(page.locator("#progress")).to_have_text(f"1 of {total}")
+    expect(page.locator("#progress")).to_have_text(f"1 of {total} ({100 // total}%)")

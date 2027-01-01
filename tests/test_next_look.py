@@ -95,7 +95,7 @@ def test_header_is_42px_and_columns_have_their_width(page: Page, site: str) -> N
 
 def test_header_shows_state_and_has_no_dead_controls(page: Page, site: str) -> None:
     _open(page, site)
-    assert page.locator("#progress").inner_text() == "3 of 10"
+    assert page.locator("#progress").inner_text() == "3 of 10 (30%)"
     assert "2026" in page.locator("#save-status").inner_text()
     assert page.locator("#top [aria-current=page]").inner_text() == "Map"
     assert page.locator("#search-slot, #settings-slot").count() == 2
@@ -105,7 +105,7 @@ def test_header_shows_state_and_has_no_dead_controls(page: Page, site: str) -> N
     page.evaluate(
         "window.probe.store.set({ summary: { done: 4, total: 10 }, save: { last_import: null } })"
     )
-    assert page.locator("#progress").inner_text() == "4 of 10"
+    assert page.locator("#progress").inner_text() == "4 of 10 (40%)"
     assert page.locator("#save-status").inner_text() == ""
     link = page.get_by_role("link", name="Current interface")
     assert link.get_attribute("href") == "/"

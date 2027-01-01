@@ -31,18 +31,21 @@ export function mount(root, ctx) {
     node("div", { id: "settings-slot" }),
   );
 
-  function render({ screen, save, summary, language }) {
+  function render({ screen, save, inventory, summary, language }) {
     for (const [id, tab] of tabs) {
       if (id === screen) tab.setAttribute("aria-current", "page"); else tab.removeAttribute("aria-current");
     }
-    const at = save?.last_import?.at;
+    // When the game wrote the save, if its reader knows; else when it was read.
+    const at = inventory?.saved_at || save?.last_import?.at;
     saveStatus.textContent = at
       ? t("Save of {date}", { date: new Date(at).toLocaleString(language || undefined, { dateStyle: "medium", timeStyle: "short" }) })
       : "";
-    progress.textContent = summary ? t("{done} of {total}", { done: summary.done, total: summary.total }) : "";
+    progress.textContent = summary
+      ? t("{done} of {total} ({percent}%)", { done: summary.done, total: summary.total, percent: Math.floor(summary.total ? (100 * summary.done) / summary.total : 0) })
+      : "";
   }
   renderTabs(ctx.store.get());
   render(ctx.store.get());
   ctx.store.subscribe(["screens"], (state) => { renderTabs(state); render(state); });
-  ctx.store.subscribe(["screen", "save", "summary", "language"], render);
+  ctx.store.subscribe(["screen", "save", "inventory", "summary", "language"], render);
 }

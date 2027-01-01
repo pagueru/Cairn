@@ -462,5 +462,6 @@
   "Nothing left to find here. Zoom out or choose another region.": "Nada falta aqui. Afaste o mapa ou escolha outra região.",
   "Needed for {name}": "Falta para {name}",
   "and {n} more": "e mais {n}",
-  "on the map": "no mapa"
+  "on the map": "no mapa",
+  "{done} of {total} ({percent}%)": "{done} de {total} ({percent}%)"
 }

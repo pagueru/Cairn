@@ -69,7 +69,7 @@ export function mount(root, ctx) {
     } catch (_) { /* storage unavailable: nothing to apply */ }
     ctx.applyLook();
   } }, el("option", { value: "" }, t("The game's colours")),
-  Object.entries(THEMES).map(([id, { name }]) => el("option", { value: id }, name)));
+  Object.entries(THEMES).map(([id, { name }]) => el("option", { value: id }, t(name))));
   const language = el("select", { onchange: () => {
     try { localStorage.setItem("cairn:lang", language.value); } catch (_) { /* storage unavailable */ }
     location.reload();
