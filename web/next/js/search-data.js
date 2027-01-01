@@ -47,6 +47,9 @@ export function searchEntities(entities, text, fold, extra = () => []) {
     }
     if (best !== null) hits.push({ entity, best });
   }
+  // A single word that only a group or section holds says nothing when something is named after it.
+  const noise = words.length === 1 && hits.some((hit) => hit.best < 4);
+  if (noise) hits.splice(0, hits.length, ...hits.filter((hit) => hit.best < 4));
   const hunted = ({ entity }) => Number(entity.kind === "entry" && Boolean(entity.located));
   hits.sort((a, b) => a.best - b.best || hunted(b) - hunted(a) || KINDS[a.entity.kind] - KINDS[b.entity.kind]
     || a.entity.name.localeCompare(b.entity.name));
