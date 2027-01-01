@@ -1,5 +1,5 @@
 // The header search: one box over lists, map points, the bag and the player's notes.
-import { el } from "./dom.js";
+import { dollars, el } from "./dom.js";
 import { t, fold, ICONS, ICON_DOT } from "./legacy.js";
 import { completable, pinSvg, setIcons } from "./map/pins.js";
 import { searchEntities } from "./search-data.js";
@@ -77,7 +77,8 @@ export function mount(root, ctx) {
     if (entity.kind === "entry" || (entity.kind === "marker" && cat && completable(cat))) {
       parts.push(entity.done ? t("done") : t("missing"));
     }
-    if (entity.item?.qty > 0) parts.push(t("you have {n}", { n: entity.item.qty }));
+    const { item } = entity;
+    if (item?.qty > 0) parts.push(t("you have {n}", { n: item.money ? dollars(item.qty, store.get().language) : item.qty }));
     return parts.join(" · ");
   }
 

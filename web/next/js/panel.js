@@ -4,7 +4,7 @@ import {
   t, guideDeliveredCount, guideGroupNeeds, guideHeld, guideLabel, guideWithSave, wherePointTime,
   wherePopupHabitat, whereDots, whereRegionAt,
 } from "./legacy.js";
-import { el, safeUrl } from "./dom.js";
+import { dollars, el, safeUrl } from "./dom.js";
 import { backToList, cameFromList } from "./list.js";
 import { backToArea, cameFromArea } from "./area.js";
 
@@ -267,7 +267,8 @@ export function mount(root, ctx) {
     const ref = refOf(entity);
     if (inventoryError && (entity.guide || entity.located)) return para(t("Could not load your bag."), "muted");
     const rows = [];
-    const add = (row, qty, label) => rows.push(line(null, label ?? text(row.name), null, String(qty)));
+    const add = (row, qty, label) => rows.push(line(null, label ?? text(row.name), null,
+      row.money ? dollars(qty, store.get().language) : String(qty)));
     if (entity.item) {
       const held = guideHeld(inventory?.holdings, inventory?.places, entity.item.id);
       for (const { place, qty } of held) add(entity.item, qty, text(inventory.places?.[place]) || t("Elsewhere"));

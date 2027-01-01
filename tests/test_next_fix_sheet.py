@@ -148,3 +148,19 @@ def test_an_entry_carries_what_its_pin_says(page, site: str) -> None:
     sheet = _sheet(page, "entry", "check:animals/bear")
     expect(sheet.locator(".sheet-about")).to_contain_text("Known as Old Rib")
     expect(sheet.locator(".sheet-links a")).to_have_attribute("href", "https://a.example/rib")
+
+
+def test_money_is_shown_in_dollars(page, site: str) -> None:
+    def cash(route) -> None:
+        rows = [{"id": "000000ee", "name": "Cash", "qty": 12345, "money": True}]
+        route.fulfill(json={**INVENTORY, "groups": [{"id": "g", "name": "Things", "rows": rows}],
+                            "holdings": {"000000ee": {"bag": 12345}}})
+
+    _open(page, site)
+    page.route("**/modes/main/inventory", cash)
+    page.reload()
+    page.wait_for_function("() => window.testCtx?.store.get().inventory?.holdings['000000ee']")
+    page.locator("#search").fill("cash")
+    expect(page.locator("#search-results [role=option]")).to_contain_text("you have $123.45")
+    page.locator("#search").press("Enter")
+    expect(page.locator(".sheet-have li")).to_have_text("Satchel$123.45")

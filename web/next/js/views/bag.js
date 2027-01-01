@@ -1,10 +1,7 @@
 // Bag: what the last imported save says the player carries and stores.
-import { el } from "../dom.js";
+import { dollars, el } from "../dom.js";
 import { fold, t } from "../legacy.js";
 import { matchesNames } from "../search-data.js";
-
-// A money row's quantity is in cents.
-const dollars = (cents, language) => new Intl.NumberFormat(language || "en", { style: "currency", currency: "USD" }).format(cents / 100);
 
 const KEYS = ["screen", "view", "inventory", "inventoryError", "guides", "guidesError", "notes", "sources", "summary"];
 

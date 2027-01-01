@@ -14,6 +14,9 @@ export function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+// A money row's quantity is in cents.
+export const dollars = (cents, language) => new Intl.NumberFormat(language || "en", { style: "currency", currency: "USD" }).format(cents / 100);
+
 export function safeUrl(url) {
   try {
     const u = new URL(url);
