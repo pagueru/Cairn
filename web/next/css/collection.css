@@ -1,1 +1,38 @@
 /* Styles of the collection front. */
+#stage > #screen-collection, #stage > #screen-bag {
+  display: grid;
+  grid-template: minmax(0, 1fr) / 272px minmax(0, 1fr);
+  overflow: hidden;
+}
+.col-nav, .bag-nav { grid-column: 1; overflow: auto; padding: var(--gap) 8px; background: var(--panel); border-right: 1px solid var(--border); }
+.col-main, .bag-main { grid-column: 2; overflow: auto; min-width: 0; padding: 24px 32px; }
+.col-nav section + section { margin-top: 20px; }
+.col-nav h3 { padding: 0 8px 4px; }
+.col-goal, .bag-goal { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; width: 100%; padding: 7px 8px; border-radius: var(--radius); }
+.col-goal .bar { grid-column: 1 / -1; }
+.col-goal:hover, .bag-goal:hover, .col-goal[aria-current="true"], .bag-goal[aria-current="true"] { background: var(--panel-2); }
+
+.col-head, .bag-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.col-head h2, .bag-head h2 { margin-right: auto; }
+.col-main section, .bag-main section { margin-bottom: 24px; }
+.col-main h3, .bag-main h3 { margin-bottom: 6px; }
+.col-grid, .bag-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); column-gap: 24px; }
+
+.col-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 48px; padding: 0 4px; border-top: 1px solid var(--border); }
+.icons .col-row { grid-template-columns: 28px 36px minmax(0, 1fr) auto; }
+.col-row:hover, .bag-row:hover { background: var(--panel-2); }
+.col-row input { width: 18px; height: 18px; margin: 0 5px; accent-color: var(--accent); cursor: pointer; }
+.col-row input:disabled { cursor: default; }
+.col-open { align-self: stretch; min-width: 0; padding: 4px 0; }
+.col-open > span { display: block; }
+.col-sub { font-size: var(--sm); }
+.col-sub.ok { color: var(--ok); font-weight: 750; }
+.col-closed { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; padding: 8px 12px; border: 1px dashed var(--border); border-radius: var(--radius); color: var(--muted); }
+
+.bag-grid li { border-top: 1px solid var(--border); }
+.bag-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 4px; }
+/* The game's drawings are white: a light theme needs something dark behind them. */
+.bag-row img.icon, .col-row img.icon { border-radius: var(--radius); background: light-dark(#2b2725, transparent); }
+.bag-row .icon { width: 44px; height: 44px; }
+.bag-message { grid-column: 1 / -1; padding: 24px 32px; }
+.col-goal[aria-current="true"] .bar { background: var(--border); }

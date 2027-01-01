@@ -10,6 +10,8 @@ import { createProgress } from "./progress.js";
 import { mount as mountSave } from "./save.js";
 import { mount as mountSettings } from "./settings.js";
 import { createStore } from "./store.js";
+import { mount as mountBag } from "./views/bag.js";
+import { mount as mountCollection } from "./views/collection.js";
 import { visiblePack } from "./visible.js";
 
 const SCREEN_KEY = "cairn:next:screen";
@@ -20,6 +22,8 @@ const fronts = [
   ["#top", mountHeader],
   ["#save-status", mountSave],
   ["#settings-slot", mountSettings],
+  ["#screen-collection", mountCollection],
+  ["#screen-bag", mountBag],
 ];
 
 const STEAM_ART = "https://cdn.cloudflare.steamstatic.com/steam/apps";
