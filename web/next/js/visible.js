@@ -52,6 +52,8 @@ export function visiblePack(pack, { reveal, found, hideLater }) {
     maps: pack.maps,
     markers,
     checklists: pack.checklists.map(listView),
+    // Map areas still closed, as {map, polygon}: what lies inside stays off the map.
+    closedAreas: hideLater ? (pack.spoiler_areas || []).filter((area) => isClosed(area.spoiler)) : [],
     regions: (regions) => regions.filter((region) => !(hideLater && isClosed(region.spoiler))),
   };
 }

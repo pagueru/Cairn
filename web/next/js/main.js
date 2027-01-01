@@ -156,6 +156,8 @@ async function start() {
     focusMarker: (key) => provided.focusMarker?.(key),
     showSpecies: (key, options) => provided.showSpecies?.(key, options),
     hideSpecies: (key) => provided.hideSpecies?.(key),
+    mapView: () => provided.mapView?.() ?? null, // { map, centre, zoom, bounds }
+    regionShape: (id) => provided.regionShape?.(id) ?? null,
     openSave: () => provided.openSave?.(), // the save panel, with its file picker
     openCollection: (id) => provided.openCollection?.(id), // one list or category of the collection
     async reload() {
@@ -170,8 +172,8 @@ async function start() {
   ctx.localText = localText;
   // Subscribed before any front, so a front that hears one of these keys finds the new entities.
   const buildEntities = () => {
-    const { view, guides, inventory, notes, sources, summary, delivered } = store.get();
-    ctx.entities = createEntities({ view, guides, inventory, notes, sources, delivered, needs: summary.needs || {}, text: localText });
+    const { view, guides, inventory, notes, sources, summary, delivered, found } = store.get();
+    ctx.entities = createEntities({ view, guides, inventory, notes, sources, delivered, found, needs: summary.needs || {}, text: localText });
   };
   buildEntities();
   store.subscribe(["view", "guides", "inventory", "notes", "sources", "summary", "delivered"], buildEntities);
