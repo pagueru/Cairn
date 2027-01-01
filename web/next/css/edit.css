@@ -1,1 +1,19 @@
 /* Styles of the edit front. */
+.edit-banner {
+  position: absolute; top: 60px; left: 50%; transform: translateX(-50%); z-index: 1000;
+  display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 24px);
+  padding: 6px 6px 6px 14px; background: var(--panel); border: 1px solid var(--accent);
+  border-radius: var(--radius); box-shadow: 0 2px 6px #0005;
+}
+.edit-banner[hidden] { display: none; }
+#map.editing, #map.editing .leaflet-interactive:not(.leaflet-marker-icon) { cursor: crosshair; }
+.panel-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: var(--gap); border-top: 1px solid var(--border); }
+.panel-edit-actions[hidden] { display: none; }
+.panel-edit header { display: flex; align-items: center; justify-content: space-between; padding: var(--gap); border-bottom: 1px solid var(--border); }
+.panel-edit form { display: flex; flex-direction: column; gap: 12px; padding: var(--gap); }
+.panel-edit label { display: flex; flex-direction: column; gap: 4px; font-size: var(--sm); }
+.panel-edit :is(input, textarea, select) { width: 100%; padding: 6px; font-size: var(--md); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
+.panel-edit textarea { resize: vertical; }
+.panel-edit .actions { display: flex; gap: 8px; }
+.panel-edit .error { color: var(--danger); }
+.panel-edit .error:empty { display: none; }

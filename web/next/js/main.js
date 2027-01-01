@@ -5,6 +5,7 @@ import { createEntities } from "./entity.js";
 import { mount as mountFilters } from "./filters.js";
 import { mount as mountHeader } from "./header.js";
 import { t, applyTheme, guideSetDelivered, savedTheme, setInterface, tMessage } from "./legacy.js";
+import { mount as mountEdit } from "./map/edit.js";
 import { mount as mountMap } from "./map/map.js";
 import { loadPack, packUrl } from "./pack.js";
 import { mount as mountPanel } from "./panel.js";
@@ -34,6 +35,7 @@ const fronts = [
   ["#screen-now", mountNow],
   ["#screen-history", mountHistory],
   ["#map-area", mountMap],
+  ["#map-area", mountEdit],
 ];
 
 const STEAM_ART = "https://cdn.cloudflare.steamstatic.com/steam/apps";
@@ -129,6 +131,12 @@ async function start() {
     modeUrl,
     entities: null,
     applyLook,
+    // Changes the pack kept here (a point added, edited or removed) and redraws from it.
+    updatePack(fn) {
+      fn(pack);
+      showPack();
+    },
+    packVariant: pack.variant ?? null, // what a point's form offers
     // A tab in the header, in `order`.
     addScreen(screen) {
       store.set({ screens: [...store.get().screens, screen].sort((a, b) => a.order - b.order) });
