@@ -3,6 +3,11 @@
 #filters > * { flex: none; }
 .filters-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .filters-head .link { font-size: var(--sm); }
+.filters-group h3 { flex: 1; min-width: 0; }
+.filters-title { display: flex; align-items: center; gap: 8px; width: 100%; font: inherit; text-align: left; }
+.filters-title::before { content: ""; flex: none; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.filters-title[aria-expanded="true"]::before { transform: rotate(45deg); }
+.filters-on { font-size: var(--sm); }
 .filters-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 34px; }
 .filters-pin svg { display: block; width: 22px; height: 22px; }
 .filters-name:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -12,6 +17,17 @@
 .species-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 34px; border-bottom: 1px solid var(--border); }
 .species-row .dot { width: 12px; height: 12px; border-radius: 50%; }
 .filters-mode { display: flex; align-items: center; gap: 8px; }
+.species-picker { display: flex; flex-direction: column; gap: 8px; }
+.species-filter { width: 100%; }
+.species-choices { max-height: 45vh; overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid var(--border); padding: 0 4px 4px; }
+.species-choices h4 { margin: 12px 0 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border); font-size: var(--sm); font-weight: 750; color: var(--muted); }
+.species-choices h4:first-child { margin-top: 8px; }
+.species-choices li + li { margin-top: 2px; }
+.species-choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; width: 100%; padding: 2px; text-align: left; line-height: 1.25; }
+.species-choice:hover { background: var(--panel-2); }
+.species-choice-name { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 20px; }
+.species-choice-name .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.species-choice-note { grid-column: 1 / -1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--sm); }
 
 .panel-list { padding: var(--gap); }
 .list-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
