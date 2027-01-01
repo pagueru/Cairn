@@ -1,6 +1,10 @@
 {
   "Please sign in.": "Faça login.",
   "the server answered {status}": "o servidor respondeu {status}",
+  "Your login has expired. Reload the page to sign in again.": "Seu login venceu. Recarregue a página para entrar de novo.",
+  "Reload page": "Recarregar a página",
+  "The server is not answering. Try again in a moment.": "O servidor não está respondendo. Tente de novo daqui a pouco.",
+  "This device is offline. Check your internet connection.": "Este aparelho está sem internet. Confira a conexão.",
   "Nothing left to find among the markers shown.": "Não sobrou nada para encontrar entre os marcadores exibidos.",
   "N": "N",
   "NE": "NE",

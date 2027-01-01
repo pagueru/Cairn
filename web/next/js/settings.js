@@ -1,5 +1,5 @@
 // Settings: the gear in the header and its dialog.
-import { askSignIn } from "./api.js";
+import { askSignIn, send } from "./api.js";
 import { el, safeUrl } from "./dom.js";
 import { t, THEMES, THEME_KEY, savedTheme, tMessage } from "./legacy.js";
 import { dialog, tickedList } from "./save.js";
@@ -129,7 +129,7 @@ export function mount(root, ctx) {
       if (!file) return;
       say(backupNote, t("Restoring…"));
       try {
-        const res = await fetch("/api/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: file });
+        const res = await send("/api/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: file });
         if (res.status === 401) askSignIn();
         if (res.status === 401) throw new Error(t("Please sign in."));
         const r = await res.json();
