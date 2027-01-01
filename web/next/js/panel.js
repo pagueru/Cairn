@@ -385,8 +385,10 @@ export function mount(root, ctx) {
       : entity.markers.map((key) => view.markers.find((m) => m.key === key)?.notes);
     const notes = [...new Set([marker?.notes, entity.notes, pin?.notes, ...pinNotes, row.about && text(row.about), category?.description])];
 
+    const { mission } = entity;
     return [
       ...top,
+      section("mission", t("Mission"), para(mission?.chapter), para(mission?.type && t("Type: {type}", { type: mission.type }))),
       section("where", t("Where"), spotDetails(panel.point), entity.located ? commonRegions() : null,
         rowWhere ? mapButton("row-where", onMap(rowWhere)) : null, marker ? nearest(marker) : null),
       entity.kind === "entry" ? materials(entity) : null,
