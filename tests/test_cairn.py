@@ -5286,6 +5286,15 @@ def test_local_icons_keep_only_images_inside_assets(client, packs, caplog):
     assert "icons.local.json" in caplog.text
 
 
+def test_item_images_stay_out_of_the_pack_answer(client, packs):
+    icons = packs / "valley" / "assets" / "icons"
+    icons.mkdir(parents=True, exist_ok=True)
+    (icons / "a.png").write_bytes(b"fake")
+    (packs / "valley" / "main" / "icons.local.json").write_text(
+        json.dumps({"category/seeds": "icons/a.png", "items/0badf00d": "icons/a.png"}), encoding="utf-8")
+    assert set(client.get(BASE).json()["icons"]) == {"category/seeds"}
+
+
 @pytest.mark.parametrize("content", ["{not json", "[]", "[" * 100000])
 def test_broken_local_icons_file_is_ignored(client, packs, content):
     (packs / "valley" / "main" / "icons.local.json").write_text(content, encoding="utf-8")

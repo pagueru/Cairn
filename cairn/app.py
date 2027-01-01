@@ -694,7 +694,10 @@ def create_app(
     @app.get(base)
     def mode_detail(game_id: str, mode_id: str) -> dict:
         mode = get_mode(game_id, mode_id)
-        return {**mode.to_api(), "languages": languages(mode.path), "icons": local_icons(mode),
+        # Inventory item images reach the page with the inventory, not with every pack.
+        used = {"category", *mode.checklists}
+        icons = {k: v for k, v in local_icons(mode).items() if k.partition("/")[0] in used}
+        return {**mode.to_api(), "languages": languages(mode.path), "icons": icons,
                 "inventory": inventory.load(mode) is not None}
 
     @app.get(base + "/i18n/{lang}")
