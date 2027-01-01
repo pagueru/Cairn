@@ -786,6 +786,15 @@ def test_inventory_item_details_keep_only_valid_parts():
         "where": {"checklist": "animals", "item": "hare"}}
 
 
+def test_inventory_variants_group_by_portuguese_name_not_english():
+    item = lambda en: {"name": {"en": en, "pt-BR": "Pele"}, "group": "pelts"}
+    local = {"groups": [{"id": "pelts", "name": "Pelts"}], "places": {},
+             "items": {"0000000a": item("Skin"), "0000000b": item("Pelt")}}
+    rows = json.dumps({"saved_at": None, "rows": [[10, 1, 2], [11, 1, 3]]})
+    (row,) = inventory.view(local, rows, {})["groups"][0]["rows"]
+    assert row["qty"] == 5 and row["name"] == {"en": "Skin", "pt-BR": "Pele"}
+
+
 def test_unreadable_inventory_does_not_stop_the_import(tmp_path, monkeypatch):
     c, key = _inventory_app(tmp_path, monkeypatch)
     ann = {"Cf-Access-Authenticated-User-Email": "ann@example.com"}

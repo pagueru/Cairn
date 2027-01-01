@@ -106,7 +106,9 @@ def view(local: dict[str, Any], stored: str | None, icons: dict[str, str]) -> di
         if group not in order:
             group = order[-1] if order else None
         icon = icons.get(item.get("icon")) if isinstance(item.get("icon"), str) else None
-        key = (json.dumps(name, sort_keys=True), icon)  # one row for same-named variants
+        # One row for same-named variants; the page's language decides, not the English name.
+        shown = name.get("pt-BR", name) if isinstance(name, dict) else name
+        key = (json.dumps(shown, sort_keys=True), icon)
         row = found.setdefault(group, {}).setdefault(
             key, {"id": item_hash, "name": name, "qty": 0, "icon": icon, **_details(item)})
         row["qty"] += qty
