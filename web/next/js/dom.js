@@ -29,8 +29,9 @@ export function notify(text) {
   let box = document.getElementById("notice");
   if (!box) {
     box = el("div", { id: "notice", role: "status" });
-    document.body.append(box);
   }
+  // An open dialog covers the rest of the page, so the notice goes inside it.
+  (document.querySelector("dialog[open]") || document.body).append(box);
   box.textContent = text;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { box.textContent = ""; }, 6000);

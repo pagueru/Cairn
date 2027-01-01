@@ -2,6 +2,11 @@ import { t } from "./legacy.js";
 
 let signIn = () => {};
 
+// For a request that does not go through api(): a file upload answered with 401.
+export function askSignIn() {
+  signIn();
+}
+
 // What to do when the server asks for sign-in.
 export function onSignIn(fn) {
   signIn = fn;

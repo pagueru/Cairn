@@ -100,7 +100,7 @@ export function mount(root, ctx) {
     box.checked = item.done;
     box.disabled = Boolean(need && need.have >= need.want);
     return el("li", { class: "col-row" }, box, lead,
-      el("button", { type: "button", class: "col-open", onclick: (e) => ctx.openPanel(item.panel, e.currentTarget) },
+      el("button", { type: "button", class: "col-open", "data-open": item.key, onclick: (e) => ctx.openPanel(item.panel, e.currentTarget) },
         el("span", { class: "col-name" }, item.name), recipeLine(item, state)),
       need && need.want > 1
         ? el("span", { class: "muted" }, t("{have} of {want}", { have: Math.min(need.have, need.want), want: need.want }))

@@ -21,3 +21,14 @@ def test_back_to_the_list_only_from_a_sheet_the_list_opened(page: "Page", site: 
     page.click('#screen-collection button:has-text("Lost ring")')
     page.wait_for_selector("#panel .panel-sheet h2")
     assert page.query_selector("#panel .sheet-back") is None
+
+
+def test_focus_returns_to_a_row_redrawn_while_the_sheet_was_open(page: "Page", site: str) -> None:
+    open_next(page, site)
+    page.click('#top nav button:has-text("Collection")')
+    page.click('#screen-collection button:has-text("All")')
+    page.click('#screen-collection button:has-text("Map piece")')
+    page.click('#panel button:has-text("Mark as done")')
+    page.wait_for_selector('#screen-collection input:checked')
+    page.keyboard.press("Escape")
+    assert page.evaluate("document.activeElement.textContent") == "Map piece"

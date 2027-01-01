@@ -5,6 +5,7 @@ export function createProgress({ api, store, modeUrl, onError = () => {}, guideS
   let applied = 0; // the newest one whose summary is on screen
   let deliveredSeq = 0;
   const latest = new Map(); // key -> the newest request marking it
+  const settled = new Map(); // key -> done or not on the server, while requests for it are out
 
   const withKey = (set, key, on) => {
     const next = new Set(set);
@@ -42,12 +43,15 @@ export function createProgress({ api, store, modeUrl, onError = () => {}, guideS
 
   async function markDone(key, done) {
     const { ref, found } = store.get();
-    const was = found.has(key);
+    if (!settled.has(key)) settled.set(key, found.has(key));
     const mine = ++seq;
     latest.set(key, mine);
     store.set({ found: withKey(found, key, done) });
     const answer = await put("progress", { item: key, done });
     if (store.get().ref !== ref) return Boolean(answer);
+    if (answer) settled.set(key, done);
+    const was = settled.get(key);
+    if (latest.get(key) === mine) settled.delete(key);
     if (!answer) {
       if (latest.get(key) === mine) store.set({ found: withKey(store.get().found, key, was) });
       return false;

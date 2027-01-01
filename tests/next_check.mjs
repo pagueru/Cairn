@@ -179,6 +179,16 @@ import { visiblePack } from "../web/next/js/visible.js";
     assert.equal(store.get().summary.done, 2);
     assert.equal(store.get().reveal, "c2");
   }
+  { // both answers of a tick and its undo fail: back to what the server has, not to the first guess
+    const { pending, store, progress } = setup();
+    const on = progress.markDone("k", true);
+    const off = progress.markDone("k", false);
+    pending[0].reject(new Error("offline"));
+    await on;
+    pending[1].reject(new Error("offline"));
+    await off;
+    assert.equal(store.get().found.has("k"), false);
+  }
   for (const [have, has] of [[2, true], [1, false]]) {
     const { pending, store, progress } = setup(["n"]);
     const done = progress.markDone("k", true);

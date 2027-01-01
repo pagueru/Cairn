@@ -36,6 +36,14 @@ const fronts = [
 
 const STEAM_ART = "https://cdn.cloudflare.steamstatic.com/steam/apps";
 
+// Who opened the panel, or the node that took its place when its screen was redrawn.
+const OPENER_KEYS = ["data-key", "data-id", "data-open", "data-name", "data-goal"];
+function sameOpener(node) {
+  if (!node || node.isConnected) return node;
+  const key = OPENER_KEYS.find((name) => node.hasAttribute(name));
+  return key ? document.querySelector(`#stage > div:not([hidden]) [${key}="${CSS.escape(node.getAttribute(key))}"]`) : null;
+}
+
 const ready = () => { document.documentElement.dataset.ready = "true"; };
 
 function showSignIn() {
@@ -135,7 +143,7 @@ async function start() {
     },
     closePanel() {
       store.set({ panel: null });
-      if (opener?.isConnected) opener.focus();
+      sameOpener(opener)?.focus();
       opener = null;
     },
     markDone: progress.markDone,
@@ -146,6 +154,8 @@ async function start() {
     focusMarker: (key) => provided.focusMarker?.(key),
     showSpecies: (key, options) => provided.showSpecies?.(key, options),
     hideSpecies: (key) => provided.hideSpecies?.(key),
+    openSave: () => provided.openSave?.(), // the save panel, with its file picker
+    openCollection: (id) => provided.openCollection?.(id), // one list or category of the collection
     async reload() {
       await progress.load();
       await Promise.all([loadInventory(), loadHistory()]);
@@ -158,11 +168,11 @@ async function start() {
   ctx.localText = localText;
   // Subscribed before any front, so a front that hears one of these keys finds the new entities.
   const buildEntities = () => {
-    const { view, guides, inventory, notes, sources, summary } = store.get();
-    ctx.entities = createEntities({ view, guides, inventory, notes, sources, needs: summary.needs || {}, text: localText });
+    const { view, guides, inventory, notes, sources, summary, delivered } = store.get();
+    ctx.entities = createEntities({ view, guides, inventory, notes, sources, delivered, needs: summary.needs || {}, text: localText });
   };
   buildEntities();
-  store.subscribe(["view", "guides", "inventory", "notes", "sources", "summary"], buildEntities);
+  store.subscribe(["view", "guides", "inventory", "notes", "sources", "summary", "delivered"], buildEntities);
 
   for (const [selector, mount] of fronts) mount(document.querySelector(selector), ctx);
 
