@@ -5,6 +5,7 @@ import { createEntities } from "./entity.js";
 import { mount as mountHeader } from "./header.js";
 import { t, applyTheme, guideSetDelivered, savedTheme, setInterface, tMessage } from "./legacy.js";
 import { loadPack, packUrl } from "./pack.js";
+import { mount as mountPanel } from "./panel.js";
 import { loadPrefs, mergeLayers, readPref, savePrefs, writePref } from "./prefs.js";
 import { createProgress } from "./progress.js";
 import { mount as mountSave } from "./save.js";
@@ -24,6 +25,7 @@ const fronts = [
   ["#settings-slot", mountSettings],
   ["#screen-collection", mountCollection],
   ["#screen-bag", mountBag],
+  ["#panel", mountPanel],
 ];
 
 const STEAM_ART = "https://cdn.cloudflare.steamstatic.com/steam/apps";
