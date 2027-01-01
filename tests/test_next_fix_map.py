@@ -91,3 +91,16 @@ def test_a_new_point_is_called_a_point_and_folds_its_coordinates(
     expect(numbers).to_have_text(re.compile(r"^-?\d+\.\d{4}, -?\d+\.\d{4}$"))
     translations = (Path(__file__).parents[1] / "web" / "i18n" / "pt-BR.json").read_text("utf-8")
     assert "marcador" not in translations.lower()
+
+
+def test_map_buttons_stay_on_one_line_beside_a_sheet(page: Page, site: str) -> None:
+    page.set_viewport_size({"width": 1100, "height": 700})
+    page.add_init_script("localStorage.setItem('cairn:lang', 'pt-BR')")
+    start(page, site)
+    front(page, "ctx.focusMarker('marker:bones/femur')")
+    page.wait_for_timeout(400)
+    boxes = [b.bounding_box() for b in page.locator("#map-tools .btn").all()]
+    area = page.locator("#map").bounding_box()
+    assert len({b["y"] for b in boxes}) == 1
+    assert max(b["height"] for b in boxes) < 40
+    assert boxes[-1]["x"] + boxes[-1]["width"] <= area["x"] + area["width"]

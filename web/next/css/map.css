@@ -26,3 +26,11 @@
 #map .leaflet-tooltip { background: var(--panel); color: var(--text); border-color: var(--border); }
 #map .leaflet-tooltip-top::before { border-top-color: var(--panel); }
 #map-tools .btn { background: var(--panel); box-shadow: 0 2px 6px #0005; }
+/* A narrow map (a sheet open on a small window) gets smaller buttons rather than two-line ones. */
+#map-area { container-type: inline-size; }
+#map-tools { max-width: calc(100% - 28px); flex-wrap: wrap; }
+#map-tools .btn { white-space: nowrap; }
+@container (max-width: 480px) {
+  #map-tools { left: 8px; gap: 6px; max-width: calc(100% - 16px); }
+  #map-tools .btn { padding-inline: 8px; font-size: var(--sm); }
+}
