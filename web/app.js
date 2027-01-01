@@ -41,7 +41,7 @@ function noAreas() {
 let countsKey = ""; // what state.counts was fetched for
 let whereNotice = ""; // says which entry the limit turned off
 // "What lives here": open panel, its mode, the chosen area and the counts inside it.
-const lives = { open: false, mode: "region", area: null, counts: null, note: "", panel: null, shape: null, radius: 0 };
+const lives = { open: false, mode: "region", area: null, counts: null, note: "", panel: null, shape: null, tints: null, radius: 0 };
 
 let map = null;
 let baseLayer = null;
@@ -2168,6 +2168,39 @@ function openLives() {
   L.DomEvent.disableScrollPropagation(lives.panel);
   $("#map").append(lives.panel);
   renderLives();
+  drawArea();
+}
+
+// Light fills that tell neighbouring regions apart while one is being chosen.
+const REGION_TINTS = ["#2f6fb3", "#3d8b40", "#8e44ad", "#d9730d", "#00838f"];
+
+// Gives each region the first tint no region next to it has: two touch when they have
+// outline points close together.
+function tintRegions(regions) {
+  const near = (a, b) => a.some(([y, x]) => b.some(([v, u]) => Math.abs(y - v) < 1 && Math.abs(x - u) < 1));
+  const outlines = regions.map((region) => region.polygons.flat());
+  const tints = [];
+  outlines.forEach((outline, i) => {
+    const taken = new Set(tints.filter((_, j) => near(outline, outlines[j])));
+    tints.push(REGION_TINTS.find((tint) => !taken.has(tint)) || REGION_TINTS[i % REGION_TINTS.length]);
+  });
+  return tints;
+}
+
+// Every region the reader can see by name, coloured; the chosen one is left to drawArea.
+function drawRegionTints() {
+  if (lives.tints) lives.tints.remove();
+  lives.tints = null;
+  if (!map || !lives.open || lives.mode !== "region") return;
+  const regions = state.areas.regions;
+  const tints = state.areas.tints || (state.areas.tints = tintRegions(regions));
+  const closed = closedLevels();
+  const chosen = lives.area && lives.area.region;
+  lives.tints = L.layerGroup(regions.map((region, i) => (closed.includes(region.spoiler) || region.id === chosen ? null
+    : L.polygon(region.polygons.map((p) => [p]), {
+      interactive: false, stroke: false, fillRule: "nonzero", fillColor: tints[i], fillOpacity: chosen ? 0.12 : 0.2,
+    }))).filter(Boolean)).addTo(map);
+  lives.tints.eachLayer((layer) => layer.bringToBack());  // under the markers
 }
 
 // Takes the area off the map, with the entries still limited to it.
@@ -2198,15 +2231,16 @@ function areaShape() {
 function drawArea() {
   if (lives.shape) lives.shape.remove();
   lives.shape = null;
+  drawRegionTints();
   const shape = areaShape();
   if (!map || !shape) return;
   const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
-  const style = { interactive: false, color: accent, fillColor: accent, fillOpacity: 0.2 };
+  const style = { interactive: false, color: accent, fillColor: accent, fillOpacity: 0.28 };
   lives.shape = (shape.circle
     ? L.circle([shape.circle.lat, shape.circle.lng], { ...style, radius: shape.circle.radius, weight: 2 })
     // Several overlapping parts make one region, so no inner outlines.
     : L.polygon(shape.polygons.map((p) => [p]), { ...style, stroke: false, fillRule: "nonzero" })
-  ).addTo(map);
+  ).addTo(map).bringToBack();
 }
 
 function pickArea(latlng) {
@@ -2304,6 +2338,7 @@ function renderLives() {
     [["region", t("Tap a region"), state.areas.regions.length], ["circle", t("Draw a circle"), state.areas.circle]]
       .filter((m) => m[2]).map(([id, label]) =>
         el("button", { type: "button", "aria-pressed": String(lives.mode === id), onclick: () => setLivesMode(id) }, label)));
+  panel.classList.toggle("empty", !lives.area);
   const body = el("div", { class: "lives-body" });
   if (lives.mode === "circle" && state.areas.circle) {
     const { min, max } = state.areas.circle;
@@ -3728,6 +3763,8 @@ async function loadPack(ref) {
   // A later switch that failed leaves this pack on screen; still finish drawing it.
   if (state.pack !== pack) return;
   // Not closeLives(): that turns entries off, and saveWhere would write them under the new mode.
+  if (lives.tints) lives.tints.remove();
+  lives.tints = null;
   if (lives.panel) lives.panel.remove();
   Object.assign(lives, { open: false, panel: null, area: null, counts: null, note: "", radius: 0 });
   state.areas = areas;

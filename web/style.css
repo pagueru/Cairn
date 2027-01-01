@@ -697,3 +697,6 @@ dialog.guide :focus-visible { outline: 2px solid var(--accent); outline-offset: 
 @media (max-width: 700px) {
   .lives-panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 46%; border-radius: 10px 10px 0 0; }
 }
+/* Nothing chosen yet: only as tall as its text, so the regions show. */
+.lives-panel.empty { bottom: auto; }
+@media (max-width: 700px) { .lives-panel.empty { top: auto; bottom: 0; height: auto; } }
