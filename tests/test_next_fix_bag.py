@@ -47,3 +47,20 @@ def test_money_is_in_dollars_and_empty_slots_are_gone(frontier: Path, site: str,
     assert page.locator(f"#screen-bag [data-id='{CASH}'] b").inner_text() == money
     assert page.locator(f"#screen-bag [data-id='{ROPE}'] b").inner_text() == "×2"
     assert "without a known name" not in page.locator("#screen-bag").inner_text()
+
+
+def test_row_shows_the_description_on_hover_and_focus(frontier: Path, site: str, page: Page) -> None:
+    _open(page, site, frontier)
+    tip = page.locator("#screen-bag [role=tooltip]")  # only the row with a description has one
+    row = page.locator(f"#screen-bag [data-id='{ROPE}']")
+    expect(tip).to_have_text("Ties things up.")
+    expect(tip).to_be_hidden()
+    expect(row).to_have_attribute("aria-describedby", tip.get_attribute("id"))
+    row.hover()
+    expect(tip).to_be_visible()
+    page.mouse.move(0, 0)
+    expect(tip).to_be_hidden()
+    page.locator(f"#screen-bag [data-id='{CASH}']").focus()
+    page.keyboard.press("Tab")
+    expect(row).to_be_focused()
+    expect(tip).to_be_visible()

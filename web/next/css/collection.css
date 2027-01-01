@@ -29,7 +29,9 @@
 .col-sub.ok { color: var(--ok); font-weight: 750; }
 .col-closed { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; padding: 8px 12px; border: 1px dashed var(--border); border-radius: var(--radius); color: var(--muted); }
 
-.bag-grid li { border-top: 1px solid var(--border); }
+.bag-grid li { position: relative; border-top: 1px solid var(--border); }
+.bag-about { display: none; position: absolute; top: 100%; left: 56px; right: 0; z-index: 1; padding: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); pointer-events: none; }
+.bag-grid li:hover .bag-about, .bag-grid li:has(:focus-visible) .bag-about { display: block; }
 .bag-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 4px; }
 /* The game's drawings are white: a light theme needs something dark behind them. */
 .bag-row img.icon, .col-row img.icon { border-radius: var(--radius); background: light-dark(#2b2725, transparent); }
