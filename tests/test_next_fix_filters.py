@@ -99,3 +99,19 @@ def test_species_with_no_spot_to_show_is_not_offered(scarce: Path, page, site: s
     rows = page.locator("#filters .species-choice")
     expect(rows).to_have_count(2)
     expect(page.locator("#filters [data-choice='relics/map-piece']")).to_have_count(0)
+
+
+def test_turning_species_on_moves_nothing_under_the_cursor(located: Path, page, site: str) -> None:
+    _open(page, site)
+    page.get_by_role("button", name="Escolher o que procurar").click()
+    rows = page.locator("#filters .species-choice")
+    expect(rows).to_have_count(2)
+    before = [rows.nth(i).bounding_box()["y"] for i in range(2)]
+    for i in range(2):
+        rows.nth(i).click()
+        expect(rows.nth(i)).to_have_attribute("aria-checked", "true")
+        expect(rows.nth(i)).to_be_focused()
+        assert [rows.nth(n).bounding_box()["y"] for n in range(2)] == before
+    rows.nth(0).click()
+    expect(rows.nth(0)).to_have_attribute("aria-checked", "false")
+    assert [rows.nth(n).bounding_box()["y"] for n in range(2)] == before

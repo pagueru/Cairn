@@ -206,6 +206,11 @@ export function mount(root, ctx) {
       drawChoices();
     }
     const groups = areas?.groups?.length ? areas.groups : whereGroups([...species.values()]);
+    const on = el("ul", {}, [...species].map(speciesRow));
+    const choose = any ? el("button", {
+      type: "button", class: "btn", "data-focus": "pick-species", "aria-expanded": String(picking),
+      "aria-controls": "species-picker", onclick: () => setPicking(!picking),
+    }, species.size ? t("Show another") : t("Choose what to look for")) : null;
     return el("section", {
       class: "filters-species",
       onkeydown: (e) => {
@@ -220,12 +225,8 @@ export function mount(root, ctx) {
         species.size ? el("button", {
           type: "button", class: "link", onclick: () => [...species.keys()].forEach((key) => ctx.hideSpecies(key)),
         }, t("Clear")) : null),
-      el("ul", {}, [...species].map(speciesRow)),
-      any ? el("button", {
-        type: "button", class: "btn", "data-focus": "pick-species", "aria-expanded": String(picking),
-        "aria-controls": "species-picker", onclick: () => setPicking(!picking),
-      }, species.size ? t("Show another") : t("Choose what to look for")) : null,
-      picking ? picker : null,
+      // With the list open, what is on goes below it: nothing moves under the pointer.
+      picking ? [choose, picker, on] : [on, choose],
       species.size ? segmented([["points", t("Points"), "mode:points"], ["heat", t("Heat map"), "mode:heat"]],
         speciesMode, (mode) => store.set({ speciesMode: mode })) : null,
       species.size ? groups.map((group) => {
