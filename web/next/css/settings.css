@@ -1,1 +1,36 @@
 /* Styles of the settings front. */
+#settings-slot { display: flex; }
+.gear, #save-button { border-radius: var(--radius); }
+.gear { display: grid; place-items: center; width: 28px; height: 28px; }
+.gear svg { width: 18px; height: 18px; fill: currentColor; }
+.gear:hover { background: var(--panel-2); }
+html[data-look="game"] #top .gear { color: #fff; }
+html[data-look="game"] #top .gear:hover { background: #ffffff26; }
+
+#save-button { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; font-size: var(--sm); }
+#save-button #save-status { margin: 0; }
+#save-status:not(:empty) ~ .save-label { display: none; }
+#save-button .save-label { text-decoration: underline; text-underline-offset: 3px; }
+.save-warning { padding: 0 6px; background: var(--danger); border-radius: 3px; color: var(--bg); font-weight: 700; }
+
+body.dropping::after { content: ""; position: fixed; inset: 8px; z-index: 1300; border: 2px dashed var(--accent); border-radius: var(--radius); pointer-events: none; }
+
+.sheet { width: min(460px, calc(100% - 32px)); max-height: min(760px, calc(100% - 48px)); padding: 0; overflow: auto; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); white-space: normal; }
+.sheet::backdrop { background: #0009; }
+.sheet .dialog-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; padding: 12px var(--gap); background: var(--panel); border-bottom: 1px solid var(--border); }
+.sheet .dialog-body { display: flex; flex-direction: column; padding: 0 var(--gap) var(--gap); }
+.sheet section { display: flex; flex-direction: column; gap: 10px; padding-block: 14px; border-bottom: 1px solid var(--border); }
+.sheet section:last-child { border: 0; padding-bottom: 0; }
+.sheet h3 { color: var(--muted); font-size: var(--sm); }
+.sheet .field { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); width: 100%; min-height: 32px; }
+.sheet select { width: 220px; }
+.sheet :is(select, input[type="text"]) { min-height: 32px; padding: 4px 8px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
+.sheet .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sheet input[type="text"] { flex: 1; min-width: 0; }
+.sheet a.btn { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
+.sheet .btn.danger { align-self: flex-start; color: var(--danger); }
+.sheet p[role="status"]:empty { display: none; }
+.sheet .error { color: var(--danger); }
+#save-dialog .dialog-body { gap: 12px; padding-top: 14px; }
+.ticked summary { cursor: pointer; }
+.ticked h3 { margin-top: 10px; }

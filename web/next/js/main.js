@@ -7,6 +7,8 @@ import { t, applyTheme, guideSetDelivered, savedTheme, setInterface, tMessage } 
 import { loadPack, packUrl } from "./pack.js";
 import { loadPrefs, mergeLayers, readPref, savePrefs, writePref } from "./prefs.js";
 import { createProgress } from "./progress.js";
+import { mount as mountSave } from "./save.js";
+import { mount as mountSettings } from "./settings.js";
 import { createStore } from "./store.js";
 import { visiblePack } from "./visible.js";
 
@@ -16,6 +18,8 @@ const SCREEN_KEY = "cairn:next:screen";
 // slots other fronts fill.
 const fronts = [
   ["#top", mountHeader],
+  ["#save-status", mountSave],
+  ["#settings-slot", mountSettings],
 ];
 
 const STEAM_ART = "https://cdn.cloudflare.steamstatic.com/steam/apps";
