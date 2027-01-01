@@ -3,6 +3,7 @@
 export function createProgress({ api, store, modeUrl, onError = () => {}, guideSetDelivered }) {
   let seq = 0; // progress requests sent
   let applied = 0; // the newest one whose summary is on screen
+  let noteSeq = 0; // notes saved
   let deliveredSeq = 0;
   const latest = new Map(); // key -> the newest request marking it
   const settled = new Map(); // key -> done or not on the server, while requests for it are out
@@ -23,12 +24,14 @@ export function createProgress({ api, store, modeUrl, onError = () => {}, guideS
     let p;
     // An answer asked for before a mark or delivery would undo it: ask again.
     for (;;) {
-      await Promise.all([...marking, deliveries]);
+      // Counted before waiting: one made meanwhile is not in what is being waited for.
       const marks = seq;
       const delivered = deliveredSeq;
+      const noted = noteSeq;
+      await Promise.all([...marking, deliveries]);
       p = await api("GET", `${modeUrl()}/progress`);
       if (store.get().ref !== ref) return;
-      if (marks === seq && delivered === deliveredSeq) break;
+      if (marks === seq && delivered === deliveredSeq && noted === noteSeq) break;
     }
     applied = seq;
     const next = {
@@ -98,6 +101,7 @@ export function createProgress({ api, store, modeUrl, onError = () => {}, guideS
   async function saveNote(key, text) {
     const { ref } = store.get();
     const answer = await put("notes", { item: key, text });
+    noteSeq += 1; // settled: a progress answer asked for earlier may not have it
     if (answer && store.get().ref === ref) {
       const notes = { ...store.get().notes };
       if (answer.text) notes[key] = answer.text;

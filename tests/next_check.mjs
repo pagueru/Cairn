@@ -190,6 +190,24 @@ assert.deepEqual(closed.markers.map((m) => m.key), ["marker:bones/a", "marker:re
     await off;
     assert.equal(store.get().found.has("k"), false);
   }
+  { // a mark made while load() waits for another one is not undone by its answer
+    const { pending, store, progress } = setup();
+    const settle = () => new Promise((done) => { setTimeout(done, 5); });
+    const a = progress.markDone("a", true);
+    const loading = progress.load();
+    const b = progress.markDone("b", true);
+    pending[0].resolve({ done: 1, reveal: "c1" });
+    await a; await settle();
+    pending.find((call) => call.url.endsWith("/progress") && call !== pending[0] && call !== pending[1])?.resolve({ done: ["a"], summary: {}, reveal: "c1" });
+    await settle();
+    pending[1].resolve({ done: 2, reveal: "c1" });
+    await b; await settle();
+    for (const call of pending.slice(2)) call.resolve({ done: ["a", "b"], summary: {}, reveal: "c1" });
+    await settle();
+    for (const call of pending.slice(3)) call.resolve({ done: ["a", "b"], summary: {}, reveal: "c1" });
+    await loading;
+    assert.deepEqual([...store.get().found].sort(), ["a", "b"]);
+  }
   for (const [have, has] of [[2, true], [1, false]]) {
     const { pending, store, progress } = setup(["n"]);
     const done = progress.markDone("k", true);
