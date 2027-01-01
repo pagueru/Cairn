@@ -8,6 +8,9 @@
 }
 #search-results { max-height: min(70vh, 600px); overflow: auto; }
 .search-empty { padding: 10px 12px; }
+#search-results .search-empty { position: static; min-width: 0; border: 0; border-top: 1px solid var(--border); box-shadow: none; }
+.search-note { overflow-wrap: anywhere; }
+.area-side { display: flex; gap: 6px; white-space: nowrap; }
 #search-results .row { padding: 4px 10px; cursor: pointer; white-space: normal; }
 #search-results .row[aria-selected="true"] { background: var(--panel-2); box-shadow: inset 3px 0 0 var(--accent); }
 .search-name, .area-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }

@@ -198,3 +198,88 @@ def test_without_areas_only_the_screen(page: Page, site: str, frontier: Path) ->
     expect(panel).to_contain_text("Left to find")
     expect(panel.get_by_role("button", name="Animals and plants")).to_have_count(0)
     expect(panel.get_by_label("Area")).to_be_hidden()
+
+
+def test_search_takes_loose_words_and_shows_the_note(page: Page, site: str) -> None:
+    note = {"item": "check:animals/wolf", "text": "seen by the old broken bridge at dusk"}
+    assert page.request.put(f"{site}/api/games/frontier/modes/main/notes", data=note).ok
+    start(page, site)
+    box = page.get_by_role("combobox")
+    options = page.get_by_role("option")
+    box.fill("animals deer")
+    expect(options).to_have_count(1)
+    expect(options).to_contain_text("Deer")
+    box.fill("bridge")
+    expect(options).to_contain_text("broken bridge at dusk")
+
+
+def test_search_says_how_many_more(page: Page, site: str) -> None:
+    start(page, site)
+    page.evaluate("""() => { const v = testCtx.store.get().view;
+      const more = Array.from({length: 20},
+        (_, i) => ({...v.markers[0], key: 'x' + i, doneKey: 'x' + i, name: 'Zed ' + i}));
+      testCtx.store.set({ view: {...v, markers: [...v.markers, ...more]} }); }""")
+    page.get_by_role("combobox").fill("zed")
+    expect(page.get_by_role("option")).to_have_count(12)
+    expect(page.locator("#search-slot")).to_contain_text("8 more: type more of the name")
+
+
+def test_back_to_whats_here(page: Page, site: str) -> None:
+    start(page, site)
+    look(page, -100, 100)
+    panel = here(page)
+    panel.get_by_role("button", name=re.compile("^Rib")).click()
+    expect(page.locator(".panel-sheet h2")).to_have_text("Rib")
+    came = page.evaluate("""async () => {
+      const a = await import('/next/js/area.js');
+      const came = a.cameFromArea(testCtx.store.get());
+      a.backToArea(testCtx);
+      return came;
+    }""")
+    assert came
+    expect(page.locator(".panel-area")).to_contain_text("Rib")
+
+
+def test_rows_say_which_way(page: Page, site: str) -> None:
+    start(page, site)
+    look(page, -100, 100)
+    panel = here(page)
+    expect(panel.locator('[data-key="marker:bones/skull"] .area-way')).to_have_text("E")
+
+
+def test_map_click_picks_the_region(page: Page, site: str) -> None:
+    start(page, site)
+    look(page, -100, 100)
+    panel = here(page)
+    tints = page.locator(".area-tint")
+    expect(tints).to_have_count(0)
+    panel.get_by_label("Area").focus()
+    expect(tints).to_have_count(1)
+    page.wait_for_timeout(300)
+    page.locator("#map").click(position={"x": 60, "y": 500})
+    expect(panel.get_by_label("Area")).to_have_value("west")
+
+
+def test_many_in_a_region(page: Page, site: str) -> None:
+    start(page, site)
+    page.evaluate("""() => { const v = testCtx.store.get().view;
+      const rib = v.markers.find((m) => m.key === 'marker:bones/rib');
+      const more = Array.from({length: 40}, (_, i) => ({...rib, key: 'x' + i, doneKey: 'x' + i}));
+      testCtx.store.set({ view: {...v, markers: [...v.markers, ...more]} }); }""")
+    panel = here(page)
+    panel.get_by_label("Area").select_option("west")
+    expect(panel).to_contain_text(re.compile(r"And \d+ more in this region\."))
+
+
+def test_hidden_map_keeps_the_count(page: Page, site: str) -> None:
+    start(page, site)
+    look(page, -100, 100)
+    panel = here(page)
+    tab = panel.get_by_role("button", name=re.compile("^Left to find"))
+    page.wait_for_timeout(400)
+    before = tab.inner_text()
+    page.locator("#top nav button", has_text="Collection").click()
+    page.set_viewport_size({"width": 1200, "height": 800})
+    page.wait_for_timeout(400)
+    page.evaluate("() => testCtx.store.set({ found: new Set(testCtx.store.get().found) })")
+    expect(tab).to_have_text(before)

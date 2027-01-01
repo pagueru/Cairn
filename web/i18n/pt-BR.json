@@ -464,5 +464,7 @@
   "and {n} more": "e mais {n}",
   "on the map": "no mapa",
   "{done} of {total} ({percent}%)": "{done} de {total} ({percent}%)",
-  "Discard what you typed?": "Descartar o que você digitou?"
+  "Discard what you typed?": "Descartar o que você digitou?",
+  "{n} more: type more of the name": "Mais {n}: digite mais do nome",
+  "And {n} more in this region.": "E mais {n} nesta região."
 }

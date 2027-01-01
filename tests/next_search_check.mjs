@@ -30,3 +30,19 @@ assert.deepEqual(names("hidden"), []);
 assert.deepEqual(names("  "), []);
 const many = Array.from({ length: 30 }, (_, i) => thing(`Thing ${i}`));
 assert.equal(searchEntities(many, "thing", fold).length, 12);
+
+// Loose words also match across the name, the groups, the section and the note.
+const animals = [thing("Castor", { english: "North American Beaver" }), thing("Pele de alce", { kind: "item" })];
+const extra = (e) => (e.name === "Castor" ? ["Animais lendários", "Legendary animals", "Pele perfeita"] : []);
+const loose = (text) => searchEntities(animals, text, fold, extra).map((e) => e.name);
+assert.deepEqual(loose("pele castor"), ["Castor"]);
+assert.deepEqual(loose("legendary animals"), ["Castor"]);
+assert.deepEqual(loose("lenda castor"), ["Castor"]);
+assert.deepEqual(loose("pele lobo"), []);
+// A hunted entry comes before an item that holds the same word as deep.
+const beaver = [
+  thing("American Beaver Pelt", { kind: "item" }), thing("American Beaver Song"),
+  thing("Castor", { english: "North American Beaver", located: true }),
+];
+assert.equal(searchEntities(beaver, "beaver", fold)[0].name, "Castor");
+assert.equal(searchEntities(many, "thing", fold).total, 30);

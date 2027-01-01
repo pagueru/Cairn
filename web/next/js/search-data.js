@@ -4,13 +4,14 @@ const LIMIT = 12;
 const KINDS = { entry: 0, item: 1, marker: 2 };
 const indexes = new WeakMap(); // entity array -> folded texts, built once
 
-function indexOf(entities, fold) {
+function indexOf(entities, fold, extra) {
   let index = indexes.get(entities);
   if (!index) {
     index = entities.filter((e) => !e.secret && e.name).map((entity) => ({
       entity,
       names: [...new Set([fold(entity.name), fold(entity.english || entity.name)])],
       note: fold(entity.note || ""),
+      around: fold(extra(entity).filter(Boolean).join(" ")), // groups and section, for loose words
     }));
     indexes.set(entities, index);
   }
@@ -26,19 +27,28 @@ function rank(name, query) {
   return 2;
 }
 
-export function searchEntities(entities, text, fold) {
+// The first LIMIT hits; `total` on the array says how many there were.
+export function searchEntities(entities, text, fold, extra = () => []) {
   const query = fold(text).trim();
   if (!query) return [];
+  const words = query.split(/\s+/);
   const hits = [];
-  for (const { entity, names, note } of indexOf(entities, fold)) {
+  for (const { entity, names, note, around } of indexOf(entities, fold, extra)) {
     let best = note.includes(query) ? 2 : null;
     for (const name of names) {
       const found = rank(name, query);
       if (found !== null && (best === null || found < best)) best = found;
     }
+    // The phrase is nowhere: every word somewhere still finds it, further down.
+    if (best === null) {
+      const named = names.join(" ");
+      const hay = `${named} ${around} ${note}`;
+      if (words.every((word) => hay.includes(word))) best = words.every((word) => named.includes(word)) ? 3 : 4;
+    }
     if (best !== null) hits.push({ entity, best });
   }
-  hits.sort((a, b) => a.best - b.best || KINDS[a.entity.kind] - KINDS[b.entity.kind]
+  const hunted = ({ entity }) => Number(entity.kind === "entry" && Boolean(entity.located));
+  hits.sort((a, b) => a.best - b.best || hunted(b) - hunted(a) || KINDS[a.entity.kind] - KINDS[b.entity.kind]
     || a.entity.name.localeCompare(b.entity.name));
-  return hits.slice(0, LIMIT).map((hit) => hit.entity);
+  return Object.assign(hits.slice(0, LIMIT).map((hit) => hit.entity), { total: hits.length });
 }

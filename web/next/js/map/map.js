@@ -14,7 +14,7 @@ export function mount(root, ctx) {
   const maps = store.get().view.maps;
   if (!maps.length) {
     box.append(el("p", { class: "no-map muted" }, t("This game has no map.")));
-    ctx.map = { bounds: () => null, centre: () => null, distance: () => null, onMoveEnd: () => () => {}, onClick() {}, showArea() {} };
+    ctx.map = { bounds: () => null, centre: () => null, distance: () => null, onMoveEnd: () => () => {}, onClick() {}, showArea() {}, showRegions() {} };
     ctx.provide("mapView", () => null);
     ctx.provide("regionShape", () => null);
     return;
@@ -26,6 +26,8 @@ export function mount(root, ctx) {
   let baseLayer = null;
   const pins = L.layerGroup();
   const area = L.layerGroup();
+  const tints = L.layerGroup();
+  let tinted = null; // the regions being picked from
   let areaPolygons = null;
   let areaRenderer = null;
   const drawn = new Map(); // key -> { marker, sig }
@@ -91,6 +93,8 @@ export function mount(root, ctx) {
     addBase();
     area.clearLayers(); // what is left belongs to the removed map
     area.addTo(map);
+    tints.clearLayers();
+    tints.addTo(map);
     pins.addTo(map);
     map.on("moveend zoomend resize", draw);
     map.on("moveend", () => moveListeners.forEach((fn) => fn()));
@@ -100,6 +104,7 @@ export function mount(root, ctx) {
       clickListeners.forEach((fn) => fn(at));
     });
     drawArea();
+    drawTints();
     draw();
     species.onMap(map);
   }
@@ -230,6 +235,16 @@ export function mount(root, ctx) {
     centreOn(marker);
   }
 
+  function drawTints() {
+    tints.clearLayers();
+    for (const { polygons, colour } of tinted ?? []) {
+      tints.addLayer(L.polygon(polygons.map((p) => [p]), {
+        stroke: false, fillRule: "nonzero", fillColor: colour, fillOpacity: 0.2, interactive: false,
+        className: "area-tint", renderer: (areaRenderer ||= L.svg({ padding: 0.5 })),
+      }));
+    }
+  }
+
   // The outline of the union: regions come triangulated, and an edge two pieces share is inside.
   function drawArea() {
     area.clearLayers();
@@ -261,6 +276,10 @@ export function mount(root, ctx) {
     showArea(polygons) {
       areaPolygons = polygons?.length ? polygons : null;
       drawArea();
+    },
+    showRegions(list) { // [{ polygons, colour }] tinted, or null
+      tinted = list?.length ? list : null;
+      drawTints();
     },
   };
 
