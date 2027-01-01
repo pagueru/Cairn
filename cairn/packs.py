@@ -26,6 +26,7 @@ import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -214,6 +215,10 @@ class Checklist:
     # checklists/<id>.locations.local.json: local-only habitat areas ({item id: {"label", "points"}}
     # with a top-level "source"), never committed. Read on request like locations_file.
     areas_file: Path | None = None
+    # checklists/<id>.guide.local.json: local-only item guide (ingredients, where to hunt,
+    # unlock notes), never committed. Read on request; here, the items that have a guide.
+    guide_file: Path | None = None
+    guided: list[str] = field(default_factory=list)
 
     def items(self) -> list[ChecklistItem]:
         return [i for s in self.sections for i in s.items]
@@ -225,6 +230,7 @@ class Checklist:
             "group": self.group,
             "markers": self.markers,
             "located": self.located,
+            "guided": self.guided,
             "sections": [
                 {"id": s.id, "name": s.name, "spoiler": s.spoiler, "items": [i.to_api() for i in s.items]}
                 for s in self.sections
@@ -1001,6 +1007,227 @@ def _load_local_areas(checklist: Checklist, path: Path) -> None:
     checklist.located = sorted(located)
 
 
+# ---- item guide (local only) ----
+
+def _guide_text(raw: Any) -> str | None:
+    """A trimmed non-empty string, or None."""
+    return raw.strip() if isinstance(raw, str) and raw.strip() else None
+
+
+def _is_http_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.netloc)
+
+
+def _valid_guide_where(raw: Any, mode: "Mode", where: str) -> dict[str, str] | None:
+    """A valid where: a located checklist entry of this mode, on a mode with maps."""
+    if not isinstance(raw, dict):
+        return None
+    checklist_id, item_id = raw.get("checklist"), raw.get("item")
+    if not isinstance(checklist_id, str) or not isinstance(item_id, str):
+        return None
+    checklist = mode.checklists.get(checklist_id)
+    if (
+        checklist is None
+        or item_id not in {i.id for i in checklist.items()}
+        or item_id not in checklist.located
+        or not mode.default_map
+    ):
+        log.warning("%s: where %s/%s is not a located entry on a map; skipped", where, checklist_id, item_id)
+        return None
+    return {"checklist": checklist_id, "item": item_id}
+
+
+def _valid_guide_ingredients(raw: Any, mode: "Mode", where: str) -> list[dict[str, Any]]:
+    """Valid ingredients in file order: bad ones are warned and skipped."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        log.warning("%s: ingredients must be a list; skipped", where)
+        return []
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for ing in raw:
+        if not isinstance(ing, dict):
+            log.warning("%s: ingredient must be an object; skipped", where)
+            continue
+        ingredient_id = _guide_text(ing.get("id"))
+        if ingredient_id is None:
+            log.warning("%s: ingredient id must be a non-empty string; skipped", where)
+            continue
+        if ingredient_id in seen:
+            log.warning("%s: duplicate ingredient id %r; skipped", where, ingredient_id)
+            continue
+        qty = ing.get("qty", 1)
+        if isinstance(qty, bool) or not isinstance(qty, int) or qty < 1:
+            log.warning("%s: ingredient %r: qty must be a positive whole number; using 1", where, ingredient_id)
+            qty = 1
+        entry: dict[str, Any] = {
+            "id": ingredient_id,
+            "name": _guide_text(ing.get("name")) or ingredient_id,
+            "qty": qty,
+        }
+        quality = _guide_text(ing.get("quality"))
+        if quality:
+            entry["quality"] = quality
+        if ing.get("where") is not None:
+            valid_where = _valid_guide_where(ing.get("where"), mode, f"{where}: ingredient {ingredient_id}")
+            if valid_where:
+                entry["where"] = valid_where
+        seen.add(ingredient_id)
+        out.append(entry)
+    return out
+
+
+def _valid_guide_texts(raw: Any, field: str, where: str) -> list[str] | None:
+    """A list of non-empty strings (bad entries skipped), or None when it isn't a list."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        log.warning("%s: %s must be a list of strings; skipped", where, field)
+        return None
+    out = []
+    for value in raw:
+        text = _guide_text(value)
+        if text is None:
+            log.warning("%s: %s entry must be a non-empty string; skipped", where, field)
+            continue
+        out.append(text)
+    return out or None
+
+
+def _valid_guide_sources(raw: Any, where: str) -> list[dict[str, str]] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        log.warning("%s: sources must be a list; skipped", where)
+        return None
+    out = []
+    for source in raw:
+        if not isinstance(source, dict):
+            log.warning("%s: source must be an object; skipped", where)
+            continue
+        url = _guide_text(source.get("url"))
+        if url is None or not _is_http_url(url):
+            log.warning("%s: source url must be http or https; skipped", where)
+            continue
+        out.append({"label": _guide_text(source.get("label")) or "", "url": url})
+    return out or None
+
+
+def _valid_guide_entry(raw: Any, mode: "Mode", where: str) -> dict[str, Any] | None:
+    """One item's guide entry: only valid fields; None when nothing is left."""
+    if not isinstance(raw, dict):
+        log.warning("%s: entry must be an object; skipped", where)
+        return None
+    entry: dict[str, Any] = {}
+    ingredients = _valid_guide_ingredients(raw.get("ingredients"), mode, where)
+    if ingredients:
+        entry["ingredients"] = ingredients
+    for field in ("unlock", "places"):
+        values = _valid_guide_texts(raw.get(field), field, where)
+        if values:
+            entry[field] = values
+    for field in ("available", "missable", "how", "effect", "price", "conflict"):
+        text = _guide_text(raw.get(field))
+        if text:
+            entry[field] = text
+    sources = _valid_guide_sources(raw.get("sources"), where)
+    if sources:
+        entry["sources"] = sources
+    confirmed = raw.get("confirmed", True)
+    if not isinstance(confirmed, bool):
+        log.warning("%s: confirmed must be true or false; using true", where)
+        confirmed = True
+    entry["confirmed"] = confirmed
+    if not (ingredients or any(f in entry for f in (
+        "unlock", "places", "available", "missable", "how", "effect", "price", "conflict", "sources"
+    )) or confirmed is False):
+        return None
+    return entry
+
+
+def _valid_guide_groups(raw: Any, item_ids: set[str], where: str) -> list[dict[str, Any]]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        log.warning("%s: groups must be a list; skipped", where)
+        return []
+    groups: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for group in raw:
+        if not isinstance(group, dict):
+            log.warning("%s: group must be an object; skipped", where)
+            continue
+        group_id = _guide_text(group.get("id"))
+        if group_id is None:
+            log.warning("%s: group id must be a non-empty string; skipped", where)
+            continue
+        if group_id in seen:
+            log.warning("%s: duplicate group id %r; skipped", where, group_id)
+            continue
+        members: list[str] = []
+        raw_items = group.get("items")
+        if raw_items is not None and not isinstance(raw_items, list):
+            log.warning("%s: group %r: items must be a list; skipped", where, group_id)
+            raw_items = []
+        for member in raw_items or []:
+            if not isinstance(member, str) or member not in item_ids:
+                log.warning("%s: group %r: unknown item %r; skipped", where, group_id, member)
+                continue
+            if member not in members:
+                members.append(member)
+        seen.add(group_id)
+        groups.append({
+            "id": group_id,
+            "title": _guide_text(group.get("title")) or group_id,
+            "note": _guide_text(group.get("note")),
+            "items": members,
+        })
+    return groups
+
+
+def guides_from_json(data: Any, mode: "Mode", checklist: "Checklist", where: str) -> dict[str, Any]:
+    """Valid source, groups and items from a local item guide file; bad parts are skipped."""
+    doc: dict[str, Any] = {"source": None, "groups": [], "items": {}}
+    if not isinstance(data, dict):
+        return doc
+    doc["source"] = _guide_text(data.get("source"))
+    item_ids = {i.id for i in checklist.items()}
+    doc["groups"] = _valid_guide_groups(data.get("groups"), item_ids, where)
+    raw_items = data.get("items")
+    if not isinstance(raw_items, dict):
+        if raw_items is not None:
+            log.warning("%s: items must map item ids to guides; skipped", where)
+        return doc
+    for item_id, raw_entry in raw_items.items():
+        if not isinstance(item_id, str) or item_id not in item_ids:
+            log.warning("%s: unknown item %r; skipped", where, item_id)
+            continue
+        entry = _valid_guide_entry(raw_entry, mode, f"{where}: {item_id}")
+        if entry is not None:
+            doc["items"][item_id] = entry
+    return doc
+
+
+def _load_local_guide(checklist: "Checklist", mode: "Mode", path: Path) -> None:
+    """Reads checklists/<id>.guide.local.json and records its items. Never a pack error."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as e:
+        log.warning("%s: %s; ignored", path, e)
+        return
+    if not isinstance(data, dict):
+        log.warning("%s: must be an object with items; ignored", path)
+        return
+    doc = guides_from_json(data, mode, checklist, str(path))
+    checklist.guide_file = path
+    checklist.guided = sorted(doc["items"])
+
+
 def _load_mode(game: Game, path: Path, problems: list[str]) -> Mode | None:
     prefix = f"{path.name}/"
     errors: list[str] = []
@@ -1171,6 +1398,9 @@ def _load_mode(game: Game, path: Path, problems: list[str]) -> Mode | None:
                 )
             else:
                 _load_local_areas(checklist, local)
+        guide = path / "checklists" / f"{checklist.id}.guide.local.json"
+        if guide.is_file():
+            _load_local_guide(checklist, mode, guide)
     taken = set(mode.checklists)
     for checklist in mode.checklists.values():
         for old in checklist.previous_ids:

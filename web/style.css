@@ -527,3 +527,95 @@ body.dropping::after {
 /* An entry done by a count ("any 50 animals"): how many of what it counts are done. */
 .badge.needs { font-variant-numeric: tabular-nums; }
 .badge.needs.met { color: var(--accent); border-color: var(--accent); }
+
+/* Item guide ("How to get it"): a modal window over the checklist in the app's own palette. */
+#checklist .guide-button { display: block; margin: 4px 0 0 26px; font-size: 12px; color: var(--accent); }
+dialog.guide {
+  width: min(620px, calc(100vw - 24px));
+  max-height: min(88vh, 760px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .5);
+  overflow: hidden;
+}
+dialog.guide::backdrop { background: rgba(5, 6, 8, .66); }
+dialog.guide[open] { display: flex; }
+.guide-box { display: flex; flex-direction: column; width: 100%; min-height: 0; max-height: inherit; }
+.guide-head {
+  flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 14px 16px 12px; background: var(--panel); border-bottom: 1px solid var(--border);
+}
+.guide-head h2 { margin: 0; font-size: 18px; line-height: 1.25; overflow-wrap: anywhere; }
+.guide-close { position: relative; flex: none; width: 32px; height: 32px; padding: 0; }
+.guide-close::before, .guide-close::after {
+  content: ""; position: absolute; inset: 0; margin: auto; width: 13px; height: 2px;
+  background: currentColor; transform: rotate(45deg);
+}
+.guide-close::after { transform: rotate(-45deg); }
+.guide-body {
+  overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 20px;
+  display: flex; flex-direction: column; gap: 18px;
+}
+.guide-section h3, .guide-group h3 {
+  margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .1em;
+  color: var(--muted); font-weight: 600;
+}
+.guide-group { padding: 14px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.guide-group h3 { color: var(--text); letter-spacing: .06em; }
+.guide-note, .guide-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide-warning {
+  margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--panel-2); color: var(--muted); font-size: 13px;
+}
+.guide-warning strong { color: var(--text); font-weight: 600; }
+.guide-materials, .guide-members, .guide-ingredients, .guide-list, .guide-links { list-style: none; margin: 0; padding: 0; }
+.guide-materials li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--border); }
+.guide-materials li:first-child { border-top: 0; }
+.guide-qty { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.guide-ready { margin: 0; color: var(--muted); }
+.guide-members { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.guide-member { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.guide-member.next { border-color: var(--accent); }
+.guide-member.done { opacity: .7; }
+.guide-member-head { display: flex; align-items: center; gap: 8px; }
+.guide-member-name { font-weight: 600; overflow-wrap: anywhere; }
+button.guide-member-name { padding: 0; font-size: inherit; text-align: left; color: var(--text); }
+.guide-member-left { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.guide-badge {
+  margin-left: auto; padding: 0 6px; border: 1px solid var(--border); border-radius: 3px;
+  font-size: 11px; color: var(--muted); white-space: nowrap; text-transform: uppercase; letter-spacing: .04em;
+}
+.guide-badge.next { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.guide-ingredients li { padding: 10px 0; border-top: 1px solid var(--border); }
+.guide-ingredients li:first-child { border-top: 0; padding-top: 0; }
+.guide-ingredient-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.guide-ingredient-name { font-weight: 600; overflow-wrap: anywhere; }
+.guide-delivered {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+  color: var(--muted); font-size: 13px; cursor: pointer;
+}
+.guide-delivered input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.guide-delivered input[type="number"] {
+  width: 64px; padding: 4px 6px; font: inherit; font-size: 16px; color: var(--text);
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; text-align: right;
+}
+.guide-where { margin: 4px 0 0; padding: 0; font-size: 12px; color: var(--accent); }
+.guide-list li, .guide-links li { padding: 3px 0; overflow-wrap: anywhere; }
+.guide-list li { padding-left: 12px; position: relative; }
+.guide-list li::before { content: "•"; position: absolute; left: 0; color: var(--muted); }
+.guide-links a { color: var(--accent); }
+.guide-source { margin: 0; color: var(--muted); font-size: 12px; }
+dialog.guide :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 600px), (max-height: 560px) {
+  dialog.guide { width: calc(100vw - 16px); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+  .guide-head { padding: 12px 14px 10px; }
+  .guide-body { padding: 12px 14px 18px; }
+  .guide-close { width: 44px; height: 44px; }
+  .guide-delivered { min-height: 44px; }
+  .guide-delivered input[type="number"] { width: 72px; min-height: 40px; }
+  .guide-where { min-height: 36px; display: inline-flex; align-items: center; padding: 4px 0; }
+}

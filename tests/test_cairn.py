@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import math
 import re
 import secrets
@@ -651,6 +652,13 @@ def test_where_js_checks_pass():
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_themes_js_checks_pass():
     script = Path(__file__).resolve().parent / "themes_check.mjs"
+    done = subprocess.run(["node", str(script)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_guide_js_checks_pass():
+    script = Path(__file__).resolve().parent / "guide_check.mjs"
     done = subprocess.run(["node", str(script)], capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
 
@@ -1598,9 +1606,11 @@ def test_ui_assets_get_versioned_urls(client):
     assert where and where.group(1) == js.group(1)
     themes = _re.search(r'src="themes\.js\?v=([0-9a-f]{12})"', html)
     assert themes and themes.group(1) == js.group(1)
+    guide = _re.search(r'src="guide\.js\?v=([0-9a-f]{12})"', html)
+    assert guide and guide.group(1) == js.group(1)
     expected = hashlib.sha256(
         (web / "app.js").read_bytes() + (web / "i18n.js").read_bytes() + (web / "where.js").read_bytes()
-        + (web / "themes.js").read_bytes() + (web / "style.css").read_bytes()
+        + (web / "themes.js").read_bytes() + (web / "guide.js").read_bytes() + (web / "style.css").read_bytes()
     ).hexdigest()[:12]
     assert js.group(1) == expected
     assert client.get(f"/app.js?v={js.group(1)}").status_code == 200
@@ -4907,3 +4917,254 @@ def test_rdr2_save_diff_tool_lists_changed_records_and_skips_noise(monkeypatch, 
     monkeypatch.setattr("sys.argv", ["x"])
     with pytest.raises(SystemExit):
         mod.main()
+
+
+# ---- item guide ----
+
+def test_item_guide_is_loaded_served_and_reread(tmp_path):
+    checklists = _area_pack(tmp_path / "packs")
+    (checklists / "story.locations.json").write_text(json.dumps({"b": [[1, 2]]}))
+    guide = checklists / "story.guide.local.json"
+    guide.write_text(json.dumps({
+        "source": "example.org",
+        "groups": [{"id": "kit", "title": "Kit", "note": "As duas", "items": ["a", "c", "nope"]}],
+        "items": {
+            "a": {
+                "ingredients": [
+                    {"id": "pelt", "name": "Pele de cervo perfeita", "qty": 2, "quality": "perfeita",
+                     "where": {"checklist": "story", "item": "b"}},
+                    {"id": "hide", "name": "Pele de coelho", "qty": 1,
+                     "where": {"checklist": "story", "item": "c"}},
+                ],
+                "unlock": ["Mate o cervo", "Entregue a pele"],
+                "available": "Capítulo 2",
+                "missable": "Só no capítulo 2",
+                "how": "Caçando no norte.",
+                "effect": "Mais espaço",
+                "price": "US$ 10,00",
+                "places": ["Big Valley"],
+                "sources": [
+                    {"label": "Wiki", "url": "https://example.org/wiki"},
+                    {"label": "Mau", "url": "javascript:alert(1)"},
+                    {"url": "ftp://example.org/x"},
+                ],
+                "confirmed": False,
+                "conflict": "Duas fontes discordam",
+            },
+            "b": {"ingredients": [{"id": "rabbit", "name": "Pele de coelho", "qty": 1}]},
+            "c": {"how": "Só isto."},
+            "nope": {"how": "Item desconhecido"},
+        },
+    }), encoding="utf-8")
+    mode = load_game(tmp_path / "packs/valley").modes["main"]
+    assert mode.checklists["story"].guided == ["a", "b", "c"]
+    c = TestClient(create_app(tmp_path / "packs", tmp_path / "db.sqlite"))
+    api_story = next(x for x in c.get(BASE).json()["checklists"] if x["id"] == "story")
+    assert api_story["guided"] == ["a", "b", "c"]
+    r = c.get(f"{BASE}/guides/story/a")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["source"] == "example.org" and body["item"] == "a" and body["key"] == "check:story/a"
+    entry = body["entry"]
+    assert entry["ingredients"] == [
+        {"id": "pelt", "name": "Pele de cervo perfeita", "qty": 2, "quality": "perfeita",
+         "where": {"checklist": "story", "item": "b"}},
+        {"id": "hide", "name": "Pele de coelho", "qty": 1},
+    ]
+    assert entry["unlock"] == ["Mate o cervo", "Entregue a pele"]
+    assert entry["available"] == "Capítulo 2" and entry["missable"] == "Só no capítulo 2"
+    assert entry["how"] == "Caçando no norte." and entry["effect"] == "Mais espaço"
+    assert entry["price"] == "US$ 10,00" and entry["places"] == ["Big Valley"]
+    assert entry["sources"] == [{"label": "Wiki", "url": "https://example.org/wiki"}]
+    assert entry["confirmed"] is False and entry["conflict"] == "Duas fontes discordam"
+    group = body["group"]
+    assert (group["id"], group["title"], group["note"]) == ("kit", "Kit", "As duas")
+    assert [m["id"] for m in group["items"]] == ["a", "c"]
+    assert group["items"][0]["key"] == "check:story/a" and group["items"][0]["name"] == "A"
+    assert group["items"][1]["entry"] == {"how": "Só isto.", "confirmed": True}
+    # A guided item outside any group has no group; unknown items, lists and empty guides are 404.
+    assert c.get(f"{BASE}/guides/story/b").json()["group"] is None
+    for path in ("guides/story/nope", "guides/nope/a", "guides/story/b/extra"):
+        assert c.get(f"{BASE}/{path}").status_code == 404
+    # The local file is re-read when its mtime changes; broken or missing means no guide.
+    data = json.loads(guide.read_text(encoding="utf-8"))
+    data["items"]["a"]["how"] = "Outro texto"
+    guide.write_text(json.dumps(data), encoding="utf-8")
+    st = guide.stat()
+    import os
+    os.utime(guide, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    assert c.get(f"{BASE}/guides/story/a").json()["entry"]["how"] == "Outro texto"
+    data["items"]["a"]["confirmed"] = True
+    data["items"]["a"].pop("conflict")
+    guide.write_text(json.dumps(data), encoding="utf-8")
+    st = guide.stat()
+    os.utime(guide, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000))
+    assert c.get(f"{BASE}/guides/story/a").json()["entry"]["confirmed"] is True
+    guide.write_text("{broken", encoding="utf-8")
+    st = guide.stat()
+    os.utime(guide, ns=(st.st_atime_ns, st.st_mtime_ns + 3_000_000))
+    assert c.get(f"{BASE}/guides/story/a").status_code == 404
+    guide.unlink()
+    assert c.get(f"{BASE}/guides/story/a").status_code == 404
+
+
+def test_broken_item_guide_never_breaks_the_pack(tmp_path, caplog):
+    checklists = _area_pack(tmp_path / "packs")
+    guide = checklists / "story.guide.local.json"
+    cases = [
+        "{not json",
+        json.dumps([1, 2]),
+        json.dumps({"source": "x", "items": []}),
+        json.dumps({"source": 5, "groups": "no", "items": {}}),
+        json.dumps({"items": {"nope": {"how": "X"}}}),
+    ]
+    for text in cases:
+        caplog.clear()
+        guide.write_text(text, encoding="utf-8")
+        with caplog.at_level("WARNING", logger="cairn"):
+            mode = load_game(tmp_path / "packs/valley").modes["main"]
+        assert mode.checklists["story"].guided == []
+        assert any("story.guide.local.json" in r.getMessage() for r in caplog.records)
+    guide.write_text(json.dumps({
+        "source": "ok",
+        "groups": [
+            {"id": "g", "title": "G", "items": ["a", "nope"]},
+            {"id": "g", "title": "Duplicada"},
+            {"title": "Sem id"},
+        ],
+        "items": {
+            "a": {
+                "ingredients": [
+                    {"id": "good", "name": "Boa", "qty": 2},
+                    {"name": "Sem id"},
+                    {"id": "good", "name": "Duplicada"},
+                    {"id": "badqty", "name": "Qtde", "qty": 0},
+                    {"id": "badwhere", "name": "Onde", "where": {"checklist": "nope", "item": "a"}},
+                ],
+                "unlock": "não é lista",
+                "available": 123,
+                "how": "  Texto  ",
+                "places": ["Ok", 5],
+                "sources": [{"label": "Ok", "url": "https://example.org"},
+                            {"url": "data:text/html,x"}, 5],
+                "confirmed": "sim",
+                "conflict": [1],
+            },
+            "b": "não é objeto",
+            "c": {},
+        },
+    }), encoding="utf-8")
+    c = TestClient(create_app(tmp_path / "packs", tmp_path / "db.sqlite"))
+    story = next(x for x in c.get(BASE).json()["checklists"] if x["id"] == "story")
+    assert story["guided"] == ["a"]
+    body = c.get(f"{BASE}/guides/story/a").json()
+    assert body["entry"] == {
+        "ingredients": [
+            {"id": "good", "name": "Boa", "qty": 2},
+            {"id": "badqty", "name": "Qtde", "qty": 1},
+            {"id": "badwhere", "name": "Onde", "qty": 1},
+        ],
+        "how": "Texto",
+        "places": ["Ok"],
+        "sources": [{"label": "Ok", "url": "https://example.org"}],
+        "confirmed": True,
+    }
+    assert body["group"]["title"] == "G"
+    assert [m["id"] for m in body["group"]["items"]] == ["a"]
+    for path in ("guides/story/b", "guides/story/c"):
+        assert c.get(f"{BASE}/{path}").status_code == 404
+
+
+def test_guide_delivered_settings_are_validated_and_per_profile(tmp_path, packs):
+    checklists = packs / "valley" / "main" / "checklists"
+    (checklists / "story.guide.local.json").write_text(json.dumps({
+        "items": {"move-in": {"ingredients": [
+            {"id": "pelt", "name": "Pele de cervo perfeita", "qty": 2, "quality": "perfeita"},
+            {"id": "hide", "name": "Pele de coelho", "qty": 1},
+        ]}},
+    }), encoding="utf-8")
+    c = TestClient(create_app(packs, tmp_path / "cairn.db", editing=True,
+                              access_profiles="ann@example.com=ann"))
+    ann = {"Cf-Access-Authenticated-User-Email": "ann@example.com"}
+    owner = {"Cf-Access-Authenticated-User-Email": "owner@example.com"}
+    assert c.get("/api/config", headers=ann).json()["editing"] is False
+    assert c.get("/api/config", headers=owner).json()["editing"] is True
+    key = "check:story/move-in"
+    before = c.get(BASE + "/progress", headers=ann).json()
+    r = c.put(BASE + "/settings", json={"delivered": {key: {"pelt": 1}}}, headers=ann)
+    assert r.status_code == 200 and r.json() == {"delivered": {key: {"pelt": 1}}}
+    after = c.get(BASE + "/progress", headers=ann).json()
+    assert after["delivered"] == {key: {"pelt": 1}}
+    # Delivered ingredients never count as progress or change the percentage.
+    assert after["done"] == before["done"] and after["summary"] == before["summary"]
+    # Each profile keeps its own delivered ingredients.
+    assert c.get(BASE + "/progress", headers=owner).json()["delivered"] == {}
+    assert c.put(BASE + "/settings", json={"delivered": {key: {"pelt": 2}}}, headers=owner).status_code == 200
+    assert c.get(BASE + "/progress", headers=ann).json()["delivered"] == {key: {"pelt": 1}}
+    assert c.get(BASE + "/progress", headers=owner).json()["delivered"] == {key: {"pelt": 2}}
+    # Bad shapes, unknown items or ingredients, out-of-range counts and oversized maps are refused.
+    for bad in ("nope", {key: "nope"}):
+        assert c.put(BASE + "/settings", json={"delivered": bad}, headers=ann).status_code == 422
+    for bad in [
+        {"check:story/twist": {"pelt": 1}},
+        {key: {"nope": 1}},
+        {key: {"pelt": 3}},
+        {key: {"pelt": -1}},
+        {key: {f"ing{i}": 1 for i in range(2001)}},
+        {f"check:story/item{i}": {"pelt": 1} for i in range(501)},
+        {key: {f"{'x' * 96}-{i:03d}": 1 for i in range(700)}},
+    ]:
+        rr = c.put(BASE + "/settings", json={"delivered": bad}, headers=ann)
+        assert rr.status_code == 400, (bad, rr.text)
+    assert c.put(BASE + "/settings", json={"delivered": {key: {"pelt": "x"}}}, headers=ann).status_code == 422
+    assert c.put(BASE + "/settings", json={}, headers=ann).status_code == 400
+    # Zero clears one ingredient; an empty map clears the whole setting.
+    assert c.put(BASE + "/settings", json={"delivered": {key: {"pelt": 0}}}, headers=ann).json() == {"delivered": {}}
+    assert c.get(BASE + "/progress", headers=ann).json()["delivered"] == {}
+    assert c.put(BASE + "/settings", json={"delivered": {key: {"hide": 1}}}, headers=ann).status_code == 200
+    assert c.delete(BASE + "/progress", headers=ann).status_code == 200
+    assert c.get(BASE + "/progress", headers=ann).json()["delivered"] == {}
+
+
+def test_delivered_counts_survive_a_changed_guide(tmp_path, packs):
+    guide = packs / "valley" / "main" / "checklists" / "story.guide.local.json"
+
+    def write(*ingredients):
+        guide.write_text(json.dumps({"items": {"move-in": {"ingredients": list(ingredients)}}}), encoding="utf-8")
+
+    write({"id": "pelt", "qty": 3}, {"id": "hide", "qty": 1})
+    client = TestClient(create_app(packs, tmp_path / "cairn.db", editing=True))
+    key = "check:story/move-in"
+    assert client.put(BASE + "/settings", json={"delivered": {key: {"pelt": 3, "hide": 1}}}).status_code == 200
+    write({"id": "pelt", "qty": 2}, {"id": "antler", "qty": 1})
+    os.utime(guide, (1, 1))
+    served = client.get(BASE + "/progress").json()["delivered"]
+    assert served == {key: {"pelt": 2}}
+    # What the page got back can be saved again, with a new mark on top.
+    served[key]["antler"] = 1
+    assert client.put(BASE + "/settings", json={"delivered": served}).status_code == 200
+
+
+def test_backup_carries_delivered_ingredients(tmp_path, packs):
+    checklists = packs / "valley" / "main" / "checklists"
+    (checklists / "story.guide.local.json").write_text(json.dumps({
+        "items": {"move-in": {"ingredients": [{"id": "pelt", "name": "Pele", "qty": 2}]}},
+    }), encoding="utf-8")
+    src = TestClient(create_app(packs, tmp_path / "a.sqlite"))
+    key = "check:story/move-in"
+    assert src.put(BASE + "/settings", json={"delivered": {key: {"pelt": 1}}}).status_code == 200
+    backup = src.get("/api/backup").json()
+    rows = [s for s in backup["settings"] if s["key"] == "delivered"]
+    assert len(rows) == 1 and json.loads(rows[0]["value"]) == {key: {"pelt": 1}}
+    dst = TestClient(create_app(packs, tmp_path / "b.sqlite"))
+    r = dst.post("/api/backup", content=json.dumps(backup))
+    assert r.status_code == 200 and r.json()["added"]["settings"] == 1
+    assert dst.get(BASE + "/progress").json()["delivered"] == {key: {"pelt": 1}}
+    # Malformed or oversized delivered values in a backup are refused.
+    for bad_value in ("not json", "[]", json.dumps({"bad key": {"i": 1}}), "x" * 9000):
+        bad = json.loads(json.dumps(backup))
+        bad["settings"] = [{"game": "valley", "mode": "main", "key": "delivered", "value": bad_value}]
+        assert dst.post("/api/backup", content=json.dumps(bad)).status_code == 400
+    # The service worker keeps the new guide script in the app shell.
+    sw = src.get("/sw.js").text
+    assert '"/guide.js"' in sw

@@ -27,6 +27,7 @@ const state = {
   moving: null, // marker key being relocated
   layers: new Map(), // marker key -> Leaflet layer
   where: [], // checklist entries shown on the map, oldest first
+  delivered: {}, // item guide: item key -> {ingredient id: how many delivered}
 };
 
 let map = null;
@@ -2237,6 +2238,9 @@ function renderChecklists() {
               item.notes && !secret ? el("p", { class: "notes" }, item.notes) : null,
               links.length ? el("p", { class: "notes" }, links.map((u, i) =>
                 el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, `${new URL(u).hostname}${links.length > 1 ? ` (${i + 1})` : ""} `))) : null,
+              secret || !(list.guided || []).includes(item.id) ? null
+                : el("button", { type: "button", class: "link guide-button", onclick: (e) => openGuide(list, item, e.currentTarget) },
+                  t("How to get it")),
               secret || !(list.located || []).includes(item.id) || !state.pack.maps.length ? null
                 : el("button", { type: "button", class: "link where-button", onclick: () => showLocations(list, item) },
                   t("Show where to find it on the map")),
@@ -2249,6 +2253,215 @@ function renderChecklists() {
   }));
 }
 
+// ---------- item guide ("How to get it") ----------
+
+let guideTrigger = null; // button that opened the guide window, focused again on close
+let guideList = null; // checklist whose entry the open guide belongs to
+let guideItem = null; // the open checklist entry
+let guideData = null; // the served guide: { source, item, key, entry, group }
+
+function guideDialog() {
+  let dialog = $("#guide-dialog");
+  if (!dialog) {
+    dialog = el("dialog", { id: "guide-dialog", class: "guide", "aria-labelledby": "guide-title" });
+    document.body.append(dialog);
+    // Esc cancels and closes; clicking the backdrop (the dialog element itself) closes too.
+    dialog.addEventListener("cancel", (e) => { e.preventDefault(); closeGuide(); });
+    dialog.addEventListener("click", (e) => { if (e.target === dialog) closeGuide(); });
+  }
+  return dialog;
+}
+
+function closeGuide(restoreFocus = true) {
+  const dialog = $("#guide-dialog");
+  const trigger = guideTrigger;
+  guideTrigger = null;
+  guideList = null;
+  guideItem = null;
+  guideData = null;
+  if (dialog && dialog.open) {
+    if (typeof dialog.close === "function") dialog.close(); else dialog.removeAttribute("open");
+  }
+  if (restoreFocus && trigger && document.contains(trigger)) trigger.focus();
+}
+
+async function openGuide(list, item, trigger) {
+  let data;
+  try {
+    data = await api("GET", `${modeUrl()}/guides/${encodeURIComponent(list.id)}/${encodeURIComponent(item.id)}`);
+  } catch (err) {
+    alert(t("Couldn't load the guide: {error}", { error: tMessage(err.message) }));
+    return;
+  }
+  closeGuide(false);
+  guideTrigger = trigger || null;
+  guideList = list;
+  guideItem = item;
+  guideData = data;
+  const dialog = guideDialog();
+  renderGuide();
+  if (typeof dialog.showModal === "function") dialog.showModal(); else dialog.setAttribute("open", "");
+  const first = dialog.querySelector(".guide-close");
+  if (first) first.focus();
+}
+
+function guideWhereTarget(where) {
+  if (!where) return null;
+  const list = state.pack.checklists.find((l) => l.id === where.checklist);
+  if (!list) return null;
+  for (const section of list.sections) {
+    const item = section.items.find((i) => i.id === where.item);
+    if (item) return { list, item };
+  }
+  return null;
+}
+
+function guideSection(title, ...children) {
+  return el("section", { class: "guide-section" }, el("h3", {}, title), ...children);
+}
+
+// The group's still-needed block: ingredients summed across its unfinished items, each item
+// with what is left, and "Next" on the unfinished item with the fewest ingredients missing.
+function guideGroupBlock(group, itemKey) {
+  const needs = guideGroupNeeds(group, state.delivered, state.found);
+  const materials = needs.materials.length
+    ? el("ul", { class: "guide-materials" }, needs.materials.map((m) =>
+      el("li", {}, el("span", {}, guideLabel(m)), el("span", { class: "guide-qty" }, `×${m.missing}`))))
+    : el("p", { class: "guide-ready" }, t("Nothing left."));
+  const members = el("ol", { class: "guide-members" }, needs.items.map((member) => {
+    // The served name is the pack's own; the list's entry carries the translated one.
+    const target = guideWhereTarget({ checklist: guideList.id, item: member.id });
+    const name = target ? target.item.name : member.name;
+    const opens = target && member.entry && member.key !== itemKey;
+    const isNext = needs.next && needs.next.id === member.id;
+    const missing = member.missing === null ? ""
+      : member.done ? t("Done")
+      : member.missing === 0 ? t("Ready")
+      : member.left.map((x) => `${guideLabel(x)} ×${x.missing}`).join(" · ");
+    return el("li", {
+      class: `guide-member${member.done ? " done" : ""}${isNext ? " next" : ""}${member.key === itemKey ? " current" : ""}`,
+    },
+      el("div", { class: "guide-member-head" },
+        opens
+          ? el("button", {
+            type: "button", class: "link guide-member-name",
+            onclick: () => openGuide(target.list, target.item, guideTrigger),
+          }, name)
+          : el("span", { class: "guide-member-name" }, name),
+        isNext ? el("span", { class: "guide-badge next" }, t("Next")) : null,
+        member.done ? el("span", { class: "guide-badge" }, t("Done")) : null),
+      missing ? el("span", { class: "guide-member-left" }, missing) : null);
+  }));
+  return el("section", { class: "guide-group", "aria-labelledby": "guide-group-title" },
+    el("h3", { id: "guide-group-title" }, `${t("Still needed")} · ${group.title}`),
+    group.note ? el("p", { class: "guide-note" }, group.note) : null,
+    materials,
+    members);
+}
+
+function guideIngredients(itemKey, ingredients) {
+  const rows = ingredients.map((ing) => {
+    const qty = Number.isInteger(ing.qty) && ing.qty > 0 ? ing.qty : 1;
+    const delivered = guideDeliveredCount(state.delivered, itemKey, ing.id, qty);
+    const control = qty === 1
+      ? el("input", {
+        type: "checkbox", checked: delivered === 1, "aria-label": `${t("Delivered")}: ${ing.name}`,
+        onchange: (e) => saveDelivered(itemKey, ing.id, e.target.checked ? 1 : 0, qty),
+      })
+      : el("input", {
+        type: "number", min: "0", max: String(qty), step: "1", inputmode: "numeric", value: String(delivered),
+        "aria-label": `${t("Delivered")}: ${ing.name}`,
+        onchange: (e) => saveDelivered(itemKey, ing.id, Math.trunc(Number(e.target.value)), qty),
+      });
+    const where = guideWhereTarget(ing.where);
+    return el("li", { class: "guide-ingredient", "data-ingredient": ing.id },
+      el("div", { class: "guide-ingredient-row" },
+        el("span", { class: "guide-ingredient-name" }, guideLabel(ing)),
+        el("span", { class: "guide-qty" }, `×${qty}`),
+        el("label", { class: "guide-delivered" }, control, el("span", {}, t("Delivered")))),
+      where ? el("button", {
+        type: "button", class: "link guide-where", onclick: () => openWhereFromGuide(where),
+      }, t("Where to find: {name}", { name: where.item.name })) : null);
+  });
+  return guideSection(t("Ingredients"), el("ul", { class: "guide-ingredients" }, rows));
+}
+
+function renderGuide(focusIngredient = null) {
+  const dialog = guideDialog();
+  if (!guideData || !guideItem) return;
+  const { entry, group, source } = guideData;
+  const itemKey = guideData.key || guideItem.key;
+  const head = el("header", { class: "guide-head" },
+    el("h2", { id: "guide-title" }, guideItem.name),
+    el("button", {
+      type: "button", class: "guide-close", "aria-label": t("Close"), title: t("Close"),
+      onclick: () => closeGuide(),
+    }));
+  const body = el("div", { class: "guide-body" });
+  if (entry.confirmed === false) {
+    body.append(el("p", { class: "guide-warning", role: "status" },
+      el("strong", {}, t("Not confirmed")),
+      entry.conflict ? el("span", {}, ` — ${entry.conflict}`) : null));
+  }
+  if (entry.ingredients && entry.ingredients.length) body.append(guideIngredients(itemKey, entry.ingredients));
+  if (entry.how) body.append(guideSection(t("How"), el("p", { class: "guide-text" }, entry.how)));
+  if (entry.unlock && entry.unlock.length) {
+    body.append(guideSection(t("Unlock"), el("ul", { class: "guide-list" }, entry.unlock.map((x) => el("li", {}, x)))));
+  }
+  if (entry.available) body.append(guideSection(t("Available"), el("p", { class: "guide-text" }, entry.available)));
+  if (entry.missable) body.append(guideSection(t("Missable"), el("p", { class: "guide-text" }, entry.missable)));
+  if (entry.effect) body.append(guideSection(t("Effect"), el("p", { class: "guide-text" }, entry.effect)));
+  if (entry.price) body.append(guideSection(t("Price"), el("p", { class: "guide-text" }, entry.price)));
+  if (entry.places && entry.places.length) {
+    body.append(guideSection(t("Places"), el("ul", { class: "guide-list" }, entry.places.map((x) => el("li", {}, x)))));
+  }
+  if (entry.conflict && entry.confirmed !== false) {
+    body.append(guideSection(t("Conflict"), el("p", { class: "guide-text" }, entry.conflict)));
+  }
+  // The group's sum only says something when its entries have ingredients.
+  const sums = group && group.items.some((m) => m.entry && (m.entry.ingredients || []).length);
+  if (sums) body.append(guideGroupBlock(group, itemKey));
+  if (entry.sources && entry.sources.length) {
+    const links = entry.sources.map((s) => {
+      const url = safeUrl(s.url);
+      if (!url) return null;
+      let label = s.label || "";
+      if (!label) { try { label = new URL(url).hostname; } catch (_) { label = url; } }
+      return el("li", {}, el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, label));
+    }).filter(Boolean);
+    if (links.length) body.append(guideSection(t("Sources"), el("ul", { class: "guide-links" }, links)));
+  }
+  if (source) body.append(el("p", { class: "guide-source" }, t("Source: {source}", { source })));
+  dialog.replaceChildren(el("div", { class: "guide-box" }, head, body));
+  if (focusIngredient) {
+    const control = body.querySelector(`[data-ingredient="${CSS.escape(focusIngredient)}"] .guide-delivered input`);
+    if (control) control.focus();
+  }
+}
+
+async function saveDelivered(itemKey, ingredientId, count, qty) {
+  const previous = state.delivered;
+  state.delivered = guideSetDelivered(state.delivered, itemKey, ingredientId, count, qty);
+  renderGuide(ingredientId);
+  try {
+    const r = await api("PUT", `${modeUrl()}/settings`, { delivered: state.delivered });
+    if (r && r.delivered) state.delivered = r.delivered;
+  } catch (err) {
+    state.delivered = previous;
+    renderGuide(ingredientId);
+    alert(t("Could not save: {error}", { error: tMessage(err.message) }));
+    return;
+  }
+  renderGuide(ingredientId);
+}
+
+// An ingredient's "Where to find" button: closes the guide so the map shows, even on a phone,
+// then uses the existing where-to-find layer for the target entry.
+function openWhereFromGuide({ list, item }) {
+  closeGuide(false);
+  showLocations(list, item);
+}
+
 // ---------- loading ----------
 
 async function reloadProgress() {
@@ -2256,6 +2469,7 @@ async function reloadProgress() {
   state.found = new Set(p.done);
   state.summary = p.summary;
   state.reveal = p.reveal;
+  state.delivered = p.delivered || {};
   state.sources = p.sources || {};
   state.notes = p.notes || {};
   state.steam = p.steam || { available: false, last_sync: null };
@@ -2958,6 +3172,7 @@ function showLanguage(pack, language) {
 
 async function loadPack(ref) {
   const load = ++loadSeq;
+  closeGuide(false);
   const [gameId, modeId] = ref.split("/");
   const pack = await api("GET", `/api/games/${encodeURIComponent(gameId)}/modes/${encodeURIComponent(modeId)}`);
   const { language, catalogue, text } = await loadTranslation(pack);
@@ -3126,6 +3341,7 @@ async function init() {
     state.summary = await api("DELETE", `${modeUrl()}/progress`);
     state.reveal = state.summary.reveal;
     state.found = new Set();
+    state.delivered = {};
     state.sources = {};
     pruneWhere();
     const hidden = whereHidden(state.where, whereGroupChoice);
