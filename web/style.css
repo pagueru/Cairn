@@ -706,3 +706,9 @@ dialog.guide :focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .lives-row { flex-wrap: wrap; }
 .lives-row .lives-entry { flex: 1 1 100%; }
 .lives-row .lives-all { margin: 0 0 4px 52px; padding: 0; font-size: 12px; }
+.lives-search {
+  width: 100%; margin: 8px 0 2px; padding: 7px 10px; font: inherit; color: var(--text);
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px;
+}
+.lives-search:focus { border-color: var(--accent); outline: none; }
+@media (max-width: 700px) { .lives-search { font-size: 16px; } }
