@@ -78,3 +78,24 @@ def test_groups_collapse_and_are_remembered(page, site: str) -> None:
     expect(title).to_have_attribute("aria-expanded", "false")
     title.click()
     expect(rows.first).to_be_visible()
+
+
+@pytest.fixture
+def scarce(located: Path) -> Path:
+    """old-coin has a point, lost-ring only a habitat area, map-piece only a switched-off mode."""
+    checklists = located / "frontier" / "main" / "checklists"
+    (checklists / "relics.locations.json").write_text(json.dumps({"old-coin": [[-100, 100]]}))
+    (checklists / "relics.locations.local.json").write_text(json.dumps({
+        "source": "x", "groups": [{"id": "night", "name": "Night", "on": False}],
+        "items": {"lost-ring": {"label": "Lives near", "points": [[-200, 200]]},
+                  "map-piece": {"groups": {"night": [[-300, 300]]}}},
+    }))
+    return located
+
+
+def test_species_with_no_spot_to_show_is_not_offered(scarce: Path, page, site: str) -> None:
+    _open(page, site)
+    page.get_by_role("button", name="Escolher o que procurar").click()
+    rows = page.locator("#filters .species-choice")
+    expect(rows).to_have_count(2)
+    expect(page.locator("#filters [data-choice='relics/map-piece']")).to_have_count(0)

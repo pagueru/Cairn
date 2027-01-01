@@ -826,7 +826,7 @@ def create_app(
             ],
         }
 
-    def entry_points(mode: Any, off: set[str]):
+    def entry_points(mode: Any, off: set[str], habitat: bool = False):
         """Every located entry with the points the map would draw for it, and the group defs."""
         entries: list[tuple[str, list]] = []
         defs: dict[str, dict] = {}
@@ -847,6 +847,8 @@ def create_app(
                     points = [p for gid, pts in groups.items() if gid in defs and gid not in off for p in pts]
                 else:
                     points = public.get(item_id, [])
+                if habitat and item_id in local:
+                    points = [*points, *local[item_id][1]]
                 entries.append((f"{checklist.id}/{item_id}", points))
         return entries, list(defs.values())
 
@@ -866,11 +868,11 @@ def create_app(
     def lives_here(game_id: str, mode_id: str, region: str | None = None, lat: float | None = None,
                    lng: float | None = None, radius: float | None = None, off: str = "", hide: str = "",
                    south: float | None = None, west: float | None = None,
-                   north: float | None = None, east: float | None = None,
+                   north: float | None = None, east: float | None = None, habitat: bool = False,
                    user: User = Depends(current_user)) -> dict:
         """How many spawn points each entry has in a region, a circle or a box (the whole map
         without any). `off` lists switched-off mode groups, `hide` the spoiler levels still
-        closed."""
+        closed. `habitat` counts the habitat areas too, as the map draws them."""
         mode = get_mode(game_id, mode_id)
         closed = {level for level in hide.split(",") if level}
         inside = None
@@ -889,7 +891,7 @@ def create_app(
             inside = areas.in_box(*box)
         hidden = [a["polygon"] for a in mode.spoiler_areas
                   if a["map"] == mode.default_map and a["spoiler"] in closed]
-        entries = entry_points(mode, {g for g in off.split(",") if g})[0]
+        entries = entry_points(mode, {g for g in off.split(",") if g}, habitat)[0]
         return {"counts": areas.count(entries, inside, hidden)}
 
     @app.get(base + "/guides")

@@ -116,10 +116,40 @@ export function mount(root, ctx) {
       (i.where && `${i.where.checklist}/${i.where.item}` === refOf(entity)) || (i.save && i.save === entity.item?.id)));
   });
 
+  // Species with something the map can draw now (chapter, closed regions, modes); null until known.
+  let drawable = null;
+  let asked = "";
+  async function askDrawable() {
+    const { areas, speciesGroups, hideLater, view, reveal } = store.get();
+    if (!areas) return;
+    const params = new URLSearchParams({
+      habitat: "1",
+      off: [...whereHidden([{ groups: areas.groups }], speciesGroups)].join(","),
+      hide: hideLater
+        ? view.levels.slice(view.levels.findIndex((l) => l.id === reveal) + 1).map((l) => l.id).join(",") : "",
+    });
+    const wanted = `${ctx.modeUrl()}/lives-here?${params}`;
+    if (wanted === asked) return;
+    asked = wanted;
+    let found;
+    try {
+      found = new Set(Object.keys((await ctx.api("GET", wanted)).counts));
+    } catch (err) {
+      console.warn("Could not count the spawn points.", err);
+      found = new Set(huntable().map(refOf)); // better all of them than none
+      if (wanted === asked) asked = "";
+    }
+    if (wanted !== asked && asked) return; // the state moved on
+    drawable = found;
+    if (picking) drawChoices();
+  }
+
   // Those a recipe lacks, then the local file's species types, then one group per list for the rest.
   function choiceGroups() {
     const { view, areas } = store.get();
+    const on = store.get().species; // one that is on can always be turned off
     const rows = new Map(huntable()
+      .filter((e) => drawable.has(refOf(e)) || on.has(refOf(e)))
       .filter((e) => matchesNames([e.name, e.english], filter.value, fold))
       .map((entity) => [refOf(entity), { entity, use: neededFor(entity) }]));
     const groups = [];
@@ -152,10 +182,10 @@ export function mount(root, ctx) {
   function drawChoices() {
     const top = choices.scrollTop;
     const focus = choices.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
-    const groups = choiceGroups();
+    const groups = drawable ? choiceGroups() : [];
     choices.replaceChildren(...(groups.length
       ? groups.flatMap((group) => [el("h4", {}, group.name), el("ul", {}, group.rows.map(choiceRow))])
-      : [el("p", { class: "muted" }, t("Nothing found"))]));
+      : [el("p", { class: "muted" }, drawable ? t("Nothing found") : t("Loading…"))]));
     choices.scrollTop = top;
     if (focus) choices.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   }
@@ -171,7 +201,10 @@ export function mount(root, ctx) {
     const any = huntable().length > 0;
     if (!species.size && !any) return null;
     if (!any) picking = false;
-    if (picking) drawChoices();
+    if (picking) {
+      askDrawable();
+      drawChoices();
+    }
     const groups = areas?.groups?.length ? areas.groups : whereGroups([...species.values()]);
     return el("section", {
       class: "filters-species",
@@ -277,5 +310,5 @@ export function mount(root, ctx) {
   showSidebar();
   draw();
   store.subscribe(["view", "layers", "onlyMissing", "species", "speciesMode", "speciesGroups", "areas", "summary",
-    "guides", "inventory", "delivered"], draw);
+    "guides", "inventory", "delivered", "hideLater", "reveal"], draw);
 }
