@@ -275,3 +275,8 @@ function whereHeatReference(values, percentile = 0.97) {
   }
   return max;
 }
+
+// The local image an entry's spots show, once zoomed in close enough; null otherwise.
+function whereIcon(icons, rec, close) {
+  return (close && icons && icons[`${rec.listId}/${rec.itemId}`]) || null;
+}

@@ -562,10 +562,13 @@ function pinIcon(marker) {
   const cat = state.categories.get(marker.category);
   const found = state.found.has(doneKey(marker));
   const [w, h] = cat.tracked ? [PIN_W, PIN_H] : [LANDMARK_PIN_W, LANDMARK_PIN_H];
+  const image = (state.pack.icons || {})[`category/${cat.id}`];
   const art = (cat.icon && ICONS[cat.icon]) || ICON_DOT;
   const html = `<svg class="pin${found ? " found" : ""}" viewBox="0 0 32 42" aria-hidden="true">`
     + `<path d="M16 41C16 41 3 26 3 16a13 13 0 0 1 26 0c0 10-13 25-13 25z" fill="${cat.colour}" stroke="#111" stroke-width="1.5"/>`
-    + `<g transform="translate(7 7) scale(.75)" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${art}</g></svg>`;
+    + (image
+      ? `<image href="${image}" x="6" y="6" width="20" height="20"/></svg>`
+      : `<g transform="translate(7 7) scale(.75)" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${art}</g></svg>`);
   return L.divIcon({ className: "pin-icon", html, iconSize: [w, h], iconAnchor: [w / 2, h], popupAnchor: [0, -h + 2], tooltipAnchor: [0, -h] });
 }
 
@@ -605,8 +608,10 @@ function syncMarkers() {
 
 function onMapMoved() {
   if (!map) return;
-  if ((map.getZoom() >= pinZoom()) !== state.pinned) renderMarkers();  // crossed between dots and pins
-  else if (state.pinned) syncMarkers();
+  if ((map.getZoom() >= pinZoom()) !== state.pinned) {  // crossed between dots and pins
+    renderMarkers();
+    if (state.where.length) redrawWhereLayers(whereHidden(state.where, whereGroupChoice));
+  } else if (state.pinned) syncMarkers();
 }
 
 // Go to a marker and open it.
@@ -1353,9 +1358,55 @@ function detachWhereLayers() {
   for (const rec of state.where) removeWhereLayer(rec);
 }
 
+// ---------- where: local images ----------
+
+const WHERE_IMAGE_RADIUS = 12; // the disc behind an entry's image, in CSS pixels
+const whereImages = new Map(); // url -> Image
+let WhereImageMarker = null;
+
+function whereImageUrl(rec) {
+  return map ? whereIcon(state.pack.icons, rec, map.getZoom() >= pinZoom()) : null;
+}
+
+function whereImage(url) {
+  let image = whereImages.get(url);
+  if (!image) {
+    image = new Image();
+    image.onload = () => redrawWhereLayers(whereHidden(state.where, whereGroupChoice));
+    image.src = url;
+    whereImages.set(url, image);
+  }
+  return image;
+}
+
+// A circle marker on the shared canvas with an image on it: no page element per spot, and
+// Leaflet draws only those on screen, so thousands of spots stay cheap.
+function whereImageMarker(latlng, options) {
+  WhereImageMarker = WhereImageMarker || L.CircleMarker.extend({
+    _updatePath() {
+      const renderer = this._renderer;
+      if (!renderer._drawing || this._empty()) return;
+      renderer._updateCircle(this);
+      const image = this.options.image;
+      if (!image.complete || !image.naturalWidth) return;
+      const size = this.options.radius * 1.6;
+      const scale = size / Math.max(image.naturalWidth, image.naturalHeight);
+      const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+      renderer._ctx.drawImage(image, this._point.x - w / 2, this._point.y - h / 2, w, h);
+    },
+  });
+  return new WhereImageMarker(latlng, options);
+}
+
+function itemIcon(list, item) {
+  const url = (state.pack.icons || {})[`${list.id}/${item.id}`];
+  return url ? el("img", { class: "item-icon", src: url, alt: "", loading: "lazy" }) : null;
+}
+
 function drawWhereLayer(rec, hidden = whereHidden(state.where, whereGroupChoice), regions = whereHiddenRegions(rec.map)) {
   if (!map || rec.layer || !rec.points || rec.map !== state.mapId) return;
-  const showPoints = whereDisplay !== "heat";
+  const url = whereImageUrl(rec);
+  const showPoints = Boolean(url) || whereDisplay !== "heat";
   const dots = showPoints ? whereDots(rec, hidden, regions) : [];
   const areas = whereAreas(rec, regions);
   if (!dots.length && !areas.length) return;
@@ -1372,6 +1423,13 @@ function drawWhereLayer(rec, hidden = whereHidden(state.where, whereGroupChoice)
   // points without groups draw white with the colour as a ring, whatever their position.
   for (const { point, group } of dots) {
     const filled = Boolean(group && group.fill);
+    if (url) {
+      marks.push(whereImageMarker(whereLatLng(point), {
+        radius: WHERE_IMAGE_RADIUS, weight: 2, color: rec.colour, fillColor: filled ? rec.colour : "#1b1b1b",
+        fillOpacity: 0.85, interactive: false, image: whereImage(url),
+      }));
+      continue;
+    }
     marks.push(L.circleMarker(whereLatLng(point), {
       radius: 4, weight: 2, color: rec.colour, opacity: 0.9,
       fillColor: filled ? rec.colour : "#fff", fillOpacity: 0.85, interactive: false,
@@ -1462,7 +1520,9 @@ function renderWhereHeat() {
   if (whereDisplay !== "heat") { removeWhereHeat(); return; }
   const hidden = whereHidden(state.where, whereGroupChoice);
   const regions = whereHiddenRegions();
-  const points = whereHeatPoints(state.where, state.mapId, hidden, regions);
+  // Entries showing their image now are drawn as spots, not summed.
+  const summed = state.where.filter((rec) => !whereImageUrl(rec));
+  const points = whereHeatPoints(summed, state.mapId, hidden, regions);
   const size = map.getSize();
   if (!points.length || size.x < 1 || size.y < 1) { removeWhereHeat(); return; }
   const canvas = ensureWhereHeatCanvas();
@@ -1508,7 +1568,7 @@ function renderWhereHeat() {
   }
   const key = [
     state.mapId, zoom, [...hidden].sort().join(","), regions.length,
-    state.where.map((r) => `${r.key}:${r.token ?? 0}:${r.map || ""}:${r.points ? r.points.length : 0}`).join(","),
+    summed.map((r) => `${r.key}:${r.token ?? 0}:${r.map || ""}:${r.points ? r.points.length : 0}`).join(","),
   ].join("|");
   if (key !== whereHeatKey || !whereHeatRef) {
     whereHeatRef = whereHeatReference(acc, 0.95);
@@ -1771,7 +1831,7 @@ function openWhereAt(e) {
   const distance = (point) => map.latLngToContainerPoint(whereLatLng(point)).distanceTo(at);
   const hits = [];
   for (const rec of layers) {
-    const hit = nearestWherePoint([rec], at, distance, { point: 10, area: 14 }, hidden, regions);
+    const hit = nearestWherePoint([rec], at, distance, { point: whereImageUrl(rec) ? WHERE_IMAGE_RADIUS : 10, area: 14 }, hidden, regions);
     if (hit) hits.push(hit);
   }
   if (!hits.length) return;
@@ -1830,6 +1890,7 @@ function whereEntryButton(list, item) {
     onclick: () => toggleWhere(list, item),
   },
     el("span", { class: "dot", style: rec ? `background:${rec.colour}` : undefined }),
+    itemIcon(list, item),
     el("span", { class: "where-name" }, item.name),
     done ? el("span", { class: "where-done", title: t("Done") }, "✓") : null);
 }
@@ -2232,6 +2293,7 @@ function renderChecklists() {
             return el("li", { class: `item${done ? " done" : ""}${secret ? " secret" : ""}`, "data-item": item.key },
               el("label", { title: met ? t("Done: {have} of the {want} needed", { have: needs.have, want: needs.want }) : null },
                 el("input", { type: "checkbox", checked: done, disabled: met, onchange: (e) => toggleItem(item, e.target.checked) }),
+                secret ? null : itemIcon(list, item),
                 el("span", { class: "item-name" }, secret ? t("Hidden achievement") : item.name),
                 needs && needs.want > 1 ? el("span", { class: `badge needs${met ? " met" : ""}` }, `${Math.min(needs.have, needs.want)} / ${needs.want}`) : null,
                 source ? el("span", { class: "badge", title: t("Ticked by {source} sync", { source }) }, source) : null),
@@ -2808,7 +2870,12 @@ function svg(tag, attrs = {}, ...children) {
 // Which chart scopes a done key counts towards: its checklist, or its marker category.
 function scopesOf(key) {
   const out = ["all"];
-  if (key.startsWith("check:")) out.push(`list:${key.slice(6).split("/")[0]}`);
+  if (key.startsWith("check:")) {
+    const id = key.slice(6).split("/")[0];
+    const list = state.pack.checklists.find((l) => l.id === id);
+    if (list && list.counted === false) out.pop();
+    out.push(`list:${id}`);
+  }
   else if (key.startsWith("marker:")) out.push(`cat:${key.slice(7).split("/")[0]}`);
   return out;
 }

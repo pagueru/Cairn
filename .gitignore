@@ -9,12 +9,14 @@ __pycache__/
 # Local-only maps and map styles (tools/add_rdomap_styles.py, tools/add_gtadb_map.py, tools/add_bg3_maps.py): never commit
 packs/*/map-styles.yaml
 packs/*/assets/rdomap/
+packs/*/assets/icons/
 packs/*/assets/gtadb/
 packs/*/assets/bg3-wiki/
 packs/*/assets/bg3-sharp/
 
 # Local-only translations and habitat areas: never commit
 packs/*/*/i18n/*.local.json
+packs/*/*/icons.local.json
 packs/*/*/checklists/*.locations.local.json
 packs/*/*/checklists/*.guide.local.json
 

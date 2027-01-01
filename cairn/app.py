@@ -29,6 +29,7 @@ from .packs import (
     PackStore,
     guides_from_json,
     local_areas_from_json,
+    local_icons,
     locations_from_json,
     seed_packs,
     set_aside_legacy_packs,
@@ -692,7 +693,7 @@ def create_app(
     @app.get(base)
     def mode_detail(game_id: str, mode_id: str) -> dict:
         mode = get_mode(game_id, mode_id)
-        return {**mode.to_api(), "languages": languages(mode.path)}
+        return {**mode.to_api(), "languages": languages(mode.path), "icons": local_icons(mode)}
 
     @app.get(base + "/i18n/{lang}")
     def mode_i18n(game_id: str, mode_id: str, lang: str) -> dict:

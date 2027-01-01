@@ -540,8 +540,9 @@ def summarise(mode: Mode, done: set[str]) -> dict:
         n_done = sum(v["done"] for v in sections.values())
         n_total = sum(v["total"] for v in sections.values())
         per_list[checklist.id] = {"done": n_done, "total": n_total, "sections": sections}
-        total_done += n_done
-        total += n_total
+        if checklist.counted:
+            total_done += n_done
+            total += n_total
     return {
         "done": total_done,
         "total": total,
