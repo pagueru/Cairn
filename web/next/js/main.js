@@ -2,6 +2,7 @@
 import { api, onSignIn } from "./api.js";
 import { el, notify } from "./dom.js";
 import { createEntities } from "./entity.js";
+import { mount as mountArea } from "./area.js";
 import { mount as mountFilters } from "./filters.js";
 import { mount as mountHeader } from "./header.js";
 import { t, applyTheme, guideSetDelivered, savedTheme, setInterface, tMessage } from "./legacy.js";
@@ -11,6 +12,7 @@ import { mount as mountPanel } from "./panel.js";
 import { loadPrefs, mergeLayers, readPref, savePrefs, writePref } from "./prefs.js";
 import { createProgress } from "./progress.js";
 import { mount as mountSave } from "./save.js";
+import { mount as mountSearch } from "./search.js";
 import { mount as mountSettings } from "./settings.js";
 import { createStore } from "./store.js";
 import { mount as mountBag } from "./views/bag.js";
@@ -25,6 +27,7 @@ const SCREEN_KEY = "cairn:next:screen";
 // slots other fronts fill.
 const fronts = [
   ["#top", mountHeader],
+  ["#search-slot", mountSearch],
   ["#save-status", mountSave],
   ["#settings-slot", mountSettings],
   ["#screen-collection", mountCollection],
@@ -34,6 +37,7 @@ const fronts = [
   ["#screen-now", mountNow],
   ["#screen-history", mountHistory],
   ["#map-area", mountMap],
+  ["#panel", mountArea], // after the map: it adds its button there
 ];
 
 const STEAM_ART = "https://cdn.cloudflare.steamstatic.com/steam/apps";
