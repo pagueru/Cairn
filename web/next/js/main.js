@@ -55,7 +55,7 @@ function sameOpener(node) {
 const ready = () => { document.documentElement.dataset.ready = "true"; };
 
 function showSignIn() {
-  document.body.replaceChildren(el("a", { href: "/" }, t("Sign in on the current page")));
+  document.body.replaceChildren(el("a", { href: "/auth/steam/login" }, t("Sign in through Steam")));
 }
 
 async function start() {

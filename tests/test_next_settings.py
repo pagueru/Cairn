@@ -332,7 +332,8 @@ def test_a_refused_upload_asks_to_sign_in(
     open_next(page, site)
     (open_save if dialog == "save" else open_settings)(page)
     page.locator(field).set_input_files(PAYLOAD)
-    expect(page.get_by_role("link", name="Sign in on the current page")).to_be_visible()
+    link = page.get_by_role("link", name="Sign in through Steam")
+    expect(link).to_have_attribute("href", "/auth/steam/login")
 
 
 def test_other_screens_can_open_the_save_panel(page: Page, site: str) -> None:  # noqa: F811
