@@ -499,14 +499,12 @@ def test_interface_translation_has_no_stale_phrases():
     web = Path(__file__).resolve().parent.parent / "web"
     table = json.loads((web / "i18n" / "pt-BR.json").read_text(encoding="utf-8"))
     assert table and all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in table.items())
-    literals = _js_string_literals((web / "app.js").read_text(encoding="utf-8"))
-    literals |= _js_string_literals((web / "i18n.js").read_text(encoding="utf-8"))
+    literals = _js_string_literals((web / "i18n.js").read_text(encoding="utf-8"))
     literals |= _js_string_literals((web / "themes.js").read_text(encoding="utf-8"))
     next_sources = [p.read_text(encoding="utf-8") for p in sorted((web / "next" / "js").rglob("*.js"))]
     for next_source in next_sources:
         literals |= _js_string_literals(next_source)
-    html_values = _html_static_text((web / "index.html").read_text(encoding="utf-8"))
-    html_values |= _html_static_text((web / "next" / "index.html").read_text(encoding="utf-8"))
+    html_values = _html_static_text((web / "next" / "index.html").read_text(encoding="utf-8"))
     server_plain, server_shapes = _server_phrases()
     stale = [key for key in table if not _is_known_phrase(key, literals, html_values, server_plain, server_shapes)]
     assert stale == []
@@ -517,19 +515,19 @@ def test_interface_translation_has_no_stale_phrases():
     assert _is_known_phrase("Cairn can't read {fmt} saves.", set(), set(), server_plain, server_shapes)
     assert not _is_known_phrase("the save file is damaged or broke", set(), set(), server_plain, server_shapes)
     assert not _is_known_phrase("Cairn can't open {fmt} saves.", set(), set(), server_plain, server_shapes)
-    # The other way round: every t("...") in app.js and the new interface must have a key in the file.
-    source = "\n".join([(web / "app.js").read_text(encoding="utf-8"), *next_sources])
+    # The other way round: every t("...") in the interface must have a key in the file.
+    source = "\n".join(next_sources)
     calls = re.findall(r"\bt\(\s*(" + _JS_LITERAL_PATTERN + r")\s*[,)]", source)
     missing = sorted({_js_literal_value(call) for call in calls} - set(table))
     assert missing == []
 
 
-def test_app_js_binds_no_local_named_t():
+def test_the_ui_binds_no_local_named_t():
     import re
 
     web = Path(__file__).resolve().parent.parent / "web"
-    # legacy.js is where the new interface takes t from the classic scripts, so it names it.
-    files = [web / "app.js", *(p for p in sorted((web / "next" / "js").rglob("*.js")) if p.name != "legacy.js")]
+    # legacy.js is where the interface takes t from the classic scripts, so it names it.
+    files = [p for p in sorted((web / "next" / "js").rglob("*.js")) if p.name != "legacy.js"]
     source = "\n".join(p.read_text(encoding="utf-8") for p in files)
     patterns = [
         r"\b(?:const|let|var)\s+t\b",
@@ -1145,7 +1143,7 @@ def test_upgrade_from_pre_game_layout(tmp_path, monkeypatch):
 
 def test_serves_ui(client):
     assert "<title>Cairn</title>" in client.get("/").text
-    assert client.get("/app.js").status_code == 200
+    assert client.get("/next/js/main.js").status_code == 200
     assert client.get("/api/games").json() == [
         {"id": "jrpg", "name": "Quest Game", "modes": [{"id": "main", "name": "Main"}], "steam_app_id": None},
         {"id": "valley", "name": "Valley Game", "modes": [{"id": "main", "name": "Main"}], "steam_app_id": 1},
@@ -1156,14 +1154,31 @@ def test_serves_ui(client):
     assert overview["valley/main"]["done"] == 0 and overview["valley/main"]["total"] > 0
 
 
-def test_serves_the_next_ui_beside_the_current_one(client):
-    page = client.get("/next/")
-    assert page.status_code == 200 and "<title>Cairn</title>" in page.text
+def test_serves_the_ui_at_the_root(client):
+    page = client.get("/")
+    assert page.status_code == 200 and "/next/js/main.js" in page.text
     assert page.headers["cache-control"] == "no-cache"
-    hop = client.get("/next", follow_redirects=False)
-    assert hop.status_code == 307 and hop.headers["location"] == "/next/"
+    for old in ("/next", "/next/"):
+        hop = client.get(old, follow_redirects=False)
+        assert hop.status_code == 307 and hop.headers["location"] == "/"
     assert client.get("/next/js/main.js").headers["cache-control"] == "no-cache"
-    assert 'src="app.js?v=' in client.get("/").text
+    for gone in ("/app.js", "/style.css", "/index.html"):
+        assert client.get(gone).status_code == 404, gone
+
+
+def test_the_service_worker_keeps_the_whole_ui(client):
+    """addAll() fails as a whole on one 404, and a file left out is missing offline."""
+    import re
+
+    web = Path(__file__).resolve().parent.parent / "web"
+    source = (web / "sw.js").read_text(encoding="utf-8")
+    shell = re.findall(r'"([^"]+)"', re.search(r"const SHELL = \[(.*?)\];", source, re.S).group(1))
+    for path in shell:
+        assert client.get(path).status_code == 200, path
+    files = {"/" + p.relative_to(web).as_posix() for p in (web / "next").rglob("*")
+             if p.is_file() and not p.name.startswith(".")}
+    assert files <= set(shell), files - set(shell)
+    assert 'CACHE = "cairn-shell-v2"' in source and 'TILES = "cairn-tiles-v1"' in source
 
 
 def test_a_save_fact_ticks_one_entry_and_one_pin_at_most(tmp_path):
@@ -1729,7 +1744,7 @@ def test_responses_carry_cache_headers(signin):
     app, _ = signin
     c = TestClient(app, base_url=PUBLIC)
     assert c.get("/").headers["cache-control"] == "no-cache"
-    assert c.get("/app.js").headers["cache-control"] == "no-cache"
+    assert c.get("/next/js/main.js").headers["cache-control"] == "no-cache"
     assert c.get("/api/config").headers["cache-control"] == "no-store"
     assert c.get("/auth/me").headers["cache-control"] == "no-store"
     assert c.get("/auth/steam/login", follow_redirects=False).headers["cache-control"] == "no-store"
@@ -1763,31 +1778,6 @@ def test_state_errors_say_why(signin):
         accounts.verify(openid_params(FRIEND, "abc"), PUBLIC, "xyz", FakeOpenID())
 
 
-def test_ui_assets_get_versioned_urls(client):
-    import hashlib
-    import re as _re
-    html = client.get("/").text
-    js = _re.search(r'src="app\.js\?v=([0-9a-f]{12})"', html)
-    css = _re.search(r'href="style\.css\?v=([0-9a-f]{12})"', html)
-    assert js and css and js.group(1) == css.group(1)
-    web = Path(__file__).resolve().parent.parent / "web"
-    i18n = _re.search(r'src="i18n\.js\?v=([0-9a-f]{12})"', html)
-    assert i18n and i18n.group(1) == js.group(1)
-    where = _re.search(r'src="where\.js\?v=([0-9a-f]{12})"', html)
-    assert where and where.group(1) == js.group(1)
-    themes = _re.search(r'src="themes\.js\?v=([0-9a-f]{12})"', html)
-    assert themes and themes.group(1) == js.group(1)
-    guide = _re.search(r'src="guide\.js\?v=([0-9a-f]{12})"', html)
-    assert guide and guide.group(1) == js.group(1)
-    expected = hashlib.sha256(
-        (web / "app.js").read_bytes() + (web / "i18n.js").read_bytes() + (web / "where.js").read_bytes()
-        + (web / "themes.js").read_bytes() + (web / "guide.js").read_bytes() + (web / "style.css").read_bytes()
-    ).hexdigest()[:12]
-    assert js.group(1) == expected
-    assert client.get(f"/app.js?v={js.group(1)}").status_code == 200
-    assert client.get("/").headers["cache-control"] == "no-cache"
-
-
 def test_icons_load_without_signing_in(signin):
     app, _ = signin
     c = TestClient(app, base_url=PUBLIC)
@@ -1795,7 +1785,7 @@ def test_icons_load_without_signing_in(signin):
                  "/icons/apple-touch-icon.png", "/icons/cairn-512.png", "/site.webmanifest"):
         assert c.get(path).status_code == 200, path
     html = c.get("/").text
-    assert 'rel="icon" href="icons/cairn.svg"' in html and 'rel="manifest"' in html
+    assert 'rel="icon" href="/icons/cairn.svg"' in html and 'rel="manifest"' in html
 
 
 def test_jeanropke_rdr1_importer_builds_a_loadable_local_pack(tmp_path, monkeypatch):

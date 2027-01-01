@@ -249,12 +249,21 @@ def test_account_shows_email_and_sign_out(page: Page, site: str) -> None:  # noq
     expect(sign_out).to_have_attribute("href", "/cdn-cgi/access/logout")
 
 
-def test_install_waits_for_the_swap(page: Page, site: str) -> None:  # noqa: F811
+def test_install_is_offered_when_the_browser_offers_it(page: Page, site: str) -> None:  # noqa: F811
     open_next(page, site)
     open_settings(page)
-    assert page.locator('link[rel="manifest"]').count() == 0
-    page.evaluate("window.dispatchEvent(new Event('beforeinstallprompt', { cancelable: true }))")
-    expect(page.get_by_role("button", name=re.compile("Install Cairn"))).to_be_hidden()
+    assert page.locator('link[rel="manifest"]').get_attribute("href") == "/site.webmanifest"
+    button = page.get_by_role("button", name=re.compile("Install Cairn"))
+    expect(button).to_be_hidden()
+    page.evaluate("""() => {
+      const offer = new Event('beforeinstallprompt', { cancelable: true });
+      offer.prompt = () => { window.prompted = true; };
+      offer.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(offer);
+    }""")
+    button.click()
+    expect(button).to_be_hidden()
+    assert page.evaluate("window.prompted")
 
 
 @pytest.mark.parametrize("width", [1100, 960])

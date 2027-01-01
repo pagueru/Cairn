@@ -1,5 +1,5 @@
 # ruff: noqa: INP001 (tests/ is not a package)
-"""Browser-test fixtures for /next/. Importing it skips the module without the `ui` group."""
+"""Browser-test fixtures for the web UI. Importing it skips the module without the `ui` group."""
 
 import json
 import socket
@@ -156,7 +156,9 @@ def page() -> Iterator["sync_api.Page"]:
     errors = []
     with sync_api.sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US")
+        # The service worker would take requests away from page.route().
+        context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US",
+                                      service_workers="block")
         tab = context.new_page()
         tab.on("pageerror", lambda error: errors.append(str(error)))
         yield tab
@@ -164,7 +166,7 @@ def page() -> Iterator["sync_api.Page"]:
     assert not errors, f"page errors: {errors}"
 
 
-def open_next(page: "sync_api.Page", site: str, path: str = "/next/") -> None:
+def open_next(page: "sync_api.Page", site: str, path: str = "/") -> None:
     """Open the new UI and wait until main.js has built it."""
     page.goto(site + path)
     page.wait_for_selector('html[data-ready="true"]')

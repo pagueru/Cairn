@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import hashlib
 import json
 import logging
 import math
@@ -400,7 +399,7 @@ def create_app(
     async def cache_headers(request: Request, call_next):
         # Make browsers and CDNs (e.g. Cloudflare caches .js by default) revalidate
         # the UI on every load, and never store API or sign-in responses: a stale
-        # app.js after an upgrade breaks the page.
+        # module after an upgrade breaks the page.
         response = await call_next(request)
         path = get_route_path(request.scope)
         if ASSET_PATH.match(path) and response.status_code == 200:
@@ -1239,39 +1238,15 @@ def create_app(
         except LookupError:
             raise HTTPException(404, "no such marker")
 
-    def asset_version() -> str:
-        """Short hash of the UI files, so their URLs change whenever they do."""
-        digest = hashlib.sha256()
-        for name in ("app.js", "i18n.js", "where.js", "themes.js", "guide.js", "style.css"):
-            digest.update((web_dir / name).read_bytes())
-        return digest.hexdigest()[:12]
-
-    def index_html() -> str:
-        # Versioned URLs: a CDN or browser that cached an old app.js (before
-        # Cache-Control headers existed) can't serve it for the new address.
-        v = asset_version()
-        html = (web_dir / "index.html").read_text(encoding="utf-8")
-        return (
-            html.replace('href="style.css"', f'href="style.css?v={v}"')
-            .replace('src="i18n.js"', f'src="i18n.js?v={v}"')
-            .replace('src="where.js"', f'src="where.js?v={v}"')
-            .replace('src="themes.js"', f'src="themes.js?v={v}"')
-            .replace('src="guide.js"', f'src="guide.js?v={v}"')
-            .replace('src="app.js"', f'src="app.js?v={v}"')
-        )
-
     @app.get("/")
     def index() -> HTMLResponse:
-        return HTMLResponse(index_html())
-
-    # The new UI, served beside the current one until it replaces it.
-    @app.get("/next")
-    def next_redirect() -> RedirectResponse:
-        return RedirectResponse("/next/", status_code=307)
-
-    @app.get("/next/")
-    def next_index() -> HTMLResponse:
         return HTMLResponse((web_dir / "next" / "index.html").read_text(encoding="utf-8"))
+
+    # Where the UI was served while it was being built; the browser keeps the #game/mode.
+    @app.get("/next")
+    @app.get("/next/")
+    def next_redirect() -> RedirectResponse:
+        return RedirectResponse("/", status_code=307)
 
     app.mount("/", StaticFiles(directory=web_dir), name="web")
     return app

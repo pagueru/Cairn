@@ -33,6 +33,12 @@ function say(node, text, error = false) {
   node.className = error ? "error" : "";
 }
 
+// The browser's own offer to install, kept for the button. Listened for from the start: it can
+// come before the dialog is built.
+let offered = null;
+let onOffer = () => {};
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); offered = e; onOffer(); });
+
 export function mount(root, ctx) {
   const { box, body, open } = dialog("settings-dialog", t("Settings"));
   const when = (at) => {
@@ -147,23 +153,17 @@ export function mount(root, ctx) {
 
   // ---------- app, account, sources, reset ----------
 
-  // The browser's own offer to install, kept for the button.
-  let prompt = null;
   const install = el("button", { type: "button", class: "btn", onclick: async () => {
-    if (!prompt) return;
-    prompt.prompt();
-    await prompt.userChoice;
-    prompt = null;
+    if (!offered) return;
+    offered.prompt();
+    await offered.userChoice;
+    offered = null;
     app.hidden = true;
   } }, t("Install Cairn as an app"));
   const app = el("section", {}, install);
-  app.hidden = true;
-  // Offered only while the page links a manifest: until the swap, /next/ does not.
-  window.addEventListener("beforeinstallprompt", (e) => {
-    if (!document.querySelector('link[rel="manifest"]')) return;
-    e.preventDefault(); prompt = e; app.hidden = false;
-  });
-  window.addEventListener("appinstalled", () => { app.hidden = true; prompt = null; });
+  app.hidden = !offered;
+  onOffer = () => { app.hidden = false; };
+  window.addEventListener("appinstalled", () => { app.hidden = true; offered = null; });
 
   const email = el("span");
   const account = section(t("Account"), el("div", { class: "field" }, email,

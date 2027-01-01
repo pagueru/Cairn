@@ -213,6 +213,10 @@ async function start() {
   loadHistory();
 }
 
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => { /* not over HTTPS, or blocked: the page works anyway */ });
+}
+
 start()
   .catch((err) => notify(t("Failed to load: {error}", { error: tMessage(err.message) })))
   .finally(ready);

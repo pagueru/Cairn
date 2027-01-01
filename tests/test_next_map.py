@@ -195,7 +195,7 @@ def test_species_are_remembered(page: Page, site: str) -> None:
 
 
 def test_a_game_without_a_map_says_so(page: Page, site: str) -> None:
-    open_next(page, site, "/next/#quest/main")
+    open_next(page, site, "/#quest/main")
     expect(page.locator("#map")).to_have_text("This game has no map.")
     expect(page.locator("#nearest")).to_have_count(0)
 
