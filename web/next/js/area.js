@@ -1,10 +1,29 @@
 // "What's here": what is left to find and what lives in the screen or a region.
 import { el } from "./dom.js";
-import { t, tMessage, english, fold, whereHidden, whereInArea, ICONS, ICON_DOT } from "./legacy.js";
+import { t, tMessage, english, fold, whereHidden, whereInArea, whereRegionAt, ICONS, ICON_DOT, WHERE_COLOURS } from "./legacy.js";
 import { completable, pinSvg, setIcons } from "./map/pins.js";
 
 const LIMIT = 40;
 const WAIT = 150; // the map can stop twice in a row while the panel takes its width
+
+// Where the area list was when the player left it for one of its things, `key`.
+const areaReturn = { scrollTop: 0, key: null };
+
+// Only the sheet the area list itself opened offers the way back.
+export function cameFromArea({ panel }) {
+  return Boolean(panel && areaReturn.key && panel.key === areaReturn.key);
+}
+
+export function backToArea(ctx) {
+  if (!areaReturn.key) return;
+  const root = document.querySelector("#panel");
+  ctx.openPanel({ type: "area" }, root);
+  root.scrollTop = areaReturn.scrollTop;
+}
+
+// Which way a spot lies from the centre, north up.
+const bearing = (dLat, dLng) => t(["N", "NE", "E", "SE", "S", "SW", "W", "NW"][
+  Math.round(((Math.atan2(dLng, dLat) * 180 / Math.PI + 360) % 360) / 45) % 8]);
 
 export function mount(root, ctx) {
   const { store } = ctx;
@@ -25,13 +44,19 @@ export function mount(root, ctx) {
   let failed = "";
   let timer = 0;
   let open = null; // ids of the unfolded groups; null until the reader touches one
+  let seen = null; // { bounds, centre } of the map while it was on screen: hidden, it has no size
+  let choosing = false; // the reader reached for the area selector: the map takes region clicks
 
   const isOpen = () => store.get().panel?.type === "area";
   const regions = () => store.get().areas?.regions ?? [];
   const region = () => regions().find((r) => r.id === regionId);
   const hasAreas = () => regions().length > 0 || (store.get().areas?.types.length ?? 0) > 0;
 
-  const select = el("select", { id: "area-choice", onchange: () => { regionId = select.value; draw(); } });
+  const select = el("select", {
+    id: "area-choice",
+    onfocus: () => { choosing = true; draw(); },
+    onchange: () => { regionId = select.value; choosing = Boolean(regionId); draw(); },
+  });
   const choice = el("div", { class: "area-choice" },
     el("label", { class: "muted", for: "area-choice" }, t("Area")), select);
   const status = el("p", { class: "muted" });
@@ -51,7 +76,7 @@ export function mount(root, ctx) {
 
   function polygons() {
     if (region()) return region().polygons;
-    const b = ctx.map.bounds();
+    const b = seen.bounds;
     const [s, w, n, e] = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
     return [[[s, w], [s, e], [n, e], [n, w]]];
   }
@@ -61,12 +86,13 @@ export function mount(root, ctx) {
     const map = ctx.mapView().map;
     const categories = new Map(view.categories.map((c) => [c.id, c]));
     const area = { polygons: polygons() };
-    const centre = ctx.map.centre();
+    const { centre } = seen;
     return view.markers
       .filter((m) => m.map === map && !found.has(m.doneKey) && completable(categories.get(m.category) ?? {})
         && whereInArea([m.lat, m.lng], area))
       .map((marker) => ({
         marker, category: categories.get(marker.category), distance: ctx.map.distance(centre, [marker.lat, marker.lng]),
+        way: bearing(marker.lat - centre.lat, marker.lng - centre.lng),
       }))
       .sort((a, b) => a.distance - b.distance);
   }
@@ -79,19 +105,26 @@ export function mount(root, ctx) {
     const scale = view.maps.find((m) => m.id === ctx.mapView().map)?.metres_per_unit;
     const km = (units) => `${(units * scale / 1000).toLocaleString(language || "en",
       { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km`;
-    const rows = items.slice(0, LIMIT).map(({ marker, category, distance }) => {
+    const rows = items.slice(0, LIMIT).map(({ marker, category, distance, way }) => {
       const pin = el("span", { class: "area-pin" });
       pin.innerHTML = pinSvg(category, false); // fixed markup and a checked colour, no pack text
       return el("button", {
         type: "button", class: "row", "data-key": marker.key, "data-focus": marker.key,
-        onclick: (e) => ctx.openPanel({ type: "point", key: marker.key }, e.currentTarget),
+        onclick: (e) => {
+          areaReturn.key = marker.key;
+          areaReturn.scrollTop = root.scrollTop;
+          ctx.openPanel({ type: "point", key: marker.key }, e.currentTarget);
+        },
       },
       pin,
       el("span", { class: "area-name" }, el("span", {}, marker.name), el("span", { class: "muted" }, category.name)),
-      el("span", { class: "muted" }, !region() && scale ? km(distance) : null));
+      el("span", { class: "muted area-side" },
+        !region() && scale ? el("span", {}, km(distance)) : null, el("span", { class: "area-way" }, way)));
     });
     if (items.length > LIMIT) {
-      rows.push(el("p", { class: "muted" }, t("And {n} more. Zoom in on the map.", { n: items.length - LIMIT })));
+      const n = items.length - LIMIT;
+      rows.push(el("p", { class: "muted" },
+        region() ? t("And {n} more in this region.", { n }) : t("And {n} more. Zoom in on the map.", { n })));
     }
     return rows;
   }
@@ -208,6 +241,9 @@ export function mount(root, ctx) {
     here.setAttribute("aria-pressed", String(shown));
     if (!shown) {
       section.remove();
+      choosing = false;
+      if (!store.get().panel) areaReturn.key = null;
+      ctx.map.showRegions(null);
       clearTimeout(timer);
       asked = "";
       ctx.map.showArea(null);
@@ -225,6 +261,10 @@ export function mount(root, ctx) {
     select.value = regionId;
     status.textContent = region() ? t("The chosen region") : t("Follows the part of the map on the screen");
     ctx.map.showArea(region()?.polygons ?? null);
+    ctx.map.showRegions(choosing || regionId ? regions()
+      .map((r, i) => ({ id: r.id, polygons: r.polygons, colour: WHERE_COLOURS[i % WHERE_COLOURS.length] }))
+      .filter((r) => r.id !== regionId) : null);
+    if (store.get().screen === "map" || !seen) seen = { bounds: ctx.map.bounds(), centre: ctx.map.centre() };
 
     const focus = section.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
     const top = root.scrollTop;
@@ -244,6 +284,14 @@ export function mount(root, ctx) {
   }
 
   ctx.map.onMoveEnd(() => { if (isOpen()) draw(); });
+  ctx.map.onClick((at) => {
+    // While a point is being placed or moved, the click is the editor's.
+    if (!isOpen() || !(choosing || regionId) || document.querySelector("#map.editing")) return;
+    const hit = whereRegionAt([at.lat, at.lng], regions());
+    if (!hit) return;
+    regionId = hit.id;
+    draw();
+  });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || !isOpen() || document.querySelector("dialog[open]")) return;
     ctx.closePanel();

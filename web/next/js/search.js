@@ -10,6 +10,7 @@ export function mount(root, ctx) {
   const { store } = ctx;
   setIcons(ICONS, ICON_DOT);
   let source = null; // the ctx.entities `all` was taken from
+  let around = new Map(); // entity key -> its list, section and category names, English too
   let all = [];
   let results = [];
   let chosen = 0;
@@ -31,6 +32,37 @@ export function mount(root, ctx) {
     const { view } = store.get();
     const marker = view.markers.find((m) => m.key === entity.markers[0]);
     return marker && view.categories.find((c) => c.id === marker.category);
+  }
+
+  function groupNames() {
+    const { view, inventory } = store.get();
+    const names = (...things) => things.flatMap((thing) => (thing ? [thing.name, thing.en?.name] : []));
+    const out = new Map();
+    for (const list of view.checklists) {
+      for (const section of list.sections) {
+        if (section.hidden) continue;
+        for (const item of section.items) if (item.key) out.set(item.key, names(list, section));
+      }
+    }
+    const categories = new Map(view.categories.map((c) => [c.id, c]));
+    for (const marker of view.markers) out.set(marker.key, names(categories.get(marker.category)));
+    for (const group of inventory?.groups ?? []) {
+      const title = typeof group.name === "string" ? [group.name] : Object.values(group.name ?? {});
+      for (const row of group.rows) out.set(`item:${row.id}`, title);
+    }
+    return out;
+  }
+
+  // The stretch of the note around a word, when the names alone did not find the thing.
+  function excerpt(entity) {
+    const words = fold(input.value).split(/\s+/).filter(Boolean);
+    const named = fold(`${entity.name} ${entity.english || ""}`);
+    if (!entity.note || words.every((word) => named.includes(word))) return null;
+    const note = entity.note.normalize("NFC");
+    const at = words.map((word) => fold(note).indexOf(word)).find((i) => i >= 0);
+    if (at === undefined) return null;
+    const from = Math.max(0, at - 20);
+    return `${from ? "…" : ""}${note.slice(from, at + 60)}${note.length > at + 60 ? "…" : ""}`;
   }
 
   function art(entity, cat) {
@@ -58,7 +90,7 @@ export function mount(root, ctx) {
 
   function choose(index) {
     chosen = (index + results.length) % results.length;
-    [...list.children].forEach((option, i) => option.setAttribute("aria-selected", String(i === chosen)));
+    [...list.children].slice(0, results.length).forEach((option, i) => option.setAttribute("aria-selected", String(i === chosen)));
     const option = list.children[chosen];
     input.setAttribute("aria-activedescendant", option.id);
     option.scrollIntoView({ block: "nearest" });
@@ -73,8 +105,9 @@ export function mount(root, ctx) {
     if (source !== ctx.entities) {
       source = ctx.entities;
       all = source.all();
+      around = groupNames();
     }
-    results = searchEntities(all, input.value, fold);
+    results = searchEntities(all, input.value, fold, (entity) => around.get(entity.key) ?? [entity.group]);
     list.replaceChildren(...results.map((entity, i) => {
       const cat = category(entity);
       return el("li", {
@@ -83,9 +116,15 @@ export function mount(root, ctx) {
         onclick: () => open(entity),
       },
       art(entity, cat),
-      el("span", { class: "search-name" }, el("span", {}, entity.name), el("span", { class: "muted" }, entity.group)),
+      el("span", { class: "search-name" }, el("span", {}, entity.name), el("span", { class: "muted" }, entity.group),
+        excerpt(entity) ? el("span", { class: "muted search-note" }, excerpt(entity)) : null),
       el("span", { class: "muted" }, state(entity, cat)));
     }));
+    const more = (results.total ?? 0) - results.length;
+    if (more > 0) {
+      list.append(el("li", { role: "presentation", class: "search-empty muted", onmousedown: (e) => e.preventDefault() },
+        t("{n} more: type more of the name", { n: more })));
+    }
     list.hidden = !results.length;
     empty.hidden = Boolean(results.length) || !input.value.trim();
     empty.textContent = empty.hidden ? "" : t("Nothing found");
