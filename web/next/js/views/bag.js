@@ -3,6 +3,9 @@ import { el } from "../dom.js";
 import { fold, t } from "../legacy.js";
 import { matchesNames } from "../search-data.js";
 
+// A money row's quantity is in cents.
+const dollars = (cents, language) => new Intl.NumberFormat(language || "en", { style: "currency", currency: "USD" }).format(cents / 100);
+
 const KEYS = ["screen", "view", "inventory", "inventoryError", "guides", "guidesError", "notes", "sources", "summary"];
 
 export function mount(root, ctx) {
@@ -69,7 +72,7 @@ export function mount(root, ctx) {
     unknown.hidden = chosen !== null || !unknown.textContent;
   }
 
-  function row(item) {
+  function row(item, language) {
     const entity = ctx.entities.get(`item:${item.id}`);
     const name = ctx.localText(item.name);
     const type = entity?.kind === "entry" ? "entry" : entity?.kind === "marker" ? "point" : "item";
@@ -79,7 +82,7 @@ export function mount(root, ctx) {
     },
     item.icon ? el("img", { class: "icon", src: item.icon, alt: "", loading: "lazy" }) : el("span", { class: "icon" }),
     el("span", { class: "bag-name" }, name),
-    el("b", {}, item.qty > 1 ? `×${item.qty}` : "")));
+    el("b", {}, item.money ? dollars(item.qty, language) : item.qty > 1 ? `×${item.qty}` : "")));
     const names = [name, item.name?.en, entity?.name, entity?.english];
     return { node, name, names, useful: Boolean(entity?.uses.some((use) => !use.done)) };
   }
@@ -87,7 +90,7 @@ export function mount(root, ctx) {
   function build({ inventory, language }) {
     sections = inventory.groups.map((group) => {
       const name = ctx.localText(group.name);
-      const rows = group.rows.map(row).sort((a, b) => a.name.localeCompare(b.name, language || undefined));
+      const rows = group.rows.map((item) => row(item, language)).sort((a, b) => a.name.localeCompare(b.name, language || undefined));
       const count = el("span", { class: "muted" });
       const goalCount = el("span", { class: "muted" });
       const heading = el("h3", {}, name, " ", count);
