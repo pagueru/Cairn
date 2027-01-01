@@ -1,3 +1,4 @@
+import { el } from "./dom.js";
 import { t } from "./legacy.js";
 
 let signIn = () => {};
@@ -12,8 +13,70 @@ export function onSignIn(fn) {
   signIn = fn;
 }
 
+const LOST = {
+  login: () => t("Your login has expired. Reload the page to sign in again."),
+  server: () => t("The server is not answering. Try again in a moment."),
+  offline: () => t("This device is offline. Check your internet connection."),
+};
+let warning = null;
+
+function clearWarning() {
+  warning?.remove();
+  warning = null;
+}
+
+// Stays until a request gets through or it is closed; the page is never reloaded by itself.
+function warn(why) {
+  clearWarning();
+  const button = why === "login"
+    ? el("button", { type: "button", class: "btn main", onclick: () => location.reload() }, t("Reload page"))
+    : el("button", { type: "button", class: "close", "aria-label": t("Close"), onclick: clearWarning }, "×");
+  warning = el("div", { id: "connection", role: "alert" }, el("span", {}, LOST[why]()), button);
+  // A modal dialog makes the rest of the page inert, so the warning goes inside it.
+  const dialog = document.querySelector("dialog[open]");
+  const mine = warning;
+  (dialog || document.body).append(mine);
+  dialog?.addEventListener("close", () => { if (warning === mine) document.body.append(mine); }, { once: true });
+}
+
+const isPage = (res) => Boolean(res.headers.get("content-type")?.includes("text/html"));
+// A login in front of the server (Cloudflare Access) answering in the server's place.
+const isLogin = (res) => res.type === "opaqueredirect" || new URL(res.url).origin !== location.origin
+  || (isPage(res) && (res.ok || res.status === 401 || res.status === 403));
+
+// A redirect to another origin fails like a dead server does: asking again without following it tells.
+async function whyFailed() {
+  if (!navigator.onLine) return "offline";
+  try {
+    const res = await fetch("/api/config", { redirect: "manual", cache: "no-store" });
+    return isLogin(res) ? "login" : "server";
+  } catch (_) {
+    return "server";
+  }
+}
+
+// fetch() for the server's routes: says why when the server could not be reached.
+export async function send(path, options) {
+  let res = null;
+  let why = null;
+  try {
+    res = await fetch(path, options);
+    if (isLogin(res)) why = "login";
+    // A proxy's own error page: the app's 502 and 503 are JSON.
+    else if (res.status >= 502 && !res.headers.get("content-type")?.includes("json")) why = "server";
+  } catch (_) {
+    why = await whyFailed();
+  }
+  if (why) {
+    warn(why);
+    throw new Error(LOST[why]());
+  }
+  clearWarning();
+  return res;
+}
+
 export async function api(method, path, body) {
-  const res = await fetch(path, {
+  const res = await send(path, {
     method,
     headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,

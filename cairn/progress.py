@@ -249,10 +249,13 @@ class ProgressStore:
     def restore_profile(self, profile: str, data: dict) -> dict[str, int]:
         """Adds a backup's progress to a profile. Nothing is removed or unticked: entries
         already done keep their date, an untick in the backup only applies to entries
-        that aren't done here, and settings here win. Returns how many rows were added.
-        `data` must already be checked (check_backup)."""
-        added = {"done": 0, "dismissed": 0, "settings": 0, "notes": 0}
+        that aren't done here, and settings here win, except delivered counts: they merge by
+        item and ingredient, the larger count staying. Returns how many rows were added or
+        raised. `data` must already be checked (check_backup); raises BackupError, changing
+        nothing, when the merged deliveries are over the limits."""
+        added = {"done": 0, "dismissed": 0, "settings": 0, "notes": 0, "delivered": 0}
         with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")  # delivered counts are read, then written
             for r in data["done"]:
                 cur = self._conn.execute(
                     "INSERT OR IGNORE INTO done (profile, game, mode, item, done_at, source) VALUES (?, ?, ?, ?, ?, ?)",
@@ -267,6 +270,11 @@ class ProgressStore:
                     continue
                 added["dismissed"] += self._conn.execute("INSERT OR IGNORE INTO dismissed VALUES (?, ?, ?, ?)", ids).rowcount
             for r in data["settings"]:
+                if r["key"] == DELIVERED_KEY:
+                    raised = self._raise_delivered(profile, r)
+                    added["delivered"] += raised
+                    added["settings"] += bool(raised)
+                    continue
                 cur = self._conn.execute(
                     "INSERT OR IGNORE INTO settings (profile, game, mode, key, value) VALUES (?, ?, ?, ?, ?)",
                     (profile, r["game"], r["mode"], r["key"], r["value"]),
@@ -279,6 +287,35 @@ class ProgressStore:
                 )
                 added["notes"] += cur.rowcount
         return added
+
+    def _raise_delivered(self, profile: str, row: dict) -> int:
+        """Restore's merge of one delivered row, inside its transaction: how many counts rose."""
+        where = (profile, row["game"], row["mode"], DELIVERED_KEY)
+        stored = self._conn.execute(
+            "SELECT value FROM settings WHERE profile = ? AND game = ? AND mode = ? AND key = ?", where
+        ).fetchone()
+        try:
+            data = check_delivered(json.loads(stored[0])) if stored else {}
+        except (ValueError, RecursionError):
+            data = {}
+        raised = 0
+        for item_key, marks in json.loads(row["value"]).items():
+            for ingredient_id, count in marks.items():
+                if count > data.get(item_key, {}).get(ingredient_id, 0):
+                    data.setdefault(item_key, {})[ingredient_id] = count
+                    raised += 1
+        if not raised:
+            return 0
+        try:
+            data = check_delivered(data)
+        except DeliveredError as exc:
+            raise BackupError(f"with the deliveries already here, {exc}")
+        self._conn.execute(
+            "INSERT INTO settings (profile, game, mode, key, value) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT (profile, game, mode, key) DO UPDATE SET value = excluded.value",
+            (*where, delivered_json(data)),
+        )
+        return raised
 
     def get_profile_setting(self, profile: str, key: str) -> str | None:
         with self._lock:

@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 from cairn.app import create_app
 from cairn.auth import AuthStore
+from cairn.progress import ProgressStore
 from cairn import inventory, saves
 from cairn.saves import joaat
 from cairn.i18n import known_fields
@@ -2868,7 +2869,7 @@ def test_backup_round_trip_and_restore_only_adds(tmp_path):
     dst.put(stardew + "/progress", json={"item": "check:fish/tuna", "done": True})
     r = dst.post("/api/backup", content=json.dumps(backup))
     assert r.status_code == 200, r.text
-    assert r.json()["added"] == {"done": 2, "dismissed": 0, "settings": 1, "notes": 1}
+    assert r.json()["added"] == {"done": 2, "dismissed": 0, "settings": 1, "notes": 1, "delivered": 0}
     done = set(dst.get(stardew + "/progress").json()["done"])
     assert done == {"check:fish/pufferfish", "check:fish/anchovy", "check:fish/tuna"}  # nothing removed
     assert dst.get(stardew + "/progress").json()["notes"] == {"check:fish/pufferfish": "Ocean, sunny summer afternoons"}
@@ -5346,6 +5347,54 @@ def test_backup_carries_delivered_ingredients(tmp_path, packs):
     # The service worker keeps the new guide script in the app shell.
     sw = src.get("/sw.js").text
     assert '"/guide.js"' in sw
+
+
+def _delivered_backup(*rows):
+    return {"done": [], "dismissed": [], "notes": [], "settings": [
+        {"game": "valley", "mode": mode, "key": "delivered", "value": json.dumps(value)} for mode, value in rows]}
+
+
+def _delivered(store, profile, mode="main"):
+    return {r["mode"]: json.loads(r["value"]) for r in store.export_profile(profile)["settings"]}.get(mode, {})
+
+
+def test_restore_merges_delivered_counts_keeping_the_larger(tmp_path):
+    store = ProgressStore(tmp_path / "a.sqlite")
+    a, b, c = "check:story/a", "check:story/b", "check:story/c"
+    backup = _delivered_backup(("main", {a: {"x": 5, "y": 1, "new": 2}, c: {"x": 1}}))
+    # Into an empty profile.
+    assert store.restore_profile("empty", backup)["settings"] == 1
+    assert _delivered(store, "empty") == {a: {"x": 5, "y": 1, "new": 2}, c: {"x": 1}}
+    # Over what is there: the larger stays, and nothing of either side goes.
+    store.restore_profile("ann", _delivered_backup(("main", {a: {"x": 2, "y": 4, "old": 3}, b: {"x": 1}})))
+    store.restore_profile("bob", _delivered_backup(("main", {a: {"x": 1}})))
+    merged = {a: {"x": 5, "y": 4, "new": 2, "old": 3}, b: {"x": 1}, c: {"x": 1}}
+    assert store.restore_profile("ann", backup)["settings"] == 1
+    assert _delivered(store, "ann") == merged
+    assert store.restore_profile("ann", backup)["settings"] == 0  # twice is the same
+    assert _delivered(store, "ann") == merged
+    assert _delivered(store, "bob") == {a: {"x": 1}}
+    # A backup from before deliveries still restores, and leaves them alone.
+    assert store.restore_profile("ann", _delivered_backup())["settings"] == 0
+    assert _delivered(store, "ann") == merged
+
+
+def test_restore_over_the_delivered_limits_changes_nothing(tmp_path, packs):
+    client = TestClient(create_app(packs, tmp_path / "a.sqlite"))
+    full = {f"check:story/i{n}": {"x": 1} for n in range(500)}
+
+    def restore(value, done=()):
+        body = {"cairn_backup": 1, **_delivered_backup(("main", value))}
+        body["done"] = [{"game": "valley", "mode": "main", "item": item, "done_at": "2026-01-31T12:00:00Z",
+                         "source": "user"} for item in done]
+        return client.post("/api/backup", content=json.dumps(body))
+
+    assert restore(full).status_code == 200
+    before = client.get("/api/backup").json()
+    r = restore({"check:story/one-more": {"x": 1}}, done=["check:story/move-in"])
+    assert r.status_code == 400 and "500 items" in r.json()["detail"]
+    after = client.get("/api/backup").json()
+    assert (after["done"], after["settings"]) == (before["done"], before["settings"])
 
 
 # ---- local icons and uncounted checklists ----

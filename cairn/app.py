@@ -662,7 +662,10 @@ def create_app(
             backup = check_backup(json.loads(data))
         except (ValueError, UnicodeDecodeError) as exc:  # BackupError and JSONDecodeError are ValueErrors
             raise HTTPException(400, str(exc) if isinstance(exc, BackupError) else "that file isn't a Cairn backup")
-        added = progress.restore_profile(user.profile, backup)
+        try:
+            added = progress.restore_profile(user.profile, backup)
+        except BackupError as exc:
+            raise HTTPException(400, str(exc))
         move_renamed_items()  # a backup from before a checklist was split
         return {"added": added, "in_file": len(backup["done"])}
 
