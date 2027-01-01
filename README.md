@@ -177,7 +177,7 @@ The sign-in is kept as an encrypted refresh token in the database. It's left out
 
 ## Backup and export
 
-The **Backup** panel at the bottom of the sidebar:
+**Backup** in Settings:
 
 - **Download backup** saves all your progress, every game and mode, as a JSON file: what's done, when and by what (you, Steam or a save file), what you unticked, your notes and your spoiler reveal level. Steam links, sign-in and OneDrive connections aren't included.
 - **Restore…** adds a backup's progress to yours, on this server or another. It never removes or unticks anything: entries already done keep their date, and a reveal level you've already set stays. Restoring the same file twice adds nothing.
@@ -187,25 +187,22 @@ For a full server backup, copy the database file (`CAIRN_DB`, `data/cairn.db` by
 
 ## Using the map
 
-- Click a marker to see its notes and links and to mark it found. Found markers fade, or disappear with **Hide found**.
-- The **⌖** button under the zoom buttons jumps to the nearest unfound marker to the middle of the map, among the categories shown, and opens it. Press it again for the next nearest; dragging the map starts over from where you are. With only landmarks shown (say, **Show none**, then **Trappers**), it jumps to the nearest landmark instead. For RDR2 Story, the **Services** group has trappers, fences, butchers, gunsmiths, stables, general stores, doctors, post offices, saloons, barbers, tailors, photo studios and bait and tackle; turn one on and ⌖ finds the nearest.
-- Zoomed in, markers become map pins with an icon for what they are (a chest, a bone, a card…), the point on the spot; zoomed out they are coloured dots, so towns don't turn into a pile of pins.
-- The **☰** button under it opens **Left near here**: the 15 closest unfound markers to the middle of the map, of every tracked kind (including categories you've hidden, marked so), with how far and which way. It follows the map as you move and drops each one as you mark it found; pick one to go to it (its category is shown again if hidden). Distances need the map's `metres_per_unit` (RDR2 has it); other maps give directions only. It stays open until you close it.
-- **Switch game:** click the game's logo at the top of the sidebar for a list of every game, with your progress in each (over all its modes). A game with several modes (Story, Online, Undead Nightmare) shows a tab per mode under its logo. Cairn opens where you last were, and each game in the mode you last used.
-- Each game has its own colours, and games on Steam show their Steam logo and banner (loaded by your browser from Steam's CDN; nothing is stored).
-- Click a group heading in the sidebar (Landmarks, Services, Collectibles …) to fold it away or open it again; Cairn remembers which are folded.
-- Click a category in the sidebar to show or hide it. The bar under it shows found / total. When a category has an expected total, the total counts markers not yet placed.
-- **Search** (under the game picker, or press **/**) finds any checklist entry or map marker by name, or by your note, and opens it. Entries behind your reveal level aren't searched.
-- Map pins in a region that opens later in the story (RDR2's New Austin, for one) stay off the map, search and **Left near here** until you reveal its level or a save import marks it found; counts still include them. Untick **Hide regions not open yet** to see them without revealing the story in the checklists.
-- **Add a note** under any checklist entry or in a marker's popup to keep your own notes ("came back at night", "need a better bow"). Notes belong to your profile, show up in search, the CSV export and backups, and are kept when you reset progress.
+- Click a marker to open its sheet: notes, links, the closest unfound things and **Mark as done**.
+- The sidebar has one switch per category and a **Show**/**Hide** per group. **Only what's left** (the default) leaves found markers out; **Everything** brings them back. Click a category's name to list it. **Hide filters** closes the sidebar.
+- **Go to the nearest** jumps to the nearest unfound marker among those shown (or the nearest landmark, if only landmarks are shown). Press it again for the next.
+- **What's here** lists what is left to find, and what lives, on the screen or in a chosen region.
+- **Animals and plants** shown on the map appear as points or a heat map.
+- Zoomed in, markers become pins with an icon; zoomed out they are coloured dots.
+- The search box at the top (or press **/**) finds entries and markers by name or by your note. Entries behind your reveal level aren't searched.
+- Pins in a region that opens later in the story stay hidden until you reveal its level or a save marks them found; counts still include them. Settings has **Hide regions not open yet**.
+- Each marker or entry sheet takes your own note. Notes show up in search, the CSV export and backups, and are kept when you reset progress.
+- Each game has its own colours. Cairn opens the game and mode you last used; a `#game/mode` address picks another.
 - **History** opens with a chart of how many entries were done over time, for everything or one checklist or category (pick it above the chart). Hover or tap it for the count on a date.
-- **Install as an app:** on a phone or desktop browser that offers it, **Install Cairn as an app** at the bottom of the sidebar (or the browser's own Install / Add to Home Screen; on an iPhone, Share > Add to Home Screen) puts Cairn on your home screen in its own window. It needs Cairn served over HTTPS. Your progress always comes live from the server; only the page itself is kept for when the server can't be reached.
-- **«** at the top left of the sidebar hides it, so the map or checklist fills the window; **»** in the same corner brings it back. On a wide screen Cairn remembers which you chose.
-- **History** (next to Map and Checklist) lists everything done in the mode, newest first, grouped by day, with when it was ticked and whether Steam or a save file did it. Steam ticks are dated when the achievement was unlocked, and Red Dead Redemption 2 save ticks when the save was made; a later sync or import moves an earlier tick back to that date if it's earlier. (RDR2 saves also time each mission, but on the game's own clock, not a real date.) Click an entry to open it. Unticking an entry removes it from the list.
-- Games with more than one map show a **Map** picker.
-- **Steam sync:** enter your SteamID64 in the sidebar's Steam panel and press **Sync now**, or let it run in the background. Unlocked achievements are ticked in the Achievements checklist, and hidden achievements stay hidden until you unlock them. Sync never unticks anything, and if you untick something it stays unticked. Your Steam profile's game details must be public.
-- Modes with checklists (such as story missions) have a **Checklist** view: tick entries off by section. Sections and entries past your **Revealed up to** level stay hidden, so you don't see story spoilers. Completing an entry reveals up to its level automatically.
-- In **Edit mode** (needs `CAIRN_EDITING=1`), click the map to add a marker to the map being shown. Click a marker to edit, move or delete it.
+- **Install as an app:** where the browser offers it, **Install Cairn as an app** is in Settings. It needs Cairn served over HTTPS. Your progress always comes live from the server; only the page itself is kept for when the server can't be reached.
+- **History** (a tab at the top) lists everything done in the mode, newest first, grouped by day, with when it was ticked and whether Steam or a save file did it. Steam ticks are dated when the achievement was unlocked, and Red Dead Redemption 2 save ticks when the save was made; a later sync or import moves an earlier tick back to that date if it's earlier. (RDR2 saves also time each mission, but on the game's own clock, not a real date.) Click an entry to open it. Unticking an entry removes it from the list.
+- **Steam sync:** enter your SteamID64 in Settings, under Steam, and press **Sync now**, or let it run in the background. Unlocked achievements are ticked in the Achievements checklist, and hidden achievements stay hidden until you unlock them. Sync never unticks anything, and if you untick something it stays unticked. Your Steam profile's game details must be public.
+- Modes with checklists (such as story missions) list them under the **Collection** tab: tick entries off by section. Sections and entries past your **Revealed up to** level stay hidden, so you don't see story spoilers. Completing an entry reveals up to its level automatically.
+- In **Edit mode** (needs `CAIRN_EDITING=1`), click the map to add a marker to the map being shown. Open a marker to edit, move or delete it.
 
 ## Map tiles
 

@@ -30,7 +30,7 @@ sources:                       # optional; shown in the UI footer
 
 theme:                         # optional; the game's colours in Cairn (all #rrggbb, any subset)
   bg: "#131011"                # page background (keep it dark: the UI's other colours assume so)
-  panel: "#1d1718"             # sidebar and cards
+  panel: "#1d1718"             # panels and cards
   panel_2: "#2a2122"           # inputs and buttons
   border: "#3e3132"
   text: "#ede6df"
@@ -49,8 +49,8 @@ maps:                          # optional; a game with no maps is checklist-only
     zoom: 3
     min_zoom: 2
     max_zoom: 7
-    metres_per_unit: 64.43     # optional: how far one map unit is in the game world; "What's left
-                               # near here" then gives distances in metres, not just directions
+    metres_per_unit: 64.43     # optional: how far one map unit is in the game world; a marker's sheet then gives the
+                               # distance to the closest unfound things
     styles:                    # optional: other looks for the same map, picked under the map
       - id: sepia              # controls ("Default" is the tiles above)
         name: Sepia
@@ -129,11 +129,11 @@ spoiler_areas:                 # optional; map regions whose pins are hidden beh
 categories:
   - id: dinosaur_bones
     name: Dinosaur bones
-    group: Collectibles        # sidebar heading
+    group: Collectibles        # group heading in the map's sidebar
     colour: "#e0c068"
     tracked: true              # false = landmark: shown, not counted, not markable
     expected_total: 30         # optional; counts markers not yet placed
-    description: ""            # optional; shown in the category's marker popups
+    description: ""            # optional; shown on the category's marker sheets
     shown: true                # optional; false starts the layer hidden on the map
     icon: bone                 # optional; the map pin's icon, a name from web/icons.js
 ```
@@ -201,7 +201,7 @@ A pin whose id equals an item id is that item: it shows as found when the item i
 it found ticks the item. A pin with `item: <item id>` is that item instead, so several pins can be
 one entry, such as a Skyrim skill book with copies in several places: any copy's pin ticks the book.
 `item:` must name an entry of the owning checklist, and like `save:` it belongs to the pack, so an
-update brings it to a player's edited copies of the bundled markers. The sidebar shows one row, in the category's group, with the checklist's
+update brings it to a player's edited copies of the bundled markers. The map's sidebar shows one row, in the category's group, with the checklist's
 count and the category's colour; clicking the row shows or hides the pins. The category must be
 `tracked: false`, so nothing is counted twice.
 
@@ -255,7 +255,7 @@ A profile's delivered ingredient counts are a mode setting (`PUT .../settings` w
 
 ## Species types and regions (local only)
 
-`<mode>/areas.local.json` groups located entries in the sidebar and adds "What lives here". Never commit it.
+`<mode>/areas.local.json` groups the animals and plants shown on the map and feeds "What's here". Never commit it.
 
 ```json
 {"types": [{"id": "birds", "name": {"en": "Birds"}, "order": 3, "on": false, "entries": ["animals/crow"]}],
@@ -335,7 +335,7 @@ The page's own interface text lives in `web/i18n/<lang>.json`: a flat JSON objec
 Each profile has a **reveal level** per mode, which starts at the first level. Sections and entries whose level comes after it are hidden in the UI: a hidden section shows only its level name and entry count, and a hidden entry shows only "Hidden until <level>".
 
 - Marking an entry done raises the reveal level to that entry's level, since the player has reached it. It never lowers it.
-- The player can raise or lower it from the sidebar. Raising it asks for confirmation first.
+- The player can raise or lower it in Settings. Raising it asks for confirmation first.
 - Hiding happens in the UI. The API returns every name, so this is protection against accidental spoilers, not secrecy.
 
 **Pins in `spoiler_areas`.** A marker on the area's map whose position is inside its polygon (edges included) gets that spoiler level when the pack loads, and likewise when it is added or moved in the app; where areas overlap, the latest level in the `spoilers` list wins. A pin past the reveal level is left out of the map, search, "Left near here" and the nearest-unfound jump, and the CSV export calls a hidden, unfound pin "Hidden entry". With **Hide regions not open yet** unticked, the player sees these pins; checklist entries and the CSV export stay as they are. A pin that a checklist owns then shows its name on the map, but search still follows the checklist. A pin already marked found stays visible. History and the ticked list only hold done items, so pins there show their names; checklist entries stay "Hidden entry" in History even when done. Counts include hidden pins, as they include hidden checklist entries. Spots from "Show where to find it on the map" (`checklists/<checklist-id>.locations.json`) are not covered by `spoiler_areas`. Marker files do not store the level, so pack upgrades and edits never lose it.
