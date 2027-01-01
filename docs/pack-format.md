@@ -381,6 +381,7 @@ It is never committed, counted or backed up.
 Keys of `places` and `items` are the save's hashes, 8 lowercase hex digits. A row goes to its
 place's `group`, else its item's, else the last group; `pinned` makes the item's group win.
 Items without a name are only counted. `icon` is a key of `icons.local.json`.
+RDR2 saves keep what is tied to a horse outside the inventory; it is read too, as place `00000001`.
 
 Clicking an item opens its window, from these optional fields: `about`, `note` and `value` (texts),
 `where` (`{"checklist", "item"}`, for "Where to find") and `uses`, a list of

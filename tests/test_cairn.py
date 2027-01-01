@@ -720,6 +720,25 @@ def test_save_inventory_is_kept_per_profile_and_replaced(tmp_path, monkeypatch):
     assert "save_inventory" not in c.get("/api/backup", headers=ann).text
 
 
+def test_horse_cargo_is_read_only_where_the_whole_record_matches():
+    import struct
+
+    def record(bodies, pelts, tens=True):
+        cells = [b"\x03" + bytes(7)] + [bytes(8)] * (3 * 94)
+        for k, item in enumerate(bodies):
+            cells[1 + k * 94 + 1] = struct.pack(">II", item, 0)
+        for k in range(3 if tens else 2):
+            cells[1 + k * 94 + 10] = b"\x0a" + bytes(7)
+        cells += [bytes(8)] * (341 - len(cells)) + [b"\x03" + bytes(7)] + [bytes(8)] * 15
+        for k, item in enumerate(pelts):
+            cells[342 + k * 5] = struct.pack(">II", item, 0)
+        return b"".join(cells)
+
+    data = bytes(12) + record([0xAA, 0, 0xBB], [0xCC, 0xCC]) + bytes(20) + record([], []) + record([0xDD], [0xEE], tens=False)
+    assert saves.rdr2_horse_cargo(data) == [0xAA, 0xBB, 0xCC, 0xCC]
+    assert saves.rdr2_horse_cargo(data[:900]) == []
+
+
 def test_inventory_item_details_keep_only_valid_parts():
     local = {"groups": [{"id": "bag"}], "places": {}, "items": {"0000000b": {
         "name": "Pelt", "group": "bag", "about": {"en": "A pelt."}, "value": "$1", "note": 7,

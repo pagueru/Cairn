@@ -428,6 +428,30 @@ def rdr2_inventory(data: bytes, key: bytes) -> dict[int, int]:
         raise SaveError("the save file is damaged or incomplete") from e
 
 
+RDR2_HORSE_CARGO = 1  # our own place number: the save keeps horse cargo outside the inventory
+
+
+def rdr2_horse_cargo(p: bytes) -> list[int]:
+    """Item name hashes of the carcasses and pelts tied to the player's horses.
+
+    The scripts' own save data has one record per horse, in 8-byte cells: an array of 3 carried
+    bodies (94 cells each, the item in the second, a 10-long array in the eleventh) and, 2728
+    bytes after its head, an array of 3 pelts (5 cells each, the item first). Arrays start with
+    their length, little-endian, unlike the rest. All of that has to match before it's read.
+    """
+    three, ten = b"\x03" + bytes(7), b"\x0a" + bytes(7)
+    found = []
+    at = p.find(three)
+    while at >= 0:
+        bodies, pelts = at + 8, at + 2728 + 8
+        if (len(p) >= pelts + 3 * 40 and p[pelts - 8:pelts] == three
+                and all(p[bodies + (k * 94 + 10) * 8:][:8] == ten for k in range(3))):
+            cells = [bodies + (k * 94 + 1) * 8 for k in range(3)] + [pelts + k * 40 for k in range(3)]
+            found += [h for h in (struct.unpack_from(">I", p, c)[0] for c in cells) if h]
+        at = p.find(three, at + 4)
+    return found
+
+
 def rdr2_inventory_places(data: bytes, key: bytes) -> list[tuple[int, int, int]]:
     """(item name hash, place hash, count) for everything the save's inventory lists: carried,
     stored with someone, worn or fitted. The place field says which."""
@@ -442,6 +466,8 @@ def rdr2_inventory_places(data: bytes, key: bytes) -> list[tuple[int, int, int]]
             (n,) = struct.unpack_from(">Q", pso.p, start + count_at)
             if n:
                 held[item, place] = held.get((item, place), 0) + n
+        for item in rdr2_horse_cargo(pso.p):
+            held[item, RDR2_HORSE_CARGO] = held.get((item, RDR2_HORSE_CARGO), 0) + 1
         return [(item, place, n) for (item, place), n in held.items()]
     except (struct.error, KeyError) as e:
         raise SaveError("the save's inventory can't be read") from e
