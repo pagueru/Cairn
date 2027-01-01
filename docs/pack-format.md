@@ -222,6 +222,35 @@ object of item id to a list of `[lat, lng]` points on the mode's default map:
 Each entry with points gets a "Show where to find it on the map" link that draws them (served one
 entry at a time by `GET .../locations/<checklist>/<item>`). Unknown item ids are a pack error.
 
+**How to get each entry** (`checklists/<checklist-id>.guide.local.json`, optional and local only). A JSON object with any subset of `source`, `groups` and `items`; every field is optional and a malformed entry is logged and skipped, never a pack error. The file is never committed (`.gitignore` covers `packs/*/*/checklists/*.guide.local.json`) and, like `locations.local.json`, is re-read on request when its mtime changes. Its text is shown as written: the mode's translation catalogue does not touch it.
+
+```json
+{
+  "source": "example.org",
+  "groups": [{"id": "satchels", "title": "Satchels", "note": "optional text", "items": ["satchel-a", "satchel-b"]}],
+  "items": {
+    "satchel-a": {
+      "ingredients": [
+        {"id": "deer-pelt", "name": "Perfect deer pelt", "qty": 1, "quality": "perfect",
+         "where": {"checklist": "animals", "item": "white-tailed-deer"}}
+      ],
+      "unlock": ["text"], "available": "text", "missable": "text", "how": "text",
+      "effect": "text", "price": "text", "places": ["text"],
+      "sources": [{"label": "text", "url": "https://example.org"}],
+      "confirmed": true, "conflict": "text"
+    }
+  }
+}
+```
+
+- `groups`: ordered list of `{id, title, note?, items}`; members keep the file's order and unknown items are skipped. The group's needs are summed by ingredient name and quality in the page.
+- `items`: maps an item id to its guide. `ingredients` is a list of `{id, name, qty?, quality?, where?}`; `id` is unique within the item and `qty` defaults to 1. `unlock` and `places` are lists of text; `available`, `missable`, `how`, `effect`, `price` and `conflict` are text; `sources` is a list of `{label?, url}`; `confirmed` is a boolean.
+- `where` names another checklist entry as `{checklist, item}`. It is kept only when that entry exists in the mode and has locations to draw ("Show where to find it on the map"); otherwise the ingredient stays, without the map button. `sources[].url` must be `http` or `https`.
+- The mode API lists each checklist's `guided` item ids. `GET /api/games/<game>/modes/<mode>/guides/<checklist>/<item>` serves the item's guide and, when it belongs to a group, every member's entry; 404 when the item has no guide.
+
+A profile's delivered ingredient counts are a mode setting (`PUT .../settings` with `delivered`, stored under the `delivered` key): `{item key: {ingredient id: count}}`, at most 100 items, 500 counts and 4000 bytes, each count checked against that item's guide and quantity. They never count towards progress or the percentage. Backups carry the setting (a backup's value is used only when the profile has none, like `reveal`); the CSV export lists entries only and carries no settings.
+
+
 ## Translations
 
 A mode can ship its text in other languages, in an `i18n/` folder next to `mode.yaml`. English stays the source of truth: the pack files are never translated in place, and anything without a translation shows in English.
