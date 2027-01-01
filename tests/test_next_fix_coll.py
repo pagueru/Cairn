@@ -40,3 +40,22 @@ def test_only_a_list_the_save_never_marks_says_so(lists: None, site: str, page: 
     page.click("#screen-collection .col-goal:has-text('Errands')")
     expect(page.locator("#screen-collection h2")).to_contain_text("Errands")
     expect(note).to_have_count(0)
+
+
+def test_the_icon_column_is_there_only_for_rows_that_show_an_icon(lists: None, site: str, page: Page) -> None:
+    # Only a done entry has an icon, so the "Missing" filter shows none.
+    icon = "data:image/gif;base64,R0lGODlhAQABAAAAACw="
+
+    def with_icon(route: object) -> None:
+        response = route.fetch()
+        route.fulfill(response=response, json={**response.json(), "icons": {"errands/one": icon}})
+
+    page.route("**/modes/main", with_icon)
+    _open(page, site, "Errands")
+    grid = page.locator("#screen-collection .col-grid")
+    page.click("#screen-collection .col-row input >> nth=0")
+    expect(grid.locator(".col-row")).to_have_count(1)
+    expect(grid.locator(".icon")).to_have_count(0)
+    page.click("#screen-collection .seg button:text-is('All')")
+    expect(grid.locator("img.icon")).to_have_count(1)
+    expect(grid.locator(".icon")).to_have_count(2)

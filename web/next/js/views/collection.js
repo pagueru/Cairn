@@ -137,8 +137,8 @@ export function mount(root, ctx) {
 
   function drawMain(goal, state) {
     const sections = sectionsOf(goal, state.view);
-    const withIcons = sections.some((s) => s.items?.some((i) => i.icon));
     const shown = (item) => filter === "all" || Boolean(item.done) === (filter === "done");
+    const withIcons = sections.some((s) => s.items?.some((i) => i.icon && shown(i)));
     const body = sections.map((section) => {
       if (section.hidden) return closed(section);
       const items = section.items.filter(shown);
