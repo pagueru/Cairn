@@ -220,7 +220,9 @@ export function mount(root, ctx) {
           ].filter(Boolean).join(" · ")),
           ing.save && inventory?.imported
             ? el("span", { class: "muted" }, placesOf(ing.save) || t("Not in your inventory")) : null),
-        el("label", {}, control, t("Delivered")),
+        // A box is ticked; a count says out of how many.
+        el("label", {}, qty === 1
+          ? [control, t("Delivered")] : [`${t("Delivered")}:`, control, t("of {total}", { total: qty })]),
         go ? button(`where:${ing.id}`, t("Where to find: {name}", { name: where.name }), go, { class: "link" }) : null);
     });
     return section("materials", t("Materials"), el("ul", {}, rows), groupSum(group, effective, itemKey));
@@ -237,14 +239,14 @@ export function mount(root, ctx) {
       return member.missing === 0 ? t("Ready") : member.left.map((x) => `${guideLabel(x)} ×${x.missing}`).join(" · ");
     };
     // Only a deposit (a satchel) is filled material by material; other groups would bury the piece.
-    return fold("group", `${t("Still needed")} · ${group.title} (${needs.materials.length})`,
+    return fold("group", t("Still needed · {group} · materials: {n}", { group: group.title, n: needs.materials.length }),
       Boolean(group.deposit), "sheet-group",
       para(group.note, "muted"),
       needs.materials.length
         ? el("ul", {}, needs.materials.map((m) => line(null, guideLabel(m), null, `×${m.missing}`)))
         : para(t("Nothing left.")),
       needs.next?.key === itemKey ? para(t("This is the next one to do."), "muted") : null,
-      fold("members", `${group.title} (${members.length})`, members.filter((m) => !m.done).length > 1, "sheet-members",
+      fold("members", t("{group} · pieces: {n}", { group: group.title, n: members.length }), members.filter((m) => !m.done).length > 1, "sheet-members",
         el("ul", {}, members.map((m) => line(
           `member:${m.key}`, m.entity.secret ? t("Hidden entry") : m.entity.name, left(m),
           needs.next?.key === m.key ? t("Next") : null,

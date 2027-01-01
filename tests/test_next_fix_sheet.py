@@ -35,7 +35,7 @@ def test_a_group_without_deposit_starts_folded(page, site: str) -> None:
     _open(page, site)
     group = _sheet(page, "entry", "check:relics/map-piece").locator(".sheet-group")
     expect(group).not_to_have_attribute("open", "")
-    expect(group.locator("summary").first).to_have_text("Still needed · Kit (1)")
+    expect(group.locator("summary").first).to_have_text("Still needed · Kit · materials: 1")
 
 
 def test_a_deposit_group_starts_open(page, site: str) -> None:
@@ -74,3 +74,10 @@ def test_art_has_a_dark_ground_on_a_light_theme(page, site: str) -> None:
       return getComputedStyle(img).backgroundColor;
     }""")
     assert colour == "rgb(43, 39, 37)"
+
+
+def test_a_recipe_says_what_is_counted(page, site: str) -> None:
+    _open(page, site)
+    sheet = _sheet(page, "entry", "check:relics/map-piece")
+    expect(sheet.locator('[data-ingredient="pelt"] label')).to_have_text("Delivered:of 3")
+    expect(sheet.locator(".sheet-members summary")).to_have_text("Kit · pieces: 2")
