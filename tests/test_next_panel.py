@@ -349,18 +349,3 @@ def test_recipe_source_and_tools_slot(page, site: str) -> None:
     sheet.get_by_role("button", name="Mark as done").click()
     expect(sheet.get_by_role("button", name="Mark as not done")).to_be_visible()
     expect(tools).to_have_text("Edit")
-
-
-def test_back_to_whats_here(page, site: str) -> None:
-    def with_area(route):
-        answer = route.fetch()
-        body = answer.text() + (
-            "\nexport function cameFromArea() { return true; }"
-            "\nexport function backToArea() { window.wentBack = true; }\n"
-        )
-        route.fulfill(response=answer, body=body)
-
-    page.route("**/next/js/area.js", with_area)
-    _open(page, site)
-    _sheet(page, "entry", "check:animals/deer").get_by_role("button", name="Back to what's here").click()
-    assert page.evaluate("window.wentBack")

@@ -5,7 +5,7 @@ import {
 } from "./legacy.js";
 import { el, safeUrl } from "./dom.js";
 import { backToList, cameFromList } from "./list.js";
-import * as area from "./area.js"; // its way back is optional
+import { backToArea, cameFromArea } from "./area.js";
 
 const SHEETS = new Set(["point", "entry", "item"]);
 const NEAREST = 5;
@@ -92,8 +92,8 @@ export function mount(root, ctx) {
   function back() {
     const state = store.get();
     if (cameFromList(state)) return button("back", t("Back to list"), () => backToList(ctx), { class: "link sheet-back" });
-    return area.cameFromArea?.(state)
-      ? button("back", t("Back to what's here"), () => area.backToArea(ctx), { class: "link sheet-back" }) : null;
+    return cameFromArea(state)
+      ? button("back", t("Back to what's here"), () => backToArea(ctx), { class: "link sheet-back" }) : null;
   }
 
   // Filled by the editing front; kept across redraws so what it puts there stays.
