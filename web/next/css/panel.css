@@ -26,3 +26,5 @@ button.sheet-line:hover { background: var(--panel-2); }
 .sheet-note .link { margin-right: 12px; min-height: 24px; }
 .sheet-members, .sheet-uses details { margin-top: 6px; }
 .panel-sheet summary { min-height: 24px; cursor: pointer; }
+/* The game's drawings are white: a light theme needs something dark behind them. */
+.sheet-art { border-radius: var(--radius); background: light-dark(#2b2725, transparent); }

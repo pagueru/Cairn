@@ -98,7 +98,10 @@ export function mount(root, ctx) {
 
   function open(entity) {
     close();
-    ctx.openPanel({ type: TYPES[entity.kind], key: entity.key }, input);
+    if (ctx.openPanel({ type: TYPES[entity.kind], key: entity.key }, input) === false) return;
+    input.value = "";
+    chosen = 0;
+    document.querySelector("#panel .panel-sheet h2")?.focus({ preventScroll: true });
   }
 
   function search() {

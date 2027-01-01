@@ -64,7 +64,37 @@ export function mount(root, ctx) {
       maxNativeZoom: style?.max_zoom ?? def.max_zoom, attribution: style ? style.attribution : def.attribution,
     }).addTo(map);
     baseLayer.bringToBack();
-    if (style?.background) box.style.background = style.background;
+    paperColour(baseLayer, style?.background || def.background);
+  }
+
+  // Where the tiles do not cover the screen, the paper goes on in the colour of its own edge. A
+  // server that taints the canvas leaves the pack's background, or the theme's neutral colour.
+  function paperColour(layer, fallback) {
+    box.style.background = fallback || "var(--panel-2)";
+    const edges = L.latLngBounds(def.tile_bounds || def.bounds);
+    let done = false;
+    const read = ({ tile, coords }) => {
+      const bounds = layer._tileCoordsToBounds(coords);
+      let side = null;
+      if (bounds.getWest() <= edges.getWest()) side = 0;
+      else if (bounds.getEast() >= edges.getEast()) side = 1;
+      if (side === null) return;
+      // A second, CORS-asking copy: the tiles on screen must load whatever the server allows.
+      const copy = new Image();
+      copy.crossOrigin = "anonymous";
+      copy.onload = () => {
+        if (done || layer !== baseLayer) return;
+        const pen = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d");
+        pen.drawImage(copy, side * (copy.naturalWidth - 1), copy.naturalHeight / 2, 1, 1, 0, 0, 1, 1);
+        const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data;
+        if (a < 255) return; // the padding of the pyramid, not paper
+        done = true;
+        box.style.background = `rgb(${r}, ${g}, ${b})`;
+        layer.off("tileload", read);
+      };
+      copy.src = tile.src;
+    };
+    layer.on("tileload", read);
   }
 
   function setMap(id) {

@@ -38,6 +38,12 @@ const loose = (text) => searchEntities(animals, text, fold, extra).map((e) => e.
 assert.deepEqual(loose("pele castor"), ["Castor"]);
 assert.deepEqual(loose("legendary animals"), ["Castor"]);
 assert.deepEqual(loose("lenda castor"), ["Castor"]);
+
+// One word that only a section holds is noise once something is named after it.
+const noisy = [thing("Castor"), thing("A Arte da Conversa")];
+const section = () => ["Gruta dos Castores"];
+assert.deepEqual(searchEntities(noisy, "castor", fold, section).map((e) => e.name), ["Castor"]);
+assert.equal(searchEntities(noisy, "gruta", fold, section).length, 2);
 assert.deepEqual(loose("pele lobo"), []);
 // A hunted entry comes before an item that holds the same word as deep.
 const beaver = [

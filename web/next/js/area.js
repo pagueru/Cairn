@@ -119,7 +119,8 @@ export function mount(root, ctx) {
       pin,
       el("span", { class: "area-name" }, el("span", {}, marker.name), el("span", { class: "muted" }, category.name)),
       el("span", { class: "muted area-side" },
-        !region() && scale ? el("span", {}, km(distance)) : null, el("span", { class: "area-way" }, way)));
+        !region() && scale ? el("span", {}, km(distance)) : null,
+        region() ? null : el("span", { class: "area-way" }, way)));
     });
     if (items.length > LIMIT) {
       const n = items.length - LIMIT;

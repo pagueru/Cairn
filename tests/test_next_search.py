@@ -93,7 +93,7 @@ def test_slash_focuses_enter_opens(page: Page, site: str) -> None:
     page.keyboard.press("Escape")
     expect(box).to_be_focused()
     page.keyboard.type("/")  # typing in a field keeps the character
-    expect(box).to_have_value("old co/")
+    expect(box).to_have_value("/")  # a chosen result leaves the field empty
 
 
 def test_arrows_move_the_choice(page: Page, site: str) -> None:
@@ -245,6 +245,15 @@ def test_rows_say_which_way(page: Page, site: str) -> None:
     look(page, -100, 100)
     panel = here(page)
     expect(panel.locator('[data-key="marker:bones/skull"] .area-way')).to_have_text("E")
+
+
+def test_a_chosen_region_shows_no_direction(page: Page, site: str) -> None:
+    start(page, site)
+    look(page, -300, 700)
+    panel = here(page)
+    panel.get_by_label("Area").select_option(label="West Flats")
+    expect(panel.locator(".row[data-key]").first).to_be_visible()
+    expect(panel.locator(".area-way")).to_have_count(0)
 
 
 def test_map_click_picks_the_region(page: Page, site: str) -> None:
