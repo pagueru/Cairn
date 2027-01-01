@@ -1049,6 +1049,12 @@ def _valid_guide_where(raw: Any, mode: "Mode", where: str) -> dict[str, str] | N
     return {"checklist": checklist_id, "item": item_id}
 
 
+def _save_hash(raw: Any) -> str | None:
+    """A save item code, "0x" and 8 hex digits, as the save's lowercase hash."""
+    found = re.fullmatch(r"0x([0-9a-fA-F]{8})", str(raw))
+    return found[1].lower() if found else None
+
+
 def _valid_guide_ingredients(raw: Any, mode: "Mode", where: str) -> list[dict[str, Any]]:
     """Valid ingredients in file order: bad ones are warned and skipped."""
     if raw is None:
@@ -1082,9 +1088,8 @@ def _valid_guide_ingredients(raw: Any, mode: "Mode", where: str) -> list[dict[st
         if quality:
             entry["quality"] = quality
         if ing.get("save") is not None:
-            item_hash = re.fullmatch(r"0x([0-9a-fA-F]{8})", str(ing.get("save")))
-            if item_hash:
-                entry["save"] = item_hash[1].lower()
+            if item_hash := _save_hash(ing.get("save")):
+                entry["save"] = item_hash
             else:
                 log.warning("%s: ingredient %r: save must be 0x and 8 hex digits; skipped", where, ingredient_id)
         if ing.get("where") is not None:
@@ -1149,6 +1154,11 @@ def _valid_guide_entry(raw: Any, mode: "Mode", where: str) -> dict[str, Any] | N
         text = _guide_text(raw.get(field))
         if text:
             entry[field] = text
+    if raw.get("owned") is not None:
+        if owned := _save_hash(raw.get("owned")):
+            entry["owned"] = owned
+        else:
+            log.warning("%s: owned must be 0x and 8 hex digits; skipped", where)
     sources = _valid_guide_sources(raw.get("sources"), where)
     if sources:
         entry["sources"] = sources
@@ -1158,7 +1168,8 @@ def _valid_guide_entry(raw: Any, mode: "Mode", where: str) -> dict[str, Any] | N
         confirmed = True
     entry["confirmed"] = confirmed
     if not (ingredients or any(f in entry for f in (
-        "unlock", "places", "available", "missable", "how", "effect", "price", "conflict", "sources"
+        "unlock", "places", "available", "missable", "how", "effect", "price", "conflict",
+        "sources", "owned",
     )) or confirmed is False):
         return None
     return entry

@@ -111,3 +111,79 @@ def test_hidden_regions_are_neither_counted_nor_answered(client):
 def test_circle_needs_all_of_its_numbers(client):
     assert client.get(f"{BASE}/lives-here?lat=-10&lng=10").status_code == 422
     assert client.get(f"{BASE}/lives-here?lat=nan&lng=10&radius=3").status_code == 422
+
+
+def test_all_guides_come_in_one_answer_with_groups_as_references(client, root):
+    guide = root / "valley" / "main" / "checklists" / "gear.guide.local.json"
+    doc = {**GUIDE, "groups": [*GUIDE["groups"], {"id": "again", "title": "Again", "items": ["bag", "hat"]}]}
+    guide.write_text(json.dumps(doc))
+    data = client.get(f"{BASE}/guides").json()
+    assert data["items"] == {
+        f"gear/{i}": client.get(f"{BASE}/guides/gear/{i}").json()["entry"] for i in ("bag", "hat")
+    }
+    assert data["groups"] == [
+        {"id": "bags", "checklist": "gear", "title": "Bags", "note": None, "deposit": "post",
+         "items": ["gear/bag"]},
+        {"id": "other", "checklist": "gear", "title": "Other", "note": None, "deposit": None,
+         "items": ["gear/hat"]},
+        {"id": "again", "checklist": "gear", "title": "Again", "note": None, "deposit": None,
+         "items": ["gear/bag", "gear/hat"]},
+    ]
+
+
+def test_a_broken_guide_file_leaves_the_other_lists_in_the_batch(tmp_path, root):
+    checklists = root / "valley" / "main" / "checklists"
+    (checklists / "beasts.guide.local.json").write_text(json.dumps({"items": {"deer": {"how": "Track it."}}}))
+    client = TestClient(create_app(root, tmp_path / "cairn.db"))
+    assert sorted(client.get(f"{BASE}/guides").json()["items"]) == ["beasts/deer", "gear/bag", "gear/hat"]
+    (checklists / "gear.guide.local.json").write_text("{not json")
+    data = client.get(f"{BASE}/guides").json()
+    assert (list(data["items"]), data["groups"]) == (["beasts/deer"], [])
+
+
+def test_a_mode_without_guides_has_an_empty_batch(tmp_path, root):
+    (root / "valley" / "main" / "checklists" / "gear.guide.local.json").unlink()
+    client = TestClient(create_app(root, tmp_path / "cairn.db"))
+    assert client.get(f"{BASE}/guides").json() == {"items": {}, "groups": []}
+
+
+def test_counts_in_a_box_include_its_edges(client):
+    assert counts(client, "?south=-10&west=5&north=-5&east=10") == {"beasts/deer": 1, "beasts/crow": 2}
+
+
+def test_a_box_leaves_hidden_regions_out(client):
+    everything = "south=-100&west=0&north=0&east=100"
+    assert counts(client, f"?{everything}")["beasts/deer"] == 3
+    assert counts(client, f"?{everything}&hide=two")["beasts/deer"] == 2
+
+
+def test_region_and_circle_win_over_a_box(client):
+    box = "south=-90&west=10&north=-90&east=10"
+    assert counts(client, f"?region=north&{box}") == counts(client, "?region=north")
+    assert counts(client, f"?lat=-10&lng=10&radius=1&{box}") == {"beasts/deer": 1}
+
+
+@pytest.mark.parametrize("query", [
+    "south=-10", "south=-10&west=5&north=-5", "south=nan&west=5&north=-5&east=10",
+    "south=-10&west=5&north=inf&east=10", "south=-5&west=5&north=-10&east=10",
+    "south=-10&west=10&north=-5&east=5",
+])
+def test_a_bad_box_is_refused(client, query):
+    r = client.get(f"{BASE}/lives-here?{query}")
+    assert (r.status_code, r.json()["detail"]) == (422, "a box needs south, west, north and east")
+
+
+@pytest.mark.parametrize(("value", "owned"), [
+    ("0x0000000B", "0000000b"), ("0000000b", None), ("0x12", None), (11, None), ([], None),
+])
+def test_a_recipe_says_which_save_item_means_owned(tmp_path, root, caplog, value, owned):
+    guide = root / "valley" / "main" / "checklists" / "gear.guide.local.json"
+    guide.write_text(json.dumps({"items": {"bag": {"how": "Buy it.", "owned": value}, "hat": {"owned": "0x0000000c"}}}))
+    with caplog.at_level("WARNING", logger="cairn"):
+        client = TestClient(create_app(root, tmp_path / "cairn.db"))
+    entry = client.get(f"{BASE}/guides/gear/bag").json()["entry"]
+    assert entry.get("owned") == owned
+    assert client.get(f"{BASE}/guides").json()["items"]["gear/bag"] == entry
+    assert client.get(f"{BASE}/guides/gear/hat").json()["entry"] == {"owned": "0000000c", "confirmed": True}
+    assert any("owned must be" in r.getMessage() for r in caplog.records) is (owned is None)
+    assert client.get(f"{BASE}/progress").json()["done"] == []

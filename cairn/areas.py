@@ -98,6 +98,10 @@ def in_circle(lat: float, lng: float, radius: float) -> Inside:
     return lambda a, b: math.hypot(a - lat, b - lng) <= radius
 
 
+def in_box(south: float, west: float, north: float, east: float) -> Inside:
+    return lambda lat, lng: south <= lat <= north and west <= lng <= east
+
+
 def count(
     entries: Iterable[tuple[str, list[list[float]]]], inside: Inside | None, hidden: list[list[list[float]]]
 ) -> dict[str, int]:

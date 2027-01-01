@@ -861,9 +861,12 @@ def create_app(
     @app.get(base + "/lives-here")
     def lives_here(game_id: str, mode_id: str, region: str | None = None, lat: float | None = None,
                    lng: float | None = None, radius: float | None = None, off: str = "", hide: str = "",
+                   south: float | None = None, west: float | None = None,
+                   north: float | None = None, east: float | None = None,
                    user: User = Depends(current_user)) -> dict:
-        """How many spawn points each entry has in a region or a circle (the whole map without
-        either). `off` lists switched-off mode groups, `hide` the spoiler levels still closed."""
+        """How many spawn points each entry has in a region, a circle or a box (the whole map
+        without any). `off` lists switched-off mode groups, `hide` the spoiler levels still
+        closed."""
         mode = get_mode(game_id, mode_id)
         closed = {level for level in hide.split(",") if level}
         inside = None
@@ -876,10 +879,45 @@ def create_app(
             if any(v is None or not math.isfinite(v) for v in (lat, lng, radius)):
                 raise HTTPException(422, "a circle needs lat, lng and radius")
             inside = areas.in_circle(lat, lng, radius)
+        elif (box := (south, west, north, east)) != (None, None, None, None):
+            if any(v is None or not math.isfinite(v) for v in box) or south > north or west > east:
+                raise HTTPException(422, "a box needs south, west, north and east")
+            inside = areas.in_box(*box)
         hidden = [a["polygon"] for a in mode.spoiler_areas
                   if a["map"] == mode.default_map and a["spoiler"] in closed]
         entries = entry_points(mode, {g for g in off.split(",") if g})[0]
         return {"counts": areas.count(entries, inside, hidden)}
+
+    @app.get(base + "/guides")
+    def all_guides(game_id: str, mode_id: str, user: User = Depends(current_user)) -> dict:
+        """Every item guide of the mode at once; groups only reference their members."""
+        mode = get_mode(game_id, mode_id)
+        items: dict[str, dict] = {}
+        groups: list[dict] = []
+        for checklist in mode.checklists.values():
+            doc = guide_doc(mode, checklist)
+            if not doc:
+                continue
+            # only what the per-item route would serve
+            found = {
+                f"{checklist.id}/{i}": doc["items"][i]
+                for i in checklist.guided if i in doc["items"]
+            }
+            if not found:
+                continue
+            items.update(found)
+            groups += [
+                {
+                    "id": group["id"],
+                    "checklist": checklist.id,
+                    "title": group["title"],
+                    "note": group["note"],
+                    "deposit": group.get("deposit"),
+                    "items": [f"{checklist.id}/{member}" for member in group["items"]],
+                }
+                for group in doc["groups"]
+            ]
+        return {"items": items, "groups": groups}
 
     @app.get(base + "/guides/{checklist_id}/{item_id}")
     def guide(game_id: str, mode_id: str, checklist_id: str, item_id: str,
