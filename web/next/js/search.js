@@ -68,7 +68,7 @@ export function mount(root, ctx) {
   function art(entity, cat) {
     if (entity.icon) return el("img", { class: "icon", src: entity.icon, alt: "" });
     const node = el("span", { class: "search-pin" });
-    if (cat) node.innerHTML = pinSvg(cat, entity.done); // fixed markup and a checked colour, no pack text
+    if (cat) node.innerHTML = pinSvg(cat, entity.done, store.get().view.icons); // escaped URL, no pack text
     return node;
   }
 

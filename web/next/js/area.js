@@ -107,7 +107,7 @@ export function mount(root, ctx) {
       { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km`;
     const rows = items.slice(0, LIMIT).map(({ marker, category, distance, way }) => {
       const pin = el("span", { class: "area-pin" });
-      pin.innerHTML = pinSvg(category, false); // fixed markup and a checked colour, no pack text
+      pin.innerHTML = pinSvg(category, false, view.icons); // fixed markup, checked colour, escaped URL
       return el("button", {
         type: "button", class: "row", "data-key": marker.key, "data-focus": marker.key,
         onclick: (e) => {

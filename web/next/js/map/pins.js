@@ -32,7 +32,9 @@ const OUTLINES = {
   diamond: '<path d="M16 1.5 30.5 16 16 30.5 1.5 16z"',
 };
 
-export function pinSvg(category, done) {
+export function pinSvg(category, done, icons_ = {}) {
+  // The pack's own picture of the category, when it has one, takes the place of the drawing.
+  const image = icons_[`category/${category.id}`]?.replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
   // The string becomes HTML, so only a plain #rrggbb gets in.
   const colour = /^#[0-9a-f]{6}$/i.test(category.colour) ? category.colour : "#808080";
   const shape = pinShape(category);
@@ -44,7 +46,7 @@ export function pinSvg(category, done) {
     ? `${outline} fill="#f4efe6" stroke="#4a5157" stroke-width="2"/>`
       + '<path d="M10.5 16.5l4 4 7.5-8.5" fill="none" stroke="#2c6b46" stroke-width="3.2"/>'
     : `${outline} fill="${colour}" stroke="#14181b" stroke-width="1.8"/>`
-      + `<g transform="translate(${offset} ${offset}) scale(${scale})" fill="none" stroke="${inkOn(colour)}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${art}</g>`;
+      + (image ? `<image href="${image}" x="7" y="7" width="18" height="18"/>` : `<g transform="translate(${offset} ${offset}) scale(${scale})" fill="none" stroke="${inkOn(colour)}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${art}</g>`);
   return `<svg viewBox="-1 -1 34 34" aria-hidden="true">${outline} fill="none" stroke="#fff" stroke-width="4.5"/>${face}</svg>`;
 }
 

@@ -1,0 +1,30 @@
+# ruff: noqa: INP001 (tests/ is not a package)
+"""Browser tests of what /next/ took over from the old page."""
+
+import json
+from pathlib import Path
+
+import pytest
+from next_ui import frontier, open_next, page, site  # noqa: F401
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+
+def _point(page, site: str) -> dict:
+    return page.request.get(f"{site}/api/games/frontier/modes/main").json()["markers"][0]
+
+
+def _sheet(page, site: str) -> "sync_api.Locator":
+    """The sheet of the first point, opened from its row in the search."""
+    page.fill("#search", _point(page, site)["name"])
+    page.locator("#search-results [role=option]").first.click()
+    return page.locator(".panel-sheet")
+
+
+def test_pins_use_the_packs_category_picture(page, site: str, frontier: Path) -> None:
+    game = frontier / "frontier"
+    (game / "assets" / "bone.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+    (game / "main" / "icons.local.json").write_text(json.dumps({"category/bones": "bone.svg"}))
+    open_next(page, site)
+    expect(page.locator(".filters-pin image[href*='bone.svg']")).to_have_count(1)
