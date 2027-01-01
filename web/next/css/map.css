@@ -34,3 +34,10 @@
   #map-tools { left: 8px; gap: 6px; max-width: calc(100% - 16px); }
   #map-tools .btn { padding-inline: 8px; font-size: var(--sm); }
 }
+
+/* Keyboard focus on a pin: a dark ring between two light ones reads on paper and on any colour. */
+#map .leaflet-marker-pane > :focus-visible {
+  outline: 3px solid #14181b; outline-offset: 1px; border-radius: 50%;
+  box-shadow: 0 0 0 6px #fff; z-index: 10000 !important;
+}
+#map-area.has-species #map .leaflet-marker-pane > :focus-visible { opacity: 1; }

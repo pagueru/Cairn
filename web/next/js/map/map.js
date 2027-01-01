@@ -2,7 +2,7 @@
 import { el, notify } from "../dom.js";
 import { t, ICONS, ICON_DOT } from "../legacy.js";
 import { readPref } from "../prefs.js";
-import { clusterPins, completable, pinSvg, setIcons } from "./pins.js";
+import { clusterPins, completable, pinSvg, pointToward, setIcons } from "./pins.js";
 import { createSpecies } from "./species.js";
 
 const PIN = 28;
@@ -30,7 +30,9 @@ export function mount(root, ctx) {
   let tinted = null; // the regions being picked from
   let areaPolygons = null;
   let areaRenderer = null;
-  const drawn = new Map(); // key -> { marker, sig }
+  const drawn = new Map(); // key -> { marker, sig, act }
+  let stop = null; // key of the pin that Tab reaches
+  let opened = null; // key of the pin whose sheet the keyboard opened
   const visited = new Set(); // jumped to by "nearest" since the last drag
   const moveListeners = new Set();
   const clickListeners = new Set();
@@ -100,6 +102,7 @@ export function mount(root, ctx) {
   function setMap(id) {
     const next = store.get().view.maps.find((m) => m.id === id);
     if (!next || next.id === def?.id) return;
+    const held = heldPin();
     if (map) map.remove();
     drawn.clear();
     areaRenderer = null; // it belonged to the removed map
@@ -136,6 +139,7 @@ export function mount(root, ctx) {
     drawArea();
     drawTints();
     draw();
+    settle(held);
     species.onMap(map);
   }
 
@@ -173,18 +177,94 @@ export function mount(root, ctx) {
     map.setView(bounds.getCenter(), Math.min(zoom, map.getMaxZoom()));
   }
 
-  function place(key, sig, at, make) {
+  // Keyboard: the pins on screen are one Tab stop, and the arrows move among them.
+  const pinNode = (key) => drawn.get(key)?.marker.getElement();
+  const pinKey = (node) => node?.closest?.(".leaflet-marker-pane > [data-key]")?.dataset.key;
+
+  function onScreen() {
+    const size = map.getSize();
+    return [...drawn].flatMap(([key, { marker }]) => {
+      const { x, y } = map.latLngToContainerPoint(marker.getLatLng());
+      return x >= 0 && y >= 0 && x <= size.x && y <= size.y ? [{ key, x, y }] : [];
+    });
+  }
+
+  function closestKey(points, at) {
+    const to = map.latLngToContainerPoint(at);
+    const far = (p) => (p.x - to.x) ** 2 + (p.y - to.y) ** 2;
+    return points.reduce((best, p) => (!best || far(p) < far(best) ? p : best), null)?.key ?? null;
+  }
+
+  function setStop(key) {
+    pinNode(stop)?.setAttribute("tabindex", "-1");
+    stop = key;
+    pinNode(stop)?.setAttribute("tabindex", "0");
+  }
+
+  function focusPin(key) {
+    setStop(key);
+    pinNode(key).focus({ preventScroll: true });
+  }
+
+  // The focused pin, noted before a redraw may take it away.
+  function heldPin() {
+    const key = box.contains(document.activeElement) ? pinKey(document.activeElement) : null;
+    return key && drawn.has(key) ? { key, at: drawn.get(key).marker.getLatLng() } : null;
+  }
+
+  // After a redraw: one visible pin stays reachable by Tab, and a held focus is not lost.
+  function settle(held) {
+    const visible = onScreen();
+    const keys = new Set(visible.map((p) => p.key));
+    const wanted = (held ? [held.key] : [stop, selectedKey()]).find((k) => keys.has(k));
+    const next = wanted ?? closestKey(visible, held?.at ?? map.getCenter());
+    setStop(next);
+    if (!held) return;
+    if (held.key === next && document.activeElement === pinNode(next)) return;
+    if (next) focusPin(next); else box.focus({ preventScroll: true });
+  }
+
+  // A screen reader may focus a pin that was not the Tab stop.
+  box.addEventListener("focusin", (e) => { if (drawn.has(pinKey(e.target))) setStop(pinKey(e.target)); });
+  box.addEventListener("keydown", (e) => {
+    const key = pinKey(e.target);
+    if (!key || !drawn.has(key) || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "Escape") {
+      box.focus({ preventScroll: true });
+    } else if (e.key === "Enter" || e.key === " ") {
+      if (!e.repeat) drawn.get(key).act(true);
+    } else if (e.key.startsWith("Arrow")) {
+      const from = map.latLngToContainerPoint(drawn.get(key).marker.getLatLng());
+      const to = pointToward(onScreen(), from, e.key);
+      if (to) focusPin(to.key);
+    } else return;
+    e.preventDefault(); // no page scroll, and Escape does not also close the sheet
+    e.stopPropagation();
+  });
+  // The mouse leaves the focus where it always did: on the map, never on a pin.
+  box.addEventListener("mousedown", (e) => {
+    if (!pinKey(e.target)) return;
+    e.preventDefault();
+    opened = null;
+  });
+
+  function place(key, sig, at, label, act, make) {
     const old = drawn.get(key);
     if (old?.sig === sig) return;
     if (old) pins.removeLayer(old.marker);
-    const marker = make(at);
+    const marker = make(at).on("click", () => act());
     pins.addLayer(marker);
-    drawn.set(key, { marker, sig });
-    marker.getElement().dataset.key = key;
+    drawn.set(key, { marker, sig, act });
+    const node = marker.getElement();
+    node.dataset.key = key;
+    node.setAttribute("role", "button");
+    node.setAttribute("aria-label", label);
+    node.setAttribute("tabindex", "-1");
   }
 
   function draw() {
     if (!map) return;
+    const held = heldPin();
     const zoom = map.getZoom();
     const selected = selectedKey();
     const near = map.getBounds().pad(0.5);
@@ -205,11 +285,11 @@ export function mount(root, ctx) {
         if (!near.contains(at)) continue;
         const members = group.members.map((p) => p.marker);
         want.add(group.key);
-        place(group.key, `${zoom}|${members.length}|${members.map((m) => m.key)}`, at, () => L.marker(at, {
-          icon: clusterIcon(members.length), keyboard: false,
-        })
-          .bindTooltip(() => countByCategory(members), { direction: "top", offset: [0, -14] })
-          .on("click", () => zoomInto(members)));
+        place(group.key, `${zoom}|${members.length}|${members.map((m) => m.key)}`, at,
+          t("{n} points", { n: members.length }), () => zoomInto(members), () => L.marker(at, {
+            icon: clusterIcon(members.length), keyboard: false, autoPanOnFocus: false,
+          })
+            .bindTooltip(() => countByCategory(members), { direction: "top", offset: [0, -14] }));
         continue;
       }
       const { marker } = group.members[0];
@@ -218,12 +298,18 @@ export function mount(root, ctx) {
       if (!picked && !near.contains(at)) continue;
       const cat = category(marker.category);
       want.add(marker.key);
-      place(marker.key, `${marker.done}|${picked}|${marker.name}|${at}`, at, () => L.marker(at, {
-        icon: pinIcon(marker, cat, picked), keyboard: false, riseOnHover: true, zIndexOffset: picked ? 1000 : 0,
-      })
-        .bindTooltip(() => el("div", {}, el("div", {}, marker.name), el("div", { class: "muted" }, cat.name)),
-          { direction: "top", offset: [0, -12] })
-        .on("click", () => ctx.openPanel({ type: "point", key: marker.key })));
+      const open = (byKeyboard) => {
+        if (ctx.openPanel({ type: "point", key: marker.key }) === false || !byKeyboard) return;
+        opened = marker.key;
+        document.querySelector("#panel .panel-sheet h2")?.focus({ preventScroll: true });
+      };
+      place(marker.key, `${marker.done}|${picked}|${marker.name}|${at}`, at, `${marker.name}, ${cat.name}`, open,
+        () => L.marker(at, {
+          icon: pinIcon(marker, cat, picked), keyboard: false, autoPanOnFocus: false,
+          riseOnHover: true, zIndexOffset: picked ? 1000 : 0,
+        })
+          .bindTooltip(() => el("div", {}, el("div", {}, marker.name), el("div", { class: "muted" }, cat.name)),
+            { direction: "top", offset: [0, -12] }));
     }
     for (const [key, { marker }] of drawn) {
       if (!want.has(key)) {
@@ -231,6 +317,22 @@ export function mount(root, ctx) {
         drawn.delete(key);
       }
     }
+    settle(held);
+  }
+
+  // A sheet opened from a pin gives the focus back to it, or to the pin now closest to it.
+  function backToPin() {
+    const key = opened;
+    opened = null;
+    const active = document.activeElement;
+    if (active !== document.body && !document.querySelector("#panel").contains(active)) return;
+    requestAnimationFrame(() => { // after the map has its new width
+      const marker = store.get().view.markers.find((m) => m.key === key);
+      if (!marker || marker.map !== def.id || store.get().screen !== "map") return;
+      const visible = onScreen();
+      const next = visible.some((p) => p.key === key) ? key : closestKey(visible, [marker.lat, marker.lng]);
+      if (next) focusPin(next); else box.focus({ preventScroll: true });
+    });
   }
 
   // Opens a marker's sheet and centres on it; the sheet first, so the map has its final width.
@@ -355,6 +457,8 @@ export function mount(root, ctx) {
       if (!map.getBounds().contains([marker.lat, marker.lng])) map.panTo([marker.lat, marker.lng]);
     });
   });
+
+  store.subscribe(["panel"], () => { if (opened && !store.get().panel) backToPin(); });
 
   species.restore();
 }

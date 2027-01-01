@@ -64,3 +64,22 @@ export function clusterPins(points, { cell = 54, min = 3 } = {}) {
     ? [{ key: `cell:${id}`, x: mean(members, "x"), y: mean(members, "y"), members }]
     : members.map((p) => ({ key: p.key, x: p.x, y: p.y, members: [p] }))));
 }
+
+const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+// The point an arrow key goes to from `from`: the closest within 45 degrees of the arrow, else the
+// one that way that strays least. Screen coordinates; null when nothing lies that way.
+export function pointToward(points, from, arrow) {
+  if (!Object.hasOwn(ARROWS, arrow)) return null;
+  const [ux, uy] = ARROWS[arrow];
+  let best = null;
+  let bestScore = Infinity;
+  for (const point of points) {
+    const along = (point.x - from.x) * ux + (point.y - from.y) * uy;
+    if (along <= 0) continue;
+    const across = Math.abs((point.x - from.x) * uy - (point.y - from.y) * ux);
+    const score = across <= along ? Math.hypot(along, across) : 1e9 + along + 2 * across;
+    if (score < bestScore) [best, bestScore] = [point, score];
+  }
+  return best;
+}
