@@ -1,9 +1,22 @@
 # ruff: noqa: INP001, F811 (tests/ is not a package; fixtures are imported)
 """Browser tests of the final fixes to the sheet, search, area and map in /next/."""
 
+import json
+from pathlib import Path
+
 import pytest
 from next_ui import frontier, page, site  # noqa: F401
-from test_next_panel import INVENTORY, _open, _sheet, extras  # noqa: F401
+from test_next_panel import INVENTORY, _open, _server, _sheet, _until, extras  # noqa: F401
+
+
+
+@pytest.fixture(autouse=True)
+def pinned_deer(extras, frontier: Path) -> None:
+    animals = frontier / "frontier" / "main" / "checklists" / "animals.yaml"
+    data = json.loads(animals.read_text())
+    data["sections"][0]["items"].append({"id": "bear", "name": "Bear", "implies": ["marker:bones/rib"]})  # no hunting spots
+    animals.write_text(json.dumps(data))
+
 
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
@@ -100,8 +113,24 @@ def test_an_animal_says_each_quantity_once(page, site: str) -> None:
     expect(have.filter(has_text="Antler")).to_have_text("AntlerSatchel: 2 · Trapper: 35")
 
 
-def test_search_tells_a_map_point_from_a_list_entry(page, site: str) -> None:
+def test_one_place_is_said_once_under_a_material(page, site: str) -> None:
+    _open(page, site)
+    row = _sheet(page, "entry", "check:relics/map-piece").locator('[data-ingredient="pelt"]')
+    expect(row.locator("div > .muted").last).to_have_text("Trapper")
+
+
+def test_a_creature_listed_and_pinned_is_one_search_result(page, site: str) -> None:
     _open(page, site)
     page.locator("#search").fill("rib")
-    expect(page.locator("#search-results [role=option] .search-name .muted").first).to_have_text(
-        "Bones · map point")
+    options = page.locator("#search-results [role=option]")
+    expect(options).to_have_count(1)
+    expect(options.locator(".search-name > span").first).to_have_text("Bear")
+    page.locator("#search").press("Enter")
+    sheet = page.locator(".panel-sheet")
+    expect(sheet.locator("h2")).to_have_text("Bear")
+    page.evaluate("testCtx.provide('focusMarker', key => { window.pin = key })")
+    sheet.get_by_role("button", name="Show on the map").click()
+    assert page.evaluate("window.pin") == "marker:bones/rib"
+    _sheet(page, "point", "marker:bones/rib")  # the pin keeps its own sheet and mark
+    sheet.get_by_role("button", name="Mark as done").click()
+    _until(page, lambda: _server(page, site)["done"] == ["marker:bones/rib"])

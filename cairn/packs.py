@@ -179,6 +179,7 @@ class ChecklistItem:
         return {
             "id": self.id, "key": self.key, "name": self.name, "spoiler": self.spoiler,
             "notes": self.notes, "links": self.links, "steam": self.steam, "save": self.save, "secret": self.secret,
+            "implies": self.implies,
             "needs": {"count": self.needs[1], "of": len(self.needs[0])} if self.needs else None,
         }
 

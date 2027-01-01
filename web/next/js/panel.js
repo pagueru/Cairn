@@ -73,6 +73,7 @@ export function mount(root, ctx) {
     if (!entity || entity.secret) return null;
     if (markerKey) return () => ctx.focusMarker(markerKey);
     if (entity.located) return () => ctx.showSpecies(refOf(entity));
+    if (entity.point) return () => ctx.focusMarker(entity.point);
     const { found, view } = store.get();
     const open = entity.markers.find((key) => !found.has(view.markers.find((m) => m.key === key)?.doneKey));
     const key = open ?? entity.markers[0];
@@ -227,7 +228,7 @@ export function mount(root, ctx) {
             saved ? t("From your save: {count}", { count: saved }) : null,
           ].filter(Boolean).join(" · ")),
           ing.save && inventory?.imported
-            ? el("span", { class: "muted" }, placesOf(ing.save) || t("Not in your inventory")) : null),
+            ? el("span", { class: "muted" }, placesBeside(ing.save, have) || t("Not in your inventory")) : null),
         // A box is ticked; a count says out of how many.
         el("label", {}, qty === 1
           ? [control, t("Delivered")] : [`${t("Delivered")}:`, control, t("of {total}", { total: qty })]),

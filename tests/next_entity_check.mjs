@@ -30,6 +30,20 @@ const PACK = {
     list("animals", [item("animals", "deer", { name: "Deer" })]),
   ],
 };
+// An entry that implies one pin is the creature pinned there; both keep their own mark.
+{
+  const pin = (implies, extra = {}) => createEntities({
+    view: visiblePack({ ...PACK, markers: [marker("camps", "bear", extra)], checklists: [list("animals", implies.map((i, n) => item("animals", `a${n}`, { implies: i })))] },
+      { reveal: "c1", found: new Set(), hideLater: true }),
+  });
+  const one = pin([["marker:camps/bear"]]);
+  assert.equal(one.get("check:animals/a0").point, "marker:camps/bear");
+  assert.equal(one.get("marker:camps/bear").entry, one.get("check:animals/a0"));
+  assert.equal(pin([["marker:camps/bear"], ["marker:camps/bear"]]).get("marker:camps/bear").entry, undefined);
+  assert.equal(pin([["marker:camps/bear", "check:animals/x"]]).get("marker:camps/bear").entry, undefined);
+  assert.equal(pin([["marker:camps/bear"]], { spoiler: "c2" }).get("check:animals/a0").point, undefined);
+}
+
 const ing = (id, qty, extra = {}) => ({ id, name: id, qty, ...extra });
 const deer = { checklist: "animals", item: "deer" };
 const GUIDES = {

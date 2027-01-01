@@ -15,6 +15,7 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
   const byKey = new Map(); // every key that opens a sheet, aliases included
   const byRef = new Map(); // "<list>/<item>" -> entry entity
   const inSave = new Set(); // refs the pack ties to the save
+  const implying = []; // entries that imply exactly one map point
   const things = [];
   const lists = new Map(view.checklists.map((list) => [list.id, list]));
   // A closed entry reaches the view without a key, so a missing one in such a list may be closed.
@@ -61,10 +62,13 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
           continue;
         }
         const guide = recipes[ref] ?? null;
-        byRef.set(ref, add(item.key, item.key, {
+        const entity = add(item.key, item.key, {
           ...fields, ...fromData(item), guide, located: located.has(id), icon: view.icons?.[ref] ?? null,
           owned: Boolean(guide?.owned) && qtyHeld(guide.owned) > 0,
-        }));
+        });
+        byRef.set(ref, entity);
+        const [implied, ...others] = item.implies ?? [];
+        if (implied?.startsWith("marker:") && !others.length) implying.push([entity, implied]);
       }
     }
   }
@@ -85,6 +89,15 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
     }
     entity.markers.push(marker.key);
     byKey.set(marker.key, entity);
+  }
+
+  // An entry that alone implies a point is what is pinned there. Each keeps its own mark.
+  const impliedBy = countBy(implying.map(([, key]) => key));
+  for (const [entity, key] of implying) {
+    const pin = byKey.get(key);
+    if (impliedBy.get(key) !== 1 || pin?.kind !== "marker") continue;
+    entity.point = key;
+    pin.entry = entity;
   }
 
   // Bag rows, one per item code (the same code can sit in two of the save's groups).

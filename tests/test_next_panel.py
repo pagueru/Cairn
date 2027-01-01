@@ -332,7 +332,7 @@ def test_when_tells_the_two_notices_apart(page, site: str) -> None:
 def test_places_sets_and_done_uses(page, site: str) -> None:
     _open(page, site)
     row = _sheet(page, "entry", "check:relics/map-piece").locator('[data-ingredient="pelt"]')
-    expect(row).to_contain_text("Trapper: 2")
+    expect(row).to_contain_text("Trapper")
     sheet = _sheet(page, "entry", "check:relics/old-coin")
     expect(sheet.locator(".sheet-uses")).to_contain_text("Winter")
     page.evaluate("testCtx.markDone('check:relics/lost-ring', true)")

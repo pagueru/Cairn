@@ -59,5 +59,6 @@ export function searchEntities(entities, text, fold, extra = () => []) {
   const hunted = ({ entity }) => Number(entity.kind === "entry" && Boolean(entity.located));
   hits.sort((a, b) => a.best - b.best || hunted(b) - hunted(a) || KINDS[a.entity.kind] - KINDS[b.entity.kind]
     || a.entity.name.localeCompare(b.entity.name));
-  return Object.assign(hits.slice(0, LIMIT).map((hit) => hit.entity), { total: hits.length });
+  const found = [...new Set(hits.map((hit) => hit.entity.entry ?? hit.entity))]; // a pin goes to its entry
+  return Object.assign(found.slice(0, LIMIT), { total: found.length });
 }
