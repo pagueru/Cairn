@@ -5,6 +5,7 @@ import { t } from "../legacy.js";
 const KEYS = ["screen", "view", "inventory", "inventoryError", "guides", "guidesError", "notes", "sources", "summary"];
 
 export function mount(root, ctx) {
+  if (!ctx.store.get().view.inventory) return; // no save of this game can fill it
   ctx.addScreen({ id: "bag", label: t("Bag"), order: 3 });
   let chosen = null; // group id; null is everything
   let useful = false;

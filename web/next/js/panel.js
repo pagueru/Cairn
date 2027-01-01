@@ -178,7 +178,7 @@ export function mount(root, ctx) {
           "aria-label": `${t("Delivered")}: ${ing.name}`, onchange: (e) => {
             const count = Math.min(qty, Math.max(saved, Math.trunc(Number(e.target.value)) || 0));
             e.target.value = count;
-            set(count);
+            set(count > saved ? count : 0); // what the save shows is not a mark by hand
           },
         });
       const where = ing.where ? entityOf(`${ing.where.checklist}/${ing.where.item}`) : null;

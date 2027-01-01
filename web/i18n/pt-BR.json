@@ -377,7 +377,6 @@
   "All items": "Todos os itens",
   "Useful for something missing": "Serve para algo que falta",
   "Everything in the bag": "Tudo na mochila",
-  "Could not load the inventory.": "Não foi possível carregar o inventário.",
   "missing": "falta",
   "marked by the save": "marcado pelo save",
   "marked by Steam": "marcado pela Steam",
@@ -419,7 +418,6 @@
   "Points": "Pontos",
   "Heat map": "Mapa de calor",
   "Nothing left here.": "Nada falta aqui.",
-  "What is left is in regions not open yet.": "O que falta está em regiões ainda não abertas.",
   "What changed": "O que mudou",
   "What changed on {date}": "O que mudou em {date}",
   "1 entry done that day": "1 item feito nesse dia",
@@ -446,5 +444,6 @@
   "Your items could not be loaded": "Não foi possível carregar seus itens",
   "Update save": "Atualizar save",
   "Nothing here is useful for something missing. Switch to All items.": "Nada aqui serve para algo que falta. Troque para Todos os itens.",
-  "{n} more not on the map yet": "Mais {n} ainda fora do mapa"
+  "{n} more not on the map yet": "Mais {n} ainda fora do mapa",
+  "What is left is not on the map yet.": "O que falta ainda não está no mapa."
 }

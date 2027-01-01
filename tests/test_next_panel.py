@@ -272,7 +272,7 @@ def test_delivered_count_stays_in_range_and_rolls_back(page, site: str) -> None:
     field.fill("0")
     field.press("Enter")
     expect(field).to_have_value("2")
-    _until(page, lambda: _server(page, site)["delivered"] == {"check:relics/map-piece": {"pelt": 2}})
+    _until(page, lambda: _server(page, site)["delivered"] == {})  # the two the save shows are not a mark by hand
     page.route("**/modes/main/settings", lambda r: r.abort())
     field.fill("3")
     field.press("Enter")

@@ -213,8 +213,9 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
     return Object.entries(places).reduce((sum, [place, n]) => (deposits.has(place) ? sum : sum + n), 0);
   };
 
-  // Ingredients still lacking: the larger of what was marked by hand and what the save holds, as
-  // in web/guide.js. The open recipes of a deposit group share what is there, in the group's order.
+  // Ingredients still lacking. In a deposit, what was marked by hand is the same pelts the save
+  // shows there, so the larger counts (as in web/guide.js), and the group's open recipes share them
+  // in order. Elsewhere, what was handed over has left the bag, so both count.
   const missing = (itemKey) => {
     const ref = refOf(itemKey);
     const entity = byRef.get(ref);
@@ -229,7 +230,8 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
         const used = taken.get(save) ?? 0;
         const saved = save ? Math.min(qty, Math.max(0, held(save, itemKey) - used)) : 0;
         if (save) taken.set(save, used + saved);
-        const have = Math.max(saved, Math.min(qty, delivered[`check:${member}`]?.[id] ?? 0));
+        const given = Math.min(qty, delivered[`check:${member}`]?.[id] ?? 0);
+        const have = group?.deposit ? Math.max(saved, given) : Math.min(qty, saved + given);
         return have < qty ? [{ ...ingredient, have, missing: qty - have }] : [];
       });
       if (member === ref) break;

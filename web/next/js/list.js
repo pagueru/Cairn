@@ -112,10 +112,11 @@ export function mount(root, ctx) {
         }
       },
     }, "×");
-    // The sidebar counts closed regions too, so an empty list may still have something left.
+    // The sidebar also counts what has no pin here: in a closed region, or not placed yet.
     const { done, total } = completable(category) ? serverCount(state.summary, category) : { done: 0, total: 0 };
-    const empty = (state.onlyMissing ? total - done : total) > 0
-      ? t("What is left is in regions not open yet.") : t("Nothing left here.");
+    const placed = view.markers.filter((m) => m.category === category.id).length;
+    const empty = !list && total > placed && (state.onlyMissing ? total - done : total) > 0
+      ? t("What is left is not on the map yet.") : t("Nothing left here.");
     section.replaceChildren(
       el("div", { class: "list-head" }, el("h2", {}, category.name), close),
       ...(body.length ? body : [el("p", { class: "muted" }, empty)]),

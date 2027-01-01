@@ -20,7 +20,7 @@ export function mount(root, ctx) {
   ctx.provide("openCollection", (id) => {
     const all = goals(ctx.store.get());
     // A category owned by a list is that list.
-    const goal = all.find((g) => g.id === `list:${id}` || g.id === `cat:${id}`) ?? all.find((g) => g.category?.id === id);
+    const goal = all.find((g) => g.id === id || g.id === `list:${id}` || g.id === `cat:${id}`) ?? all.find((g) => g.category?.id === id);
     if (goal) {
       chosen = goal.id;
       writePref(KEY, chosen);

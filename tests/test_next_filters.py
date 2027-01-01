@@ -93,7 +93,7 @@ def test_empty_list_says_what_is_left_is_closed(page: Page, site: str) -> None:
     expect(_count(page, "bones")).to_have_text("1")
     _name(page, "bones").click()
     panel = page.locator("#panel")
-    expect(panel).to_contain_text("What is left is in regions not open yet.")
+    expect(panel).to_contain_text("What is left is not on the map yet.")
     expect(panel).not_to_contain_text("Nothing left here.")
 
 

@@ -45,6 +45,7 @@ export function visiblePack(pack, { reveal, found, hideLater }) {
     name: pack.name,
     spoilerLabel: pack.spoilers?.label,
     languages: pack.languages || [],
+    inventory: Boolean(pack.inventory),
     icons: pack.icons || {},
     sources: pack.sources,
     levels,
