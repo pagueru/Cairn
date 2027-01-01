@@ -41,7 +41,7 @@ function noAreas() {
 let countsKey = ""; // what state.counts was fetched for
 let whereNotice = ""; // says which entry the limit turned off
 // "What lives here": open panel, its mode, the chosen area and the counts inside it.
-const lives = { open: false, mode: "region", area: null, counts: null, note: "", panel: null, shape: null, tints: null, radius: 0 };
+const lives = { open: false, mode: "region", area: null, counts: null, note: "", panel: null, shape: null, tints: null, radius: 0, query: "" };
 
 let map = null;
 let baseLayer = null;
@@ -2214,6 +2214,7 @@ function dropArea() {
 
 function closeLives() {
   lives.open = false;
+  lives.query = "";
   if (lives.panel) lives.panel.remove();
   lives.panel = null;
   dropArea();
@@ -2328,37 +2329,16 @@ function livesRow({ list, item }, count, pelt) {
     rec && rec.within ? el("button", { type: "button", class: "link lives-all", onclick: () => showAllPoints(item.key) }, t("All points")) : null);
 }
 
-// Turns on a type's entries in the area, as many as the limit still allows: the ones whose
-// pelt is missing first, then those with more points. None already on is turned off for it.
-function selectLivesType(rows, pelts) {
-  const waiting = rows.filter(([row]) => !state.where.some((r) => r.key === row.item.key));
-  const wanted = ([row]) => (pelts[`${row.list.id}/${row.item.id}`] ? 0 : 1);
-  const order = [...waiting].sort((a, b) => wanted(a) - wanted(b) || b[1] - a[1]);
-  const fitting = order.slice(0, Math.max(0, WHERE_LIMIT - state.where.length));
-  const within = areaShape();
-  for (const [row] of fitting) turnOnWhere(row.list, row.item, { within });
-  const left = order.length - fitting.length;
-  whereNotice = left ? t("The map shows {n} at once: {left} were left off.", { n: WHERE_LIMIT, left }) : "";
-  renderWhereBlock();
-  renderLives();
-}
-
-function livesTypeHead(group, rows, pelts) {
+function livesTypeHead(group, rows) {
   const on = rows.filter(([row]) => state.where.some((r) => r.key === row.item.key));
-  const action = (id, label, run) => el("button", {
-    type: "button", class: "link", "data-lives-action": `${group.id}:${id}`, "aria-label": `${label}: ${group.name}`,
-    onclick: () => {
-      run();
-      const same = lives.panel.querySelector(`[data-lives-action^="${CSS.escape(group.id)}:"]`);
-      if (same) same.focus({ preventScroll: true });
-    },
-  }, label);
   return el("div", { class: "lives-type-head" }, el("h3", {}, group.name),
-    on.length < rows.length ? action("all", t("Select all"), () => selectLivesType(rows, pelts)) : null,
-    on.length ? action("none", t("Clear"), () => {
-      for (const [row] of on) turnOffWhere(row.item.key);
-      renderLives();
-    }) : null);
+    on.length ? el("button", {
+      type: "button", class: "link", "aria-label": `${t("Clear")}: ${group.name}`,
+      onclick: () => {
+        for (const [row] of on) turnOffWhere(row.item.key);
+        renderLives();
+      },
+    }, t("Clear")) : null);
 }
 
 function renderLives() {
@@ -2401,6 +2381,19 @@ function renderLives() {
     const choices = livesTypeChoices();
     const filters = el("div", { class: "lives-types", role: "group", "aria-label": t("Types shown") });
     body.append(filters);
+    const wanted = fold(lives.query).trim();
+    body.append(el("input", {
+      type: "search", class: "lives-search", value: lives.query, placeholder: t("Search what lives here"),
+      "aria-label": t("Search what lives here"), autocomplete: "off",
+      oninput: (e) => {
+        lives.query = e.target.value;
+        const at = e.target.selectionStart;
+        renderLives();
+        const box = lives.panel.querySelector(".lives-search");
+        box.focus({ preventScroll: true });
+        box.setSelectionRange(at, at);
+      },
+    }));
     const pelts = peltNeeds();
     let shown = 0;
     for (const group of groups) {
@@ -2418,12 +2411,14 @@ function renderLives() {
           if (next) next.focus({ preventScroll: true });
         },
       }, group.name, el("span", { class: "count" }, String(rows.length))));
-      if (!on || !rows.length) continue;
-      shown += rows.length;
-      body.append(livesTypeHead(group, rows, pelts),
-        ...rows.map(([row, count]) => livesRow(row, count, pelts[`${row.list.id}/${row.item.id}`])));
+      // A search looks in every type, shown or not.
+      const found = wanted ? rows.filter(([row]) => fold(row.item.name).includes(wanted)) : rows;
+      if (!(on || wanted) || !found.length) continue;
+      shown += found.length;
+      body.append(livesTypeHead(group, rows),
+        ...found.map(([row, count]) => livesRow(row, count, pelts[`${row.list.id}/${row.item.id}`])));
     }
-    if (!shown) body.append(el("p", { class: "hint" }, t("Nothing of the chosen types here.")));
+    if (!shown) body.append(el("p", { class: "hint" }, wanted ? t("Nothing with that name here.") : t("Nothing of the chosen types here.")));
   }
   panel.replaceChildren(
     el("header", {}, el("h2", {}, title),
