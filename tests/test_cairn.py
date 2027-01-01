@@ -680,6 +680,13 @@ def test_next_now_js_checks_pass():
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_next_search_js_checks_pass():
+    script = Path(__file__).resolve().parent / "next_search_check.mjs"
+    done = subprocess.run(["node", str(script)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_themes_js_checks_pass():
     script = Path(__file__).resolve().parent / "themes_check.mjs"
     done = subprocess.run(["node", str(script)], capture_output=True, text=True)

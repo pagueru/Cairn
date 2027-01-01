@@ -449,5 +449,18 @@
   "Edit points": "Editar pontos",
   "Editing: click the map to add a point": "Editando: clique no mapa para adicionar um ponto",
   "Add a point": "Adicionar ponto",
-  "Edit point": "Editar ponto"
+  "Edit point": "Editar ponto",
+  "Search animals, items, missions or places": "Buscar animais, itens, missões ou lugares",
+  "Search results": "Resultados da busca",
+  "you have {n}": "você tem {n}",
+  "What's here": "O que tem aqui",
+  "What's on the screen": "O que está na tela",
+  "Follows the part of the map on the screen": "Acompanha o pedaço do mapa na tela",
+  "The chosen region": "Região escolhida",
+  "Left to find ({n})": "Falta achar ({n})",
+  "And {n} more. Zoom in on the map.": "E mais {n}. Aproxime o mapa.",
+  "Nothing left to find here. Zoom out or choose another region.": "Nada falta aqui. Afaste o mapa ou escolha outra região.",
+  "Needed for {name}": "Falta para {name}",
+  "and {n} more": "e mais {n}",
+  "on the map": "no mapa"
 }
