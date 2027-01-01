@@ -54,3 +54,27 @@ def test_species_picker(located: Path, page, site: str) -> None:
     expect(field).to_have_count(0)
     expect(button).to_be_focused()
     expect(button).to_have_attribute("aria-expanded", "false")
+
+
+def test_groups_collapse_and_are_remembered(page, site: str) -> None:
+    _open(page, site)
+    section = page.locator("#filters .filters-group").first
+    title = section.locator("h3 button")
+    rows = section.locator(".filters-row")
+    expect(title).to_have_attribute("aria-expanded", "true")
+    expect(rows.first).to_be_visible()
+    layers = section.locator(".filters-switch").evaluate_all("(n) => n.map((b) => b.ariaChecked)")
+    title.focus()
+    page.keyboard.press("Enter")
+    expect(title).to_have_attribute("aria-expanded", "false")
+    expect(title).to_be_focused()
+    expect(rows.first).to_be_hidden()
+    assert section.locator(".filters-switch").evaluate_all("(n) => n.map((b) => b.ariaChecked)") == layers
+    expect(section.locator(".filters-on")).to_contain_text("ligado")
+    section.locator("[data-group]").click()  # "Ocultar" still switches the pins, collapsed or not
+    expect(section.locator(".filters-on")).to_have_count(0)
+    page.reload()
+    page.wait_for_selector('html[data-ready="true"]')
+    expect(title).to_have_attribute("aria-expanded", "false")
+    title.click()
+    expect(rows.first).to_be_visible()

@@ -3,8 +3,14 @@ import { el } from "./dom.js";
 import { t, fold, ICONS, ICON_DOT, whereAreas, whereDotCount, whereGroups, whereGroupShown, whereHidden } from "./legacy.js";
 import { mount as mountList, serverCount } from "./list.js";
 import { completable, pinSvg, setIcons } from "./map/pins.js";
-import { loadPrefs } from "./prefs.js";
+import { loadPrefs, readPref, writePref } from "./prefs.js";
 import { matchesNames } from "./search-data.js";
+
+const COLLAPSED_KEY = "cairn:next:collapsed-groups"; // { "<game>/<mode>": [group names] }
+
+function allCollapsed() {
+  try { return JSON.parse(readPref(COLLAPSED_KEY) || "{}") || {}; } catch (_) { return {}; }
+}
 
 // What the row says: what is left, or the total, closed regions included.
 function quantity({ view, summary, onlyMissing }, category) {
@@ -55,6 +61,14 @@ export function mount(root, ctx) {
     for (const id of ids) if (on) layers.add(id); else layers.delete(id);
     store.set({ layers });
   };
+
+  // Folding a group only tidies the sidebar: the map draws the same.
+  const collapsed = new Set(allCollapsed()[store.get().ref] ?? []);
+  function toggleGroup(name) {
+    if (!collapsed.delete(name)) collapsed.add(name);
+    writePref(COLLAPSED_KEY, JSON.stringify({ ...allCollapsed(), [store.get().ref]: [...collapsed] }));
+    draw();
+  }
 
   // What the map draws of it: modes switched off and closed regions are left out.
   function spots(record) {
@@ -217,15 +231,23 @@ export function mount(root, ctx) {
     const rank = ([, categories]) => (categories.some(completable) ? 0 : 1);
     return [...groups].sort((a, b) => rank(a) - rank(b)).map(([name, categories]) => {
       const ids = categories.map((c) => c.id);
-      const any = ids.some((id) => state.layers.has(id));
-      return el("section", {},
+      const on = ids.filter((id) => state.layers.has(id)).length;
+      const any = on > 0;
+      const open = !collapsed.has(name ?? "");
+      const list = `filters-group-${ids[0]}`;
+      return el("section", { class: "filters-group" },
         el("div", { class: "filters-head" },
-          el("h3", {}, name),
+          el("h3", {}, el("button", {
+            type: "button", class: "filters-title", "data-focus": `fold:${name}`, "aria-expanded": String(open),
+            "aria-controls": list, onclick: () => toggleGroup(name ?? ""),
+          }, name)),
+          !open && any ? el("span", { class: "filters-on muted" },
+            t(on === 1 ? "{n} category on" : "{n} categories on", { n: on })) : null,
           el("button", {
             type: "button", class: "link", "data-group": name ?? "", "data-focus": `all:${name}`,
             onclick: () => setLayers(ids, !any),
           }, any ? t("Hide") : t("Show"))),
-        el("ul", {}, categories.map((c) => categoryRow(c, state))));
+        el("ul", { id: list, hidden: !open }, categories.map((c) => categoryRow(c, state))));
     });
   }
 
