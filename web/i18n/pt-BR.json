@@ -418,5 +418,21 @@
   "{n} points": "{n} pontos",
   "Points": "Pontos",
   "Heat map": "Mapa de calor",
-  "Nothing left here.": "Nada falta aqui."
+  "Nothing left here.": "Nada falta aqui.",
+  "What changed": "O que mudou",
+  "What changed on {date}": "O que mudou em {date}",
+  "1 entry done that day": "1 item feito nesse dia",
+  "{count} entries done that day": "{count} itens feitos nesse dia",
+  "See the history": "Ver o histórico",
+  "Couldn't load the history.": "Não foi possível carregar o histórico.",
+  "Missing {name}": "Falta {name}",
+  "See all": "Ver tudo",
+  "Ready to make": "Já dá para fazer",
+  "There is material for each one, but not for all of them together": "Há material para cada uma, mas não para todas juntas",
+  "One material short": "Falta um material",
+  "The next hunt that pays off": "A próxima caçada que rende",
+  "Almost done": "Quase completo",
+  "The collections closest to the end": "As coleções mais perto do fim",
+  "Towards 100%": "Para os 100%",
+  "{done} of {total} requirements done. These are the furthest along.": "{done} de {total} requisitos prontos. Estes são os mais adiantados."
 }

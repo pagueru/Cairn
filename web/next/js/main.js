@@ -14,6 +14,8 @@ import { mount as mountSettings } from "./settings.js";
 import { createStore } from "./store.js";
 import { mount as mountBag } from "./views/bag.js";
 import { mount as mountCollection } from "./views/collection.js";
+import { mount as mountHistory } from "./views/history.js";
+import { mount as mountNow } from "./views/now.js";
 import { visiblePack } from "./visible.js";
 
 const SCREEN_KEY = "cairn:next:screen";
@@ -28,6 +30,8 @@ const fronts = [
   ["#screen-bag", mountBag],
   ["#panel", mountPanel],
   ["#filters", mountFilters],
+  ["#screen-now", mountNow],
+  ["#screen-history", mountHistory],
 ];
 
 const STEAM_ART = "https://cdn.cloudflare.steamstatic.com/steam/apps";
