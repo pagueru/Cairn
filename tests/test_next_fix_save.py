@@ -1,6 +1,7 @@
 # ruff: noqa: INP001, F811 (tests/ is not a package; fixtures are imported)
 """Browser tests of what /next/ says when a request cannot reach the server."""
 
+import json
 import socket
 import threading
 import time
@@ -124,3 +125,20 @@ def test_a_restore_with_an_expired_login_says_so_inside_the_dialog(page, site: s
     dialog = page.locator("#settings-dialog")
     expect(dialog.locator("#connection")).to_contain_text("Your login has expired")
     expect(dialog).to_contain_text("Restore failed")
+
+
+@pytest.mark.parametrize(
+    ("counts", "text"),
+    [({"pelt": 1}, "Updated 1 delivered count."), ({"pelt": 1, "hide": 2}, "Updated 2 delivered counts.")],
+)
+def test_a_restore_that_only_raises_deliveries_says_so(page, site: str, counts: dict, text: str) -> None:
+    backup = {"cairn_backup": 1, "done": [], "settings": [
+        {"game": "frontier", "mode": "main", "key": "delivered", "value": json.dumps({"check:relics/map-piece": counts})}]}
+    file = {"name": "b.json", "mimeType": "application/json", "buffer": json.dumps(backup).encode()}
+    open_next(page, site)
+    page.get_by_role("button", name="Settings").click()
+    dialog = page.locator("#settings-dialog")
+    page.locator("[accept*=json]").set_input_files(files=[file])
+    expect(dialog).to_contain_text(text)
+    page.locator("[accept*=json]").set_input_files(files=[file])
+    expect(dialog).to_contain_text("Nothing new")

@@ -2869,7 +2869,7 @@ def test_backup_round_trip_and_restore_only_adds(tmp_path):
     dst.put(stardew + "/progress", json={"item": "check:fish/tuna", "done": True})
     r = dst.post("/api/backup", content=json.dumps(backup))
     assert r.status_code == 200, r.text
-    assert r.json()["added"] == {"done": 2, "dismissed": 0, "settings": 1, "notes": 1}
+    assert r.json()["added"] == {"done": 2, "dismissed": 0, "settings": 1, "notes": 1, "delivered": 0}
     done = set(dst.get(stardew + "/progress").json()["done"])
     assert done == {"check:fish/pufferfish", "check:fish/anchovy", "check:fish/tuna"}  # nothing removed
     assert dst.get(stardew + "/progress").json()["notes"] == {"check:fish/pufferfish": "Ocean, sunny summer afternoons"}

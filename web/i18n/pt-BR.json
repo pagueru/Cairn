@@ -99,6 +99,8 @@
   "Restored {n} done entry across your games ({already} were already done).": "Restaurada {n} entrada feita nos seus jogos ({already} já estavam feitas).",
   "Restored {n} done entries across your games ({already} were already done).": "Restauradas {n} entradas feitas nos seus jogos ({already} já estavam feitas).",
   "Nothing new: all {n} done entries in the backup are already done here.": "Nada novo: todas as {n} entradas feitas no backup já estão feitas aqui.",
+  "Updated {n} delivered count.": "{n} entrega atualizada.",
+  "Updated {n} delivered counts.": "{n} entregas atualizadas.",
   "Restore failed: {error}": "A restauração falhou: {error}",
   "No games installed": "Nenhum jogo instalado",
   "Reset all progress for {mode}?": "Zerar todo o progresso de {mode}?",

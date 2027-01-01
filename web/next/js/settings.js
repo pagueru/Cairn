@@ -140,7 +140,9 @@ export function mount(root, ctx) {
         say(backupNote, n ? (n === 1
           ? t("Restored {n} done entry across your games ({already} were already done).", { n, already })
           : t("Restored {n} done entries across your games ({already} were already done).", { n, already }))
-          : t("Nothing new: all {n} done entries in the backup are already done here.", { n: r.in_file }));
+          : !r.added.delivered ? t("Nothing new: all {n} done entries in the backup are already done here.", { n: r.in_file })
+          : r.added.delivered === 1 ? t("Updated {n} delivered count.", { n: 1 })
+          : t("Updated {n} delivered counts.", { n: r.added.delivered }));
       } catch (err) {
         say(backupNote, t("Restore failed: {error}", { error: tMessage(err.message) }), true);
       }
