@@ -89,8 +89,8 @@ function progressChart(state, entries) {
   const head = el("div", { class: "chart-head" },
     el("h3", {}, t("{done} of {total} done", { done: times.length + undated, total: scope.total })), select);
   const explain = undated ? el("p", { class: "muted" }, undated === 1
-    ? t("{n} of them has no date: it counts other entries.", { n: undated })
-    : t("{n} of them have no date: they count other entries.", { n: undated })) : null;
+    ? t("{n} of them has no date: it ticks itself once enough other entries are done.", { n: undated })
+    : t("{n} of them have no date: they tick themselves once enough other entries are done.", { n: undated })) : null;
   if (times.length < 2) {
     return el("div", { class: "chart" }, head, explain,
       el("p", { class: "muted" }, times.length ? t("One entry done so far: the chart starts with the second.") : t("Nothing done here yet.")));

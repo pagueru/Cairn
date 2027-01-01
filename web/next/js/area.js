@@ -55,7 +55,7 @@ export function mount(root, ctx) {
   const select = el("select", {
     id: "area-choice",
     onfocus: () => { choosing = true; draw(); },
-    onchange: () => { regionId = select.value; choosing = Boolean(regionId); draw(); },
+    onchange: () => choose(select.value),
   });
   const choice = el("div", { class: "area-choice" },
     el("label", { class: "muted", for: "area-choice" }, t("Area")), select);
@@ -73,6 +73,15 @@ export function mount(root, ctx) {
         type: "button", class: "close", "aria-label": t("Close"), title: t("Close"), onclick: () => ctx.closePanel(),
       }, "×")),
     choice, tabs, search, body); // in the panel only while open, so its heading never doubles another
+
+  // The map moves when a region is picked, and only then: afterwards it is the reader's again.
+  function choose(id) {
+    const moved = id !== regionId;
+    regionId = id;
+    choosing = Boolean(id);
+    draw();
+    if (moved && region()) ctx.map.frame(region().polygons);
+  }
 
   function polygons() {
     if (region()) return region().polygons;
@@ -289,9 +298,7 @@ export function mount(root, ctx) {
     // While a point is being placed or moved, the click is the editor's.
     if (!isOpen() || !(choosing || regionId) || document.querySelector("#map.editing")) return;
     const hit = whereRegionAt([at.lat, at.lng], regions());
-    if (!hit) return;
-    regionId = hit.id;
-    draw();
+    if (hit) choose(hit.id);
   });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || !isOpen() || document.querySelector("dialog[open]")) return;

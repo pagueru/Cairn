@@ -215,7 +215,7 @@ def test_useful_filter_applies_to_everything(crafted: Path, site: str, page: Pag
 def test_unknown_items_are_counted(crafted: Path, site: str, page: Page) -> None:
     _serve_inventory(page, crafted)
     _open(page, site, "Bag")
-    page.wait_for_selector("#screen-bag :text('Items without a known name: 1')")
+    page.wait_for_selector("#screen-bag :text('Your save also has items the map cannot name yet: 1')")
 
 
 def test_bag_without_a_save_explains(crafted: Path, site: str, page: Page) -> None:
@@ -351,7 +351,7 @@ def test_history_explains_the_entries_without_a_date(crafted: Path, site: str, p
     page.click("#screen-now button:text-is('See the history')")
     history = page.locator("#screen-history")
     expect(history.locator(".chart-head h3")).to_contain_text("3 of")
-    expect(history).to_contain_text("1 of them has no date: it counts other entries.")
+    expect(history).to_contain_text("1 of them has no date: it ticks itself once enough other entries are done.")
 
 
 @pytest.fixture

@@ -137,8 +137,8 @@ export function mount(root, ctx) {
 
   function drawMain(goal, state) {
     const sections = sectionsOf(goal, state.view);
-    const withIcons = sections.some((s) => s.items?.some((i) => i.icon));
     const shown = (item) => filter === "all" || Boolean(item.done) === (filter === "done");
+    const withIcons = sections.some((s) => s.items?.some((i) => i.icon && shown(i)));
     const body = sections.map((section) => {
       if (section.hidden) return closed(section);
       const items = section.items.filter(shown);
@@ -168,6 +168,7 @@ export function mount(root, ctx) {
           type: "button", "data-filter": id, "aria-pressed": String(filter === id),
           onclick: () => { filter = id; render(); },
         }, t(label))))),
+      ...(goal.list?.manual ? [el("p", { class: "muted" }, t("The save file doesn't mark this list: tick it by hand."))] : []),
       ...body,
       ...(body.length ? [] : [el("p", { class: "muted" }, t("Nothing here with this filter. Try All."))]));
   }

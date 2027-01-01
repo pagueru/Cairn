@@ -1,5 +1,5 @@
 // Settings: the gear in the header and its dialog.
-import { askSignIn } from "./api.js";
+import { askSignIn, send } from "./api.js";
 import { el, safeUrl } from "./dom.js";
 import { t, THEMES, THEME_KEY, savedTheme, tMessage } from "./legacy.js";
 import { dialog, tickedList } from "./save.js";
@@ -114,7 +114,7 @@ export function mount(root, ctx) {
   } }, t("Sync now"));
   const steamRow = el("div", { class: "actions" }, steamInput, link);
   const steamOwn = el("p", { class: "muted" }, t("Syncing achievements for your account."));
-  const steamUnset = el("p", { class: "muted" }, t("Steam sync is not set up on the server. Set STEAM_API_KEY in its environment."));
+  const steamUnset = el("p", { class: "muted" }, t("Steam sync is not turned on for this server. Whoever runs it can turn it on."));
   const steamControls = el("div", {}, steamRow, steamOwn, el("div", { class: "actions" }, sync), steamLast, steamTicked, steamNote);
   const steam = section("Steam", steamUnset, steamControls);
 
@@ -129,7 +129,7 @@ export function mount(root, ctx) {
       if (!file) return;
       say(backupNote, t("Restoring…"));
       try {
-        const res = await fetch("/api/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: file });
+        const res = await send("/api/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: file });
         if (res.status === 401) askSignIn();
         if (res.status === 401) throw new Error(t("Please sign in."));
         const r = await res.json();
@@ -140,7 +140,9 @@ export function mount(root, ctx) {
         say(backupNote, n ? (n === 1
           ? t("Restored {n} done entry across your games ({already} were already done).", { n, already })
           : t("Restored {n} done entries across your games ({already} were already done).", { n, already }))
-          : t("Nothing new: all {n} done entries in the backup are already done here.", { n: r.in_file }));
+          : !r.added.delivered ? t("Nothing new: all {n} done entries in the backup are already done here.", { n: r.in_file })
+          : r.added.delivered === 1 ? t("Updated {n} delivered count.", { n: 1 })
+          : t("Updated {n} delivered counts.", { n: r.added.delivered }));
       } catch (err) {
         say(backupNote, t("Restore failed: {error}", { error: tMessage(err.message) }), true);
       }

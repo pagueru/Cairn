@@ -215,4 +215,10 @@ assert.equal(tMessage("Save"), "Save");
 setInterface("not an object");
 assert.equal(tMessage("Save"), "Save");
 
+// A credit is translated by its link; name and licence stay unless the catalogue has them.
+const credits = { sources: [{ name: "Wiki (missions)", url: "https://example.org/w", licence: "CC BY-SA" }] };
+localise(credits, { "source:https://example.org/w": { name: "Wiki (missões)" } });
+assert.equal(credits.sources[0].name, "Wiki (missões)");
+assert.equal(credits.sources[0].licence, "CC BY-SA");
+
 console.log("i18n checks passed");

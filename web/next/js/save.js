@@ -1,5 +1,5 @@
 // The save file: its state in the header, the panel behind it, and a save dropped on the page.
-import { askSignIn } from "./api.js";
+import { askSignIn, send } from "./api.js";
 import { el } from "./dom.js";
 import { t, tMessage } from "./legacy.js";
 
@@ -145,7 +145,7 @@ export function mount(root, ctx) {
     render();
     try {
       const tz = new Date().getTimezoneOffset();
-      const res = await fetch(`${ctx.modeUrl()}/sync/save?name=${encodeURIComponent(chosen.name)}&tz=${tz}`, {
+      const res = await send(`${ctx.modeUrl()}/sync/save?name=${encodeURIComponent(chosen.name)}&tz=${tz}`, {
         method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Save-Name": chosen.name }, body: chosen,
       });
       if (res.status === 401) askSignIn();

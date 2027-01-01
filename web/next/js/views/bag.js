@@ -3,6 +3,9 @@ import { el } from "../dom.js";
 import { fold, t } from "../legacy.js";
 import { matchesNames } from "../search-data.js";
 
+// A money row's quantity is in cents.
+const dollars = (cents, language) => new Intl.NumberFormat(language || "en", { style: "currency", currency: "USD" }).format(cents / 100);
+
 const KEYS = ["screen", "view", "inventory", "inventoryError", "guides", "guidesError", "notes", "sources", "summary"];
 
 export function mount(root, ctx) {
@@ -69,17 +72,21 @@ export function mount(root, ctx) {
     unknown.hidden = chosen !== null || !unknown.textContent;
   }
 
-  function row(item) {
+  function row(item, group, language) {
     const entity = ctx.entities.get(`item:${item.id}`);
     const name = ctx.localText(item.name);
     const type = entity?.kind === "entry" ? "entry" : entity?.kind === "marker" ? "point" : "item";
-    const node = el("li", {}, el("button", {
+    const about = item.about ? el("span", { class: "bag-about", id: `bag-about-${item.id}-${group}`, role: "tooltip" },
+      ctx.localText(item.about)) : null;
+    const button = el("button", {
       type: "button", class: "bag-row", "data-id": item.id,
       onclick: (e) => ctx.openPanel({ type, key: entity?.key ?? `item:${item.id}` }, e.currentTarget),
     },
     item.icon ? el("img", { class: "icon", src: item.icon, alt: "", loading: "lazy" }) : el("span", { class: "icon" }),
     el("span", { class: "bag-name" }, name),
-    el("b", {}, item.qty > 1 ? `×${item.qty}` : "")));
+    el("b", {}, item.money ? dollars(item.qty, language) : item.qty > 1 ? `×${item.qty}` : ""));
+    if (about) button.setAttribute("aria-describedby", about.id);
+    const node = el("li", {}, button, about);
     const names = [name, item.name?.en, entity?.name, entity?.english];
     return { node, name, names, useful: Boolean(entity?.uses.some((use) => !use.done)) };
   }
@@ -87,7 +94,7 @@ export function mount(root, ctx) {
   function build({ inventory, language }) {
     sections = inventory.groups.map((group) => {
       const name = ctx.localText(group.name);
-      const rows = group.rows.map(row).sort((a, b) => a.name.localeCompare(b.name, language || undefined));
+      const rows = group.rows.map((item) => row(item, group.id, language)).sort((a, b) => a.name.localeCompare(b.name, language || undefined));
       const count = el("span", { class: "muted" });
       const goalCount = el("span", { class: "muted" });
       const heading = el("h3", {}, name, " ", count);
@@ -101,7 +108,7 @@ export function mount(root, ctx) {
     nav.replaceChildren(everything, ...sections.map((s) => s.goal));
     list.replaceChildren(...sections.map((s) => s.node));
     unknown.textContent = inventory.unknown
-      ? t("Items without a known name: {count}", { count: inventory.unknown }) : "";
+      ? t("Your save also has items the map cannot name yet: {count}", { count: inventory.unknown }) : "";
   }
 
   function render() {
