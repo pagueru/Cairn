@@ -335,3 +335,18 @@ def test_a_click_on_a_dot_stays_off_the_map(page: Page, site: str) -> None:
     page.locator("path.species-dot").click()
     assert page.evaluate("() => testCtx.store.get().panel.key") == "check:animals/a1"
     assert page.evaluate("() => window.clicks") == 0
+
+
+def test_a_group_with_fill_colours_its_dots(page: Page, site: str) -> None:
+    groups = [
+        {"id": "ring", "name": "Ring", "fill": False, "points": [[10, 10]]},
+        {"id": "solid", "name": "Solid", "fill": True, "points": [[-10, -10]]},
+    ]
+    page.route("**/locations/animals/a0", lambda r: r.fulfill(
+        json={**r.fetch().json(), "points": [], "groups": groups}))
+    start(page, site)
+    front(page, "ctx.showSpecies('animals/a0')")
+    dots = page.locator("path.species-dot")
+    expect(dots).to_have_count(2)
+    colour = dots.first.get_attribute("stroke")
+    assert sorted(dots.nth(i).get_attribute("fill") for i in range(2)) == sorted(["#fff", colour])
