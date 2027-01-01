@@ -230,6 +230,7 @@ export function mount(root, ctx) {
     const key = pinKey(e.target);
     if (!key || !drawn.has(key) || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === "Escape") {
+      if (box.classList.contains("editing")) return; // Escape is the editor's: it cancels a move
       box.focus({ preventScroll: true });
     } else if (e.key === "Enter" || e.key === " ") {
       if (!e.repeat) drawn.get(key).act(true);

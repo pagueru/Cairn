@@ -128,3 +128,12 @@ def test_the_focus_ring_shows(page: Page, site: str) -> None:
     expect(ring).to_have_css("opacity", "1")
     expect(page.locator("path.species-dot[tabindex]")).to_have_count(0)
     page.screenshot(path="/private/tmp/claude-501/s/073618747381/scratchpad/keys/focus.png")
+
+
+def test_escape_on_the_pin_of_a_move_cancels_it(page: Page, site: str, monkeypatch) -> None:
+    start(page, site)
+    focus_pin(page, "towns/dustwater")
+    page.evaluate("() => document.querySelector('#map').classList.add('editing')")
+    page.evaluate("() => document.addEventListener('keydown', (e) => { window.reached = e.key; })")
+    page.keyboard.press("Escape")
+    assert page.evaluate("window.reached") == "Escape"
