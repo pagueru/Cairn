@@ -6,10 +6,10 @@ import json
 from typing import TYPE_CHECKING
 
 import pytest
-from next_ui import frontier, page, site  # noqa: F401
+from next_ui import page, site  # noqa: F401
 from playwright.sync_api import expect
 
-from test_next_map import front, start
+from test_next_map import base_frontier, front, frontier, start  # noqa: F401
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -58,3 +58,13 @@ def test_picking_a_region_frames_it_once(page: Page, regions: None, site: str) -
     page.get_by_label("Area").select_option("")
     page.wait_for_timeout(600)
     assert centre(page) == pytest.approx(moved, abs=1)
+
+
+def test_species_dots_read_and_leave_the_pins_on_top(page: Page, site: str) -> None:
+    start(page, site)
+    front(page, "ctx.showSpecies('animals/a0')")
+    dot = page.locator("path.species-dot").first
+    expect(dot).to_have_attribute("stroke-width", "2.5")
+    expect(page.locator("#map .leaflet-species-pane")).to_have_css("z-index", "590")
+    svg = page.locator("#map .leaflet-species-pane svg")
+    assert "drop-shadow" in svg.evaluate("(n) => getComputedStyle(n).filter")

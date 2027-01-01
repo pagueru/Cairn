@@ -158,6 +158,7 @@ export function createSpecies(ctx, root, host) {
         dots.addLayer(ring);
       }
       const url = imageFor(rec);
+      const close = map.getZoom() >= map.getMaxZoom() - 2;
       // A species limited to an area, or shown as its picture, is never summed into the heat map.
       if (!url && !rec.within && store.get().speciesMode === "heat") continue;
       for (const { point, group } of whereDots(rec, hidden, regions)) {
@@ -168,7 +169,7 @@ export function createSpecies(ctx, root, host) {
             fillOpacity: 0.85, image: picture(url), bubblingMouseEvents: false,
           })
           : L.circleMarker(whereLatLng(point), {
-            renderer, radius: 5, weight: 2, color: rec.colour, fillColor: fill || "#fff",
+            renderer, radius: close ? 8 : 6, weight: 2.5, color: rec.colour, fillColor: fill || "#fff",
             fillOpacity: 0.9, className: "species-dot", bubblingMouseEvents: false,
           }), rec, point, group);
       }
@@ -177,8 +178,8 @@ export function createSpecies(ctx, root, host) {
   }
 
   function onMap(map) {
-    // Above the faded pins. SVG, as a canvas pane would swallow the clicks meant for them.
-    map.createPane("species").style.zIndex = 620;
+    // Under the pins, so a dot never covers one. SVG, as a canvas pane would swallow their clicks.
+    map.createPane("species").style.zIndex = 590;
     renderer = L.svg({ pane: "species", padding: 0.5 });
     dots.clearLayers(); // what is left belongs to the removed map
     // Under the pins, so the canvas never takes their clicks.

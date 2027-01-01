@@ -12,6 +12,8 @@
 }
 /* Species on: the pins step back so the dots read. */
 #map-area.has-species :is(.leaflet-marker-pane > .pin:not(.selected), .leaflet-marker-pane > .cluster) { opacity: 0.4; }
+/* A dark rim round the dots, whatever their colour: one filter for the layer, however many. */
+#map .leaflet-species-pane svg { filter: drop-shadow(0 0 1px #14181b) drop-shadow(0 0 1px #14181b); }
 .where-heat { position: absolute; top: 0; left: 0; pointer-events: none; }
 
 /* Leaflet's own controls in the theme's colours. */
