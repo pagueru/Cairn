@@ -1,0 +1,207 @@
+// One thing, one sheet: joins a list entry, its map points, its recipe and its bag row.
+// When a join is not certain, the things stay apart.
+
+const plain = (value) => (typeof value === "string" ? value : value?.en ?? Object.values(value ?? {})[0] ?? "");
+const refOf = (key) => String(key).replace(/^check:/, "");
+const doneLast = (a, b) => a.done - b.done;
+
+function countBy(values) {
+  const out = new Map();
+  for (const value of values) out.set(value, (out.get(value) ?? 0) + 1);
+  return out;
+}
+
+export function createEntities({ view, guides, inventory, notes, sources, needs, text = plain }) {
+  const byKey = new Map(); // every key that opens a sheet, aliases included
+  const byRef = new Map(); // "<list>/<item>" -> entry entity
+  const things = [];
+  const lists = new Map(view.checklists.map((list) => [list.id, list]));
+  // A closed entry reaches the view without a key, so a missing one in such a list may be closed.
+  const hasClosed = new Set(view.checklists
+    .filter((list) => list.sections.some((s) => s.hidden || s.items.some((i) => i.hidden)))
+    .map((list) => list.id));
+  const categories = new Map(view.categories.map((category) => [category.id, category]));
+  const recipes = guides?.items ?? {};
+  const groupOf = new Map();
+  for (const group of guides?.groups ?? []) for (const ref of group.items) groupOf.set(ref, group);
+  const deposits = new Set((guides?.groups ?? []).map((g) => g.deposit).filter(Boolean));
+  const holdings = inventory?.holdings ?? {};
+  const qtyHeld = (hash) => Object.values(holdings[hash] ?? {}).reduce((sum, n) => sum + n, 0);
+
+  const add = (key, ref, fields) => {
+    const need = needs?.[ref];
+    const entity = {
+      key, name: null, english: null, kind: "entry", group: "", done: false, secret: false, owned: false,
+      icon: null, notes: "", links: [], note: notes?.[ref] ?? null, source: sources?.[ref] ?? null,
+      need: need ? { have: need.have, want: need.want, met: need.have >= need.want } : null,
+      markers: [], located: false, item: null, guide: null, uses: [], ...fields,
+    };
+    things.push(entity);
+    byKey.set(key, entity);
+    return entity;
+  };
+  const fromData = (data) => ({
+    name: data.name, english: data.en?.name ?? data.name, notes: data.notes ?? "", links: data.links ?? [],
+  });
+
+  // List entries.
+  for (const list of view.checklists) {
+    const located = new Set(list.located ?? []);
+    for (const section of list.sections) {
+      if (section.hidden) continue;
+      for (const item of section.items) {
+        if (item.hidden) continue;
+        const ref = item.key.slice("check:".length);
+        const id = ref.slice(list.id.length + 1);
+        const fields = { group: list.name, done: Boolean(item.done) };
+        if (item.secret && !item.done) {
+          byRef.set(ref, add(item.key, item.key, { ...fields, secret: true, note: null }));
+          continue;
+        }
+        const guide = recipes[ref] ?? null;
+        byRef.set(ref, add(item.key, item.key, {
+          ...fields, ...fromData(item), guide, located: located.has(id), icon: view.icons?.[ref] ?? null,
+          owned: Boolean(guide?.owned) && qtyHeld(guide.owned) > 0,
+        }));
+      }
+    }
+  }
+
+  // Map points: a point with an owning entry is part of it.
+  for (const marker of view.markers) {
+    let entity = byKey.get(marker.doneKey);
+    if (!entity) {
+      const owner = categories.get(marker.category)?.list;
+      if (owner && marker.doneKey !== marker.key && hasClosed.has(owner)) continue;
+      entity = add(marker.key, marker.doneKey, {
+        ...fromData(marker), kind: "marker", group: categories.get(marker.category)?.name ?? marker.category,
+        done: Boolean(marker.done),
+      });
+    }
+    entity.markers.push(marker.key);
+    byKey.set(marker.key, entity);
+  }
+
+  // Bag rows, one per item code (the same code can sit in two of the save's groups).
+  const rows = new Map();
+  for (const group of inventory?.groups ?? []) {
+    for (const row of group.rows) {
+      const seen = rows.get(row.id);
+      if (seen) seen.row = { ...seen.row, qty: seen.row.qty + row.qty };
+      else rows.set(row.id, { row, group: text(group.name) });
+    }
+  }
+  const joined = new Map(); // item code -> entry entity
+  const join = (entity, id) => {
+    const { row } = rows.get(id);
+    entity.item = row;
+    entity.icon ??= row.icon ?? null;
+    if (entity.guide) entity.owned = true;
+    joined.set(id, entity);
+    byKey.set(`item:${id}`, entity);
+  };
+
+  const owners = countBy(Object.values(recipes).map((guide) => guide.owned).filter(Boolean));
+  for (const [ref, entity] of byRef) {
+    const id = entity.guide?.owned;
+    if (id && rows.has(id) && owners.get(id) === 1) join(entity, id);
+  }
+
+  // The lists a row is spent on: a row used by a list is its material, not one of its entries.
+  const spentOn = new Map();
+  const spend = (id, ref) => {
+    if (!spentOn.has(id)) spentOn.set(id, new Set());
+    spentOn.get(id).add(String(ref).split("/")[0]);
+  };
+  for (const [id, { row }] of rows) for (const use of row.uses ?? []) if (use.entry) spend(id, use.entry);
+  for (const [ref, guide] of Object.entries(recipes)) {
+    for (const ingredient of guide.ingredients ?? []) if (ingredient.save) spend(ingredient.save, ref);
+  }
+
+  const fold = (name) => String(name ?? "").trim().toLowerCase();
+  const entryNames = countBy([...byRef.values()].map((entity) => fold(entity.name)));
+  const rowNames = countBy([...rows.values()].map(({ row }) => fold(text(row.name))));
+  const rowByName = new Map([...rows].map(([id, { row }]) => [fold(text(row.name)), id]));
+  for (const [ref, entity] of byRef) {
+    const name = fold(entity.name);
+    if (!name || entity.item || entity.guide?.owned) continue;
+    if (entryNames.get(name) !== 1 || rowNames.get(name) !== 1) continue;
+    const id = rowByName.get(name);
+    if (!joined.has(id) && !spentOn.get(id)?.has(ref.split("/")[0])) join(entity, id);
+  }
+
+  for (const [id, { row, group }] of rows) {
+    if (joined.has(id)) continue;
+    const name = text(row.name);
+    add(`item:${id}`, `item:${id}`, {
+      kind: "item", name, english: typeof row.name === "string" ? row.name : row.name?.en ?? name,
+      group, owned: row.qty > 0, icon: row.icon ?? null, item: row,
+    });
+  }
+
+  // "Used in": recipes first (by hunting place and by item code), then what the bag row says.
+  const byPlace = new Map(); // "<list>/<item>" -> recipe ref -> quantity
+  const byCode = new Map(); // item code -> recipe ref -> quantity
+  const tally = (index, id, ref, qty) => {
+    if (!index.has(id)) index.set(id, new Map());
+    index.get(id).set(ref, (index.get(id).get(ref) ?? 0) + qty);
+  };
+  for (const [ref, guide] of Object.entries(recipes)) {
+    const maker = byRef.get(ref);
+    if (!maker || maker.secret) continue;
+    for (const { where, save, qty = 1 } of guide.ingredients ?? []) {
+      if (where) tally(byPlace, `${where.checklist}/${where.item}`, ref, qty);
+      if (save) tally(byCode, save, ref, qty);
+    }
+  }
+  const recipeUse = (ref, qty) => {
+    const maker = byRef.get(ref);
+    return {
+      key: maker.key, name: maker.name, maker: groupOf.get(ref)?.title ?? maker.group, qty, done: maker.done,
+    };
+  };
+  const addUses = (entity, ref, row) => {
+    if (entity.secret) return;
+    const found = new Map(byPlace.get(ref));
+    for (const [recipe, qty] of byCode.get(row?.id) ?? []) found.set(recipe, qty);
+    const uses = [...found].map(([recipe, qty]) => recipeUse(recipe, qty));
+    for (const use of row?.uses ?? []) {
+      const target = use.entry ? byRef.get(use.entry) : null;
+      if (target?.secret || found.has(use.entry)) continue;
+      if (use.entry && !target && (hasClosed.has(use.entry.split("/")[0]) || !lists.has(use.entry.split("/")[0]))) continue;
+      if (target) found.set(use.entry, use.qty);
+      uses.push({
+        key: target?.key ?? null, name: text(use.name), maker: use.by ? text(use.by) : null,
+        qty: use.qty, done: Boolean(target?.done),
+      });
+    }
+    entity.uses = uses.sort(doneLast);
+  };
+  for (const entity of things) {
+    addUses(entity, entity.kind === "entry" ? refOf(entity.key) : null, entity.item);
+  }
+
+  // What the save holds that can go into this recipe.
+  const held = (hash, itemKey) => {
+    const places = holdings[hash] ?? {};
+    const deposit = groupOf.get(refOf(itemKey))?.deposit;
+    if (deposit) return places[deposit] ?? 0;
+    return Object.entries(places).reduce((sum, [place, n]) => (deposits.has(place) ? sum : sum + n), 0);
+  };
+
+  // Ingredients the save does not cover; hand-marked deliveries are not known here.
+  const missing = (itemKey) => {
+    const entity = byRef.get(refOf(itemKey));
+    if (!entity?.guide || entity.done) return [];
+    const taken = new Map();
+    return (entity.guide.ingredients ?? []).flatMap((ingredient) => {
+      const { save, qty = 1 } = ingredient;
+      const used = taken.get(save) ?? 0;
+      const have = save ? Math.min(qty, Math.max(0, held(save, itemKey) - used)) : 0;
+      if (save) taken.set(save, used + have);
+      return have < qty ? [{ ...ingredient, have, missing: qty - have }] : [];
+    });
+  };
+
+  return { get: (key) => byKey.get(key) ?? null, all: () => [...things], held, missing };
+}
