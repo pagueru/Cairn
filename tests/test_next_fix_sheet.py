@@ -3,7 +3,7 @@
 
 import pytest
 from next_ui import frontier, page, site  # noqa: F401
-from test_next_panel import _open, _sheet, extras  # noqa: F401
+from test_next_panel import INVENTORY, _open, _sheet, extras  # noqa: F401
 
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
@@ -81,3 +81,20 @@ def test_a_recipe_says_what_is_counted(page, site: str) -> None:
     sheet = _sheet(page, "entry", "check:relics/map-piece")
     expect(sheet.locator('[data-ingredient="pelt"] label')).to_have_text("Delivered:of 3")
     expect(sheet.locator(".sheet-members summary")).to_have_text("Kit · pieces: 2")
+
+
+def test_an_animal_says_each_quantity_once(page, site: str) -> None:
+    def hunted(route) -> None:
+        where = {"checklist": "animals", "item": "deer"}
+        rows = [{"id": "000000cc", "name": "Hide", "qty": 10, "where": where},
+                {"id": "000000dd", "name": "Antler", "qty": 5, "where": where}]
+        route.fulfill(json={**INVENTORY, "groups": [{"id": "g", "name": "Things", "rows": rows}],
+                            "holdings": {"000000cc": {"store": 10}, "000000dd": {"bag": 2, "store": 3}}})
+
+    _open(page, site)
+    page.route("**/modes/main/inventory", hunted)
+    page.reload()
+    page.wait_for_function("() => window.testCtx?.store.get().inventory?.holdings['000000cc']")
+    have = _sheet(page, "entry", "check:animals/deer").locator(".sheet-have li")
+    expect(have.filter(has_text="Hide")).to_have_text("HideTrapper10")
+    expect(have.filter(has_text="Antler")).to_have_text("AntlerSatchel: 2 · Trapper: 35")

@@ -60,6 +60,14 @@ export function mount(root, ctx) {
       .map(({ place, qty }) => `${text(inventory.places?.[place]) || t("Elsewhere")}: ${qty}`).join(" · ");
   }
 
+  // The same, beside a total: a single place holding all of it does not say the number again.
+  function placesBeside(hash, total) {
+    const { inventory } = store.get();
+    const held = guideHeld(inventory?.holdings, inventory?.places, hash);
+    return held.length === 1 && held[0].qty === total
+      ? text(inventory.places?.[held[0].place]) || t("Elsewhere") : placesOf(hash);
+  }
+
   // How to put a thing on the map, or null when it has no place there.
   function onMap(entity, markerKey) {
     if (!entity || entity.secret) return null;
@@ -271,7 +279,7 @@ export function mount(root, ctx) {
         hunted.set(row.id, { ...row, qty: (hunted.get(row.id)?.qty ?? 0) + row.qty });
       }
       for (const row of hunted.values()) {
-        rows.push(line(null, text(row.name), placesOf(row.id) || null, String(row.qty)));
+        rows.push(line(null, text(row.name), placesBeside(row.id, row.qty) || null, String(row.qty)));
       }
     }
     return [
