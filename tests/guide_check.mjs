@@ -138,4 +138,38 @@ assert.equal(needs.next.id, "b");
 assert.equal(guideGroupNeeds({ id: "empty", items: [] }, {}, new Set()).next, null);
 assert.equal(guideGroupNeeds(null, {}, new Set()).next, null);
 
+// ---- what the save holds ----
+const { guideWithSave, guideHeld, inventoryFilter } =
+  vm.runInContext("({ guideWithSave, guideHeld, inventoryFilter })", context);
+const hide = { id: "hide", name: "Hide", qty: 1, save: "aa" };
+const member = (id, ingredients) => ({ id, key: `check:e/${id}`, name: id, entry: { ingredients } });
+const bags = { deposit: "store", items: [
+  member("first", [hide]), member("second", [{ ...hide, qty: 2 }]), member("third", [hide]),
+] };
+const holdings = { aa: { store: 3, bag: 5, other: 9 } };
+// Deposited units go to unfinished items in file order, never past the quantity; other places don't count.
+assert.deepEqual(plain(guideWithSave(bags, {}, new Set(), holdings)),
+  { "check:e/first": { hide: 1 }, "check:e/second": { hide: 2 } });
+// What finished items used is taken off first, so the error is to say something is missing.
+assert.deepEqual(plain(guideWithSave(bags, {}, new Set(["check:e/first"]), holdings)), { "check:e/second": { hide: 2 } });
+// The larger of the manual mark and the save, capped; manual marks elsewhere stay.
+const manual = { "check:e/third": { hide: 1 }, "check:e/second": { hide: 1 }, "check:x/y": { z: 1 } };
+assert.deepEqual(plain(guideWithSave(bags, manual, new Set(), { aa: { store: 2 } })), {
+  "check:e/first": { hide: 1 }, "check:e/second": { hide: 1 }, "check:e/third": { hide: 1 }, "check:x/y": { z: 1 },
+});
+assert.deepEqual(plain(manual), { "check:e/third": { hide: 1 }, "check:e/second": { hide: 1 }, "check:x/y": { z: 1 } });
+// Without a deposit place nothing counts by itself.
+assert.deepEqual(plain(guideWithSave({ ...bags, deposit: null }, {}, new Set(), holdings)), {});
+assert.deepEqual(plain(guideWithSave(null, {}, new Set(), holdings)), {});
+
+// Where an item is, in the places' order.
+assert.deepEqual(plain(guideHeld({ aa: { bag: 1, store: 2 } }, { store: "Stored", bag: "Bag" }, "aa")),
+  [{ place: "store", qty: 2 }, { place: "bag", qty: 1 }]);
+assert.deepEqual(plain(guideHeld({}, {}, "aa")), []);
+
+// Search ignores case and accents; groups with no match drop out.
+const bag = [{ id: "a", rows: [{ name: "Orégano", qty: 1 }, { name: "Pão", qty: 2 }] }, { id: "b", rows: [{ name: "Ferro", qty: 1 }] }];
+assert.deepEqual(plain(inventoryFilter(bag, "oREga", (v) => v).map((g) => [g.id, g.rows.map((r) => r.name)])), [["a", ["Orégano"]]]);
+assert.equal(inventoryFilter(bag, "  ", (v) => v).length, 2);
+
 console.log("guide checks passed");

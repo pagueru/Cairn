@@ -27,6 +27,7 @@ const state = {
   moving: null, // marker key being relocated
   layers: new Map(), // marker key -> Leaflet layer
   where: [], // checklist entries shown on the map, oldest first
+  inventory: null, // what the last imported save holds; null when the mode has no inventory
   delivered: {}, // item guide: item key -> {ingredient id: how many delivered}
 };
 
@@ -864,7 +865,7 @@ function renderSidebar() {
 
   const maps = state.pack.maps;
   // History is always there; the map and checklist tabs only when the mode has them.
-  const tabs = { map: maps.length > 0, checklist: lists.length > 0, history: true };
+  const tabs = { map: maps.length > 0, checklist: lists.length > 0, history: true, inventory: Boolean(state.pack.inventory) };
   $("#view-tabs").hidden = false;
   for (const b of document.querySelectorAll("#view-tabs button")) {
     b.hidden = !tabs[b.dataset.view];
@@ -1107,19 +1108,93 @@ function applyView() {
   const hasLists = state.pack.checklists.length > 0;
   if (state.view === "checklist" && !hasLists) state.view = "map";
   if (state.view === "map" && !hasMaps && hasLists) state.view = "checklist";
+  if (state.view === "inventory" && !state.pack.inventory) state.view = hasMaps ? "map" : "checklist";
+  const showInventory = state.view === "inventory";
+  $("#inventory").hidden = !showInventory;
   const showList = state.view === "checklist";
   const showHistory = state.view === "history";
   $("#checklist").hidden = !showList;
   $("#history").hidden = !showHistory;
   document.body.classList.toggle("list-beside", showList && listBeside());
   $("#map").hidden = !mapShown();
-  $("#no-map").hidden = showList || showHistory || hasMaps;
+  $("#no-map").hidden = showList || showHistory || showInventory || hasMaps;
   if (mapShown() && map) {
     map.invalidateSize();
     refreshWhereHeat();
   }
   if (showList) renderChecklists();
   if (showHistory) renderHistory();
+  if (showInventory) renderInventory();
+}
+
+// ---------- inventory ----------
+
+const closedInventoryGroups = new Set();
+let inventoryQuery = "";
+
+// Text from the local inventory file: a string, or {language: string}.
+function localText(value) {
+  if (!value || typeof value !== "object") return value || "";
+  return value[state.language] || value.en || Object.values(value)[0] || "";
+}
+
+async function loadInventory() {
+  const ref = modeRef();
+  let data = null;
+  if (state.pack.inventory) {
+    try {
+      data = await api("GET", `${modeUrl()}/inventory`);
+    } catch (e) {
+      console.warn("inventory not loaded", e);  // the guide just shows no save counts
+    }
+  }
+  if (modeRef() === ref) state.inventory = data;
+}
+
+function renderInventory() {
+  const box = $("#inventory");
+  const data = state.inventory;
+  const head = el("h2", {}, t("Inventory"));
+  if (!data || !data.imported) {
+    box.replaceChildren(el("div", { class: "list" }, head,
+      el("p", { class: "hint" }, t("No inventory yet: update your save in Settings."))));
+    return;
+  }
+  const saved = data.saved_at
+    ? new Date(data.saved_at).toLocaleString(pageLocale(), { dateStyle: "long", timeStyle: "short" }) : null;
+  const results = el("div", {});
+  const search = el("input", {
+    type: "search", value: inventoryQuery, placeholder: t("Search items…"), "aria-label": t("Search items…"),
+    autocomplete: "off", oninput: (e) => { inventoryQuery = e.target.value; draw(); },
+  });
+  const draw = () => {
+    const searching = Boolean(inventoryQuery.trim());
+    const groups = inventoryFilter(data.groups, inventoryQuery, localText);
+    const parts = groups.map((group) => {
+      const rows = [...group.rows].sort((a, b) => localText(a.name).localeCompare(localText(b.name), pageLocale()));
+      return el("details", {
+        class: "section", open: searching || !closedInventoryGroups.has(group.id),
+        ontoggle: (e) => {
+          if (searching) return;
+          if (e.target.open) closedInventoryGroups.delete(group.id); else closedInventoryGroups.add(group.id);
+        },
+      },
+      el("summary", {}, el("span", { class: "section-name" }, localText(group.name)),
+        el("span", { class: "count" }, String(rows.length))),
+      el("ul", {}, rows.map((row) => el("li", {},
+        row.icon ? el("img", { src: row.icon, alt: "", loading: "lazy" }) : null,
+        el("span", { class: "name" }, localText(row.name)),
+        el("span", { class: "qty" }, `×${row.qty}`)))));
+    });
+    if (!parts.length) parts.push(el("p", { class: "hint" }, t("No matching items.")));
+    if (!searching && data.unknown) {
+      parts.push(el("p", { class: "unknown" }, t("Items without a known name: {count}", { count: data.unknown })));
+    }
+    results.replaceChildren(...parts);
+  };
+  draw();
+  box.replaceChildren(el("div", { class: "list" }, head,
+    saved ? el("p", { class: "saved" }, t("Save of {date}", { date: saved })) : null, search, results));
 }
 
 // The sidebar toggle: on a narrow screen it slides the sidebar over the map; on a wide one it
@@ -2385,7 +2460,7 @@ function guideSection(title, ...children) {
 // The group's still-needed block: ingredients summed across its unfinished items, each item
 // with what is left, and "Next" on the unfinished item with the fewest ingredients missing.
 function guideGroupBlock(group, itemKey) {
-  const needs = guideGroupNeeds(group, state.delivered, state.found);
+  const needs = guideGroupNeeds(group, guideDelivered(), state.found);
   const materials = needs.materials.length
     ? el("ul", { class: "guide-materials" }, needs.materials.map((m) =>
       el("li", {}, el("span", {}, guideLabel(m)), el("span", { class: "guide-qty" }, `×${m.missing}`))))
@@ -2421,17 +2496,36 @@ function guideGroupBlock(group, itemKey) {
     members);
 }
 
+// Manual marks plus what the save shows as deposited for the open guide's group.
+function guideDelivered() {
+  const holdings = state.inventory && state.inventory.holdings;
+  return guideWithSave(guideData && guideData.group, state.delivered, state.found, holdings);
+}
+
+function guideHeldText(hash) {
+  const data = state.inventory;
+  if (!hash || !data || !data.imported) return null;
+  const held = guideHeld(data.holdings, data.places, hash);
+  if (!held.length) return t("Not in your inventory");
+  return held.map((x) => `${data.places[x.place] ? localText(data.places[x.place]) : t("Elsewhere")}: ${x.qty}`).join(" · ");
+}
+
 function guideIngredients(itemKey, ingredients) {
+  const effective = guideDelivered();
   const rows = ingredients.map((ing) => {
     const qty = Number.isInteger(ing.qty) && ing.qty > 0 ? ing.qty : 1;
-    const delivered = guideDeliveredCount(state.delivered, itemKey, ing.id, qty);
+    const delivered = guideDeliveredCount(effective, itemKey, ing.id, qty);
+    // The part the save accounts for: what is left of the total without any manual mark.
+    const fromSave = guideDeliveredCount(guideWithSave(guideData.group, {}, state.found,
+      state.inventory && state.inventory.holdings), itemKey, ing.id, qty);
+    const held = guideHeldText(ing.save);
     const control = qty === 1
       ? el("input", {
-        type: "checkbox", checked: delivered === 1, "aria-label": `${t("Delivered")}: ${ing.name}`,
+        type: "checkbox", checked: delivered === 1, disabled: fromSave === 1, "aria-label": `${t("Delivered")}: ${ing.name}`,
         onchange: (e) => saveDelivered(itemKey, ing.id, e.target.checked ? 1 : 0, qty),
       })
       : el("input", {
-        type: "number", min: "0", max: String(qty), step: "1", inputmode: "numeric", value: String(delivered),
+        type: "number", min: String(fromSave), max: String(qty), step: "1", inputmode: "numeric", value: String(delivered),
         "aria-label": `${t("Delivered")}: ${ing.name}`,
         onchange: (e) => saveDelivered(itemKey, ing.id, Math.trunc(Number(e.target.value)), qty),
       });
@@ -2441,6 +2535,8 @@ function guideIngredients(itemKey, ingredients) {
         el("span", { class: "guide-ingredient-name" }, guideLabel(ing)),
         el("span", { class: "guide-qty" }, `×${qty}`),
         el("label", { class: "guide-delivered" }, control, el("span", {}, t("Delivered")))),
+      fromSave ? el("p", { class: "guide-from-save" }, t("From your save: {count}", { count: fromSave })) : null,
+      held ? el("p", { class: "guide-held" }, held) : null,
       where ? el("button", {
         type: "button", class: "link guide-where", onclick: () => openWhereFromGuide(where),
       }, t("Where to find: {name}", { name: where.item.name })) : null);
@@ -2536,6 +2632,7 @@ async function reloadProgress() {
   state.notes = p.notes || {};
   state.steam = p.steam || { available: false, last_sync: null };
   state.save = p.save || { available: false, set_up: false, last_import: null };
+  await loadInventory();
 }
 
 // ---------- save file import ----------
@@ -2632,6 +2729,7 @@ async function refreshAfterImport() {
   renderMarkers();
   if (state.view === "checklist") renderChecklists();
   if (state.view === "history") renderHistory();
+  if (state.view === "inventory") renderInventory();
   renderSave();
 }
 
@@ -3122,7 +3220,7 @@ function renderSteam() {
 
 // Elements whose text is pack data or filled by the page itself. Their own static
 // attributes are still translated; nothing inside them is.
-const STATIC_SKIP = "#categories, #checklist, #history, #sources, #game-menu, #mode-tabs, #search-results, "
+const STATIC_SKIP = "#categories, #checklist, #history, #inventory, #sources, #game-menu, #mode-tabs, #search-results, "
   + "#map-select, #style-select, #variant-select, #spoiler-select, #language-select, #theme-select, #steam-body, #save-body, "
   + "#overall-text, #overall-pct, #backup-status, #signin-error, #me-name, #account-email, #game-name, #variant-label, #spoiler-label";
 const STATIC_ATTRS = ["title", "placeholder", "aria-label"];
@@ -3266,9 +3364,11 @@ async function loadPack(ref) {
   state.hideLater = !(view && view.hideLater === false);  // on unless turned off
   const mapIds = state.pack.maps.map((m) => m.id);
   state.mapId = view && mapIds.includes(view.mapId) ? view.mapId : (mapIds[0] || null);
-  state.view = view && ["checklist", "history"].includes(view.view) ? view.view : "map";
+  state.view = view && ["checklist", "history", "inventory"].includes(view.view) ? view.view : "map";
   $("#checklist").replaceChildren();
   $("#history").replaceChildren();
+  $("#inventory").replaceChildren();
+  inventoryQuery = "";
   state.moving = null;
   setHint(null);
   await reloadProgress();
