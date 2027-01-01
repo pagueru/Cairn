@@ -1339,7 +1339,8 @@ def test_sync_needs_key_steam_id_and_linked_achievements(tmp_path, steam_app):
     assert "link a Steam ID" in c.post(BASE + "/sync/steam").json()["detail"]
     no_key = TestClient(create_app(tmp_path / "packs", tmp_path / "c2.db", steam_key="", sync_hours=0))
     no_key.put("/api/profile", json={"steam_id": STEAM_ID})
-    assert "STEAM_API_KEY" in no_key.post(BASE + "/sync/steam").json()["detail"]
+    detail = no_key.post(BASE + "/sync/steam").json()["detail"]
+    assert "not turned on" in detail and "STEAM_API_KEY" not in detail
     assert c.get("/api/config").json()["steam"] is True and no_key.get("/api/config").json()["steam"] is False
 
     # A mode with no linked achievements cannot sync.
