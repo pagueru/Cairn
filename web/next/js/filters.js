@@ -142,10 +142,11 @@ export function mount(root, ctx) {
       "data-choice": ref, "data-focus": `pick:${ref}`,
       onclick: () => (store.get().species.has(ref) ? ctx.hideSpecies(ref) : ctx.showSpecies(ref)),
     },
-    el("span", { class: "dot", style: record ? `background:${record.colour}` : null }),
-    el("span", { class: "species-choice-name" }, el("span", {}, entity.name),
-      use ? el("span", { class: "muted" }, t("Needed for {name}", { name: use.name })) : null),
-    el("span", { class: "switch" })));
+    el("span", { class: "species-choice-name" },
+      record ? el("span", { class: "dot", style: `background:${record.colour}` }) : null, el("span", {}, entity.name)),
+    el("span", { class: "switch" }),
+    use ? el("span", { class: "species-choice-note muted", title: t("Needed for {name}", { name: use.name }) },
+      t("Needed for {name}", { name: use.name })) : null));
   }
 
   function drawChoices() {
