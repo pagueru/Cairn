@@ -1,0 +1,23 @@
+{
+  "source:https://reddead.fandom.com/wiki/Missions_in_Redemption_2": {
+    "name": "Red Dead Wiki (missões da história)"
+  },
+  "source:https://reddead.fandom.com/wiki/Single-player_Challenges_in_Redemption_2": {
+    "name": "Red Dead Wiki (desafios)"
+  },
+  "source:https://reddead.fandom.com/wiki/100%25_Completion_(RDR2)": {
+    "name": "Red Dead Wiki (requisitos para os 100%)"
+  },
+  "source:https://github.com/jeanropke/RDOMap": {
+    "name": "jeanropke/RDOMap (colecionáveis da história, lendários, locais de aparição do compêndio, lojas e serviços)"
+  },
+  "source:https://store.steampowered.com/app/1174180/": {
+    "name": "Lista de conquistas da Steam (nomes e descrições pertencem à Rockstar Games)"
+  },
+  "source:https://github.com/Z-eus/RDR2-Cigarette-Card-Location": {
+    "name": "Z-eus/RDR2-Cigarette-Card-Location (cartas de cigarros; Z-eus, Aku, bytesizd)"
+  },
+  "source:https://github.com/definitelynotcrab/rdr2_asl": {
+    "name": "definitelynotcrab/rdr2_asl (identificadores de missões para importar o save; só fatos, conferidos em saves)"
+  }
+}

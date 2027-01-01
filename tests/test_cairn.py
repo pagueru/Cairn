@@ -325,6 +325,15 @@ def test_ids_must_match_directories(tmp_path):
         load_game(d)
 
 
+def test_translation_of_the_rdr2_sources_ships_with_the_pack():
+    mode = load_game(REPO_PACKS / "rdr2").modes["story"]
+    shipped = json.loads((mode.path / "i18n" / "pt-BR.json").read_text(encoding="utf-8"))
+    known = known_fields(mode)
+    assert all("name" in known.get(key, set()) for key in shipped)
+    steam = shipped["source:https://store.steampowered.com/app/1174180/"]["name"]
+    assert "pertencem à Rockstar Games" in steam
+
+
 # ---- translations ----
 
 def test_translation_local_file_wins_field_by_field(client, packs):

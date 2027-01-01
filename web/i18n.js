@@ -72,6 +72,10 @@ function localiseGroup(obj, catalogue) {
 function localise(pack, catalogue) {
   if (!pack || !catalogue) return;
   applyTranslation(pack, translation(catalogue, "mode"), ["name"]);
+  // A credit's descriptive name; its licence and link stay as the pack wrote them.
+  for (const source of pack.sources || []) {
+    applyTranslation(source, translation(catalogue, `source:${source.url}`), ["name"]);
+  }
   if (pack.variant) applyTranslation(pack.variant, translation(catalogue, "variant"), ["label"]);
   if (pack.spoilers) {
     applyTranslation(pack.spoilers, translation(catalogue, "spoilers"), ["label"]);

@@ -106,6 +106,8 @@ def known_fields(mode: Mode) -> dict[str, set[str]]:
     """Every key a mode accepts, with the fields that have English text."""
     out: dict[str, set[str]] = {}
     _add(out, "mode", name=mode.name)
+    for source in mode.game.sources:
+        _add(out, f"source:{source.get('url')}", name=source.get("name"))
     if mode.variant:
         _add(out, "variant", label=mode.variant.get("label"))
     if mode.spoilers:
