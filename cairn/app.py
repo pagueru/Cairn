@@ -6,6 +6,7 @@ import functools
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -58,7 +59,7 @@ def host_of(value: str) -> str:
         if netloc.endswith(default):
             netloc = netloc[: -len(default)]
     return netloc
-from . import inventory
+from . import areas, inventory
 from . import onedrive as od
 from . import saves
 from .steam import STEAM_ID_RE, Fetcher, SteamError, can_sync, fetch_summary, fetch_unlocked, sync_mode
@@ -803,6 +804,83 @@ def create_app(
             "note": note,
         }
 
+    def guide_group(checklist: Any, doc: dict, group: dict) -> dict:
+        names = {i.id: i.name for i in checklist.items()}
+        return {
+            "id": group["id"],
+            "title": group["title"],
+            "note": group["note"],
+            "deposit": group.get("deposit"),
+            "items": [
+                {
+                    "id": member,
+                    "key": f"check:{checklist.id}/{member}",
+                    "name": names.get(member, member),
+                    "entry": doc["items"].get(member),
+                }
+                for member in group["items"]
+            ],
+        }
+
+    def entry_points(mode: Any, off: set[str]):
+        """Every located entry with the points the map would draw for it, and the group defs."""
+        entries: list[tuple[str, list]] = []
+        defs: dict[str, dict] = {}
+        for checklist in mode.checklists.values():
+            if not checklist.located:
+                continue
+            public: dict = {}
+            if checklist.locations_file and (mtime := _mtime(checklist.locations_file)) is not None:
+                public = _locations(str(checklist.locations_file), mtime)
+            local: dict = {}
+            if checklist.areas_file and (mtime := _mtime(checklist.areas_file)) is not None:
+                _, group_defs, local, _ = _local_areas(str(checklist.areas_file), mtime)
+                for group in group_defs:
+                    defs.setdefault(group["id"], group)
+            for item_id in checklist.located:
+                groups = local[item_id][2] if item_id in local else {}
+                if any(groups.values()):
+                    points = [p for gid, pts in groups.items() if gid in defs and gid not in off for p in pts]
+                else:
+                    points = public.get(item_id, [])
+                entries.append((f"{checklist.id}/{item_id}", points))
+        return entries, list(defs.values())
+
+    @app.get(base + "/areas")
+    def map_areas(game_id: str, mode_id: str, user: User = Depends(current_user)) -> dict:
+        """The species types, regions and circle limits of areas.local.json, the mode groups of
+        the local locations and the guide groups whose deliveries the save can show."""
+        mode = get_mode(game_id, mode_id)
+        deposits = []
+        for checklist in mode.checklists.values():
+            if checklist.guide_file is None or not (doc := guide_doc(mode, checklist)):
+                continue
+            deposits += [guide_group(checklist, doc, g) for g in doc["groups"] if g.get("deposit")]
+        return {**areas.load(mode), "groups": entry_points(mode, set())[1], "deposit_groups": deposits}
+
+    @app.get(base + "/lives-here")
+    def lives_here(game_id: str, mode_id: str, region: str | None = None, lat: float | None = None,
+                   lng: float | None = None, radius: float | None = None, off: str = "", hide: str = "",
+                   user: User = Depends(current_user)) -> dict:
+        """How many spawn points each entry has in a region or a circle (the whole map without
+        either). `off` lists switched-off mode groups, `hide` the spoiler levels still closed."""
+        mode = get_mode(game_id, mode_id)
+        closed = {level for level in hide.split(",") if level}
+        inside = None
+        if region is not None:
+            found = next((r for r in areas.load(mode)["regions"] if r["id"] == region), None)
+            if found is None or found["spoiler"] in closed:
+                raise HTTPException(404, "no such area")
+            inside = areas.in_region(found)
+        elif (lat, lng, radius) != (None, None, None):
+            if any(v is None or not math.isfinite(v) for v in (lat, lng, radius)):
+                raise HTTPException(422, "a circle needs lat, lng and radius")
+            inside = areas.in_circle(lat, lng, radius)
+        hidden = [a["polygon"] for a in mode.spoiler_areas
+                  if a["map"] == mode.default_map and a["spoiler"] in closed]
+        entries = entry_points(mode, {g for g in off.split(",") if g})[0]
+        return {"counts": areas.count(entries, inside, hidden)}
+
     @app.get(base + "/guides/{checklist_id}/{item_id}")
     def guide(game_id: str, mode_id: str, checklist_id: str, item_id: str,
               user: User = Depends(current_user)) -> dict:
@@ -819,24 +897,7 @@ def create_app(
         if entry is None:
             raise HTTPException(404, "no guide for that entry")
         group = next((g for g in doc["groups"] if item_id in g["items"]), None)
-        out_group = None
-        if group is not None:
-            names = {i.id: i.name for i in checklist.items()}
-            out_group = {
-                "id": group["id"],
-                "title": group["title"],
-                "note": group["note"],
-                "deposit": group.get("deposit"),
-                "items": [
-                    {
-                        "id": member,
-                        "key": f"check:{checklist.id}/{member}",
-                        "name": names.get(member, member),
-                        "entry": doc["items"].get(member),
-                    }
-                    for member in group["items"]
-                ],
-            }
+        out_group = guide_group(checklist, doc, group) if group is not None else None
         return {
             "source": doc["source"],
             "item": item_id,

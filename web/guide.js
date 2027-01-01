@@ -125,6 +125,28 @@ function guideWithSave(group, delivered, done, holdings) {
   return out;
 }
 
+// What deposit groups (the satchels) still lack, by the entry that gives it:
+// { "<checklist>/<item>": [{ key, name }] of the unfinished items wanting it }.
+function guidePeltNeeds(groups, delivered, done, holdings) {
+  const out = {};
+  for (const group of groups || []) {
+    if (!group.deposit) continue;
+    const needs = guideGroupNeeds(group, guideWithSave(group, delivered, done, holdings), done);
+    for (const member of needs.items) {
+      const source = (group.items || []).find((m) => m.key === member.key);
+      for (const left of member.left) {
+        const ingredient = source.entry.ingredients.find((i) => i.id === left.id);
+        const where = ingredient && ingredient.where;
+        if (!where) continue;
+        const key = `${where.checklist}/${where.item}`;
+        const list = out[key] || (out[key] = []);
+        if (!list.some((x) => x.key === member.key)) list.push({ key: member.key, name: member.name });
+      }
+    }
+  }
+  return out;
+}
+
 // Where the save holds an item: [{ place, qty }] in the order of `places`, unlisted ones last.
 function guideHeld(holdings, places, hash) {
   const held = (holdings || {})[hash] || {};

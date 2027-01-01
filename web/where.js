@@ -86,6 +86,20 @@ function whereInPolygon(point, polygon) {
   return inside;
 }
 
+// Whether a point is inside the area an entry is limited to: { circle: {lat, lng, radius} },
+// { polygons } of a region, or none.
+function whereInArea(point, area) {
+  if (!area) return true;
+  const circle = area.circle;
+  if (circle) return Math.hypot(point[0] - circle.lat, point[1] - circle.lng) <= circle.radius;
+  return (area.polygons || []).some((polygon) => whereInPolygon(point, polygon));
+}
+
+// The first region holding a point, or null.
+function whereRegionAt(point, regions) {
+  return (regions || []).find((region) => whereInArea(point, { polygons: region.polygons })) || null;
+}
+
 // Whether a spot falls in one of the regions hidden now (polygons, or spoiler-area objects).
 function whereInHiddenRegion(point, regions) {
   for (const region of regions || []) {
@@ -119,14 +133,14 @@ function whereDots(rec, hidden, regions) {
   const out = [];
   if (!groups || !groups.length) {
     for (const point of (rec && rec.points) || []) {
-      if (!whereInHiddenRegion(point, regions)) out.push({ point, group: null });
+      if (!whereInHiddenRegion(point, regions) && whereInArea(point, rec.within)) out.push({ point, group: null });
     }
     return out;
   }
   for (const group of groups) {
     if (hidden && hidden.has(group.id)) continue;
     for (const point of group.points || []) {
-      if (!whereInHiddenRegion(point, regions)) out.push({ point, group });
+      if (!whereInHiddenRegion(point, regions) && whereInArea(point, rec.within)) out.push({ point, group });
     }
   }
   return out;
@@ -134,6 +148,7 @@ function whereDots(rec, hidden, regions) {
 
 // How many points an entry draws now, without building the list.
 function whereDotCount(rec, hidden, regions) {
+  if (rec && rec.within) return whereDots(rec, hidden, regions).length;
   const groups = rec && rec.groups;
   const hiddenRegion = (point) => whereInHiddenRegion(point, regions);
   if (!groups || !groups.length) {
@@ -151,7 +166,8 @@ function whereDotCount(rec, hidden, regions) {
 
 // The habitat areas of an entry, leaving out those inside the regions hidden now.
 function whereAreas(rec, regions) {
-  const areas = (rec && rec.areas) || [];
+  let areas = (rec && rec.areas) || [];
+  if (rec && rec.within) areas = areas.filter((area) => whereInArea(area, rec.within));
   return regions && regions.length ? areas.filter((area) => !whereInHiddenRegion(area, regions)) : areas;
 }
 
@@ -176,7 +192,7 @@ function nearestWherePoint(layers, at, distance, maxDistance, hidden, regions) {
     : (maxDistance || {});
   let best = null;
   const consider = (layer, point, kind, group) => {
-    if (whereInHiddenRegion(point, regions)) return;
+    if (whereInHiddenRegion(point, regions) || !whereInArea(point, layer.within)) return;
     const d = distance(point, at);
     if (!(d <= reach[kind])) return;
     const closer = !best || d < best.distance;
