@@ -1121,6 +1121,16 @@ def test_serves_ui(client):
     assert overview["valley/main"]["done"] == 0 and overview["valley/main"]["total"] > 0
 
 
+def test_serves_the_next_ui_beside_the_current_one(client):
+    page = client.get("/next/")
+    assert page.status_code == 200 and "<title>Cairn</title>" in page.text
+    assert page.headers["cache-control"] == "no-cache"
+    hop = client.get("/next", follow_redirects=False)
+    assert hop.status_code == 307 and hop.headers["location"] == "/next/"
+    assert client.get("/next/js/main.js").headers["cache-control"] == "no-cache"
+    assert 'src="app.js?v=' in client.get("/").text
+
+
 def test_a_save_fact_ticks_one_entry_and_one_pin_at_most(tmp_path):
     game = {**GAME, "platforms": {"save": {"format": "stardew"}}}
     markers = {**MARKERS, "forage": [{**MARKERS["forage"][0], "save": "fish:1"}, MARKERS["forage"][1]]}

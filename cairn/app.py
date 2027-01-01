@@ -1226,5 +1226,14 @@ def create_app(
     def index() -> HTMLResponse:
         return HTMLResponse(index_html())
 
+    # The new UI, served beside the current one until it replaces it.
+    @app.get("/next")
+    def next_redirect() -> RedirectResponse:
+        return RedirectResponse("/next/", status_code=307)
+
+    @app.get("/next/")
+    def next_index() -> HTMLResponse:
+        return HTMLResponse((web_dir / "next" / "index.html").read_text(encoding="utf-8"))
+
     app.mount("/", StaticFiles(directory=web_dir), name="web")
     return app

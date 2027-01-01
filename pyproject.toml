@@ -17,6 +17,9 @@ dev = [
     "pytest>=9.2",
     "httpx>=0.29",
 ]
+ui = [
+    "playwright>=1.66.1",
+]
 
 [build-system]
 requires = ["hatchling"]
