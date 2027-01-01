@@ -6,7 +6,8 @@ import { readPref, writePref } from "../prefs.js";
 
 const KEY = "cairn:next:collection";
 const FILTERS = [["missing", "Missing"], ["done", "Done"], ["all", "All"]];
-const KEYS = ["screen", "view", "found", "summary", "sources", "notes", "inventory", "guides"];
+const KEYS = ["screen", "view", "found", "summary", "sources", "notes", "inventory", "guides",
+  "inventoryError", "guidesError", "delivered"];
 
 export function mount(root, ctx) {
   ctx.addScreen({ id: "collection", label: t("Collection"), order: 2 });
@@ -15,6 +16,20 @@ export function mount(root, ctx) {
   const nav = el("nav", { class: "col-nav" });
   const main = el("div", { class: "col-main" });
   root.replaceChildren(nav, main);
+
+  ctx.provide("openCollection", (id) => {
+    const all = goals(ctx.store.get());
+    // A category owned by a list is that list.
+    const goal = all.find((g) => g.id === `list:${id}` || g.id === `cat:${id}`) ?? all.find((g) => g.category?.id === id);
+    if (goal) {
+      chosen = goal.id;
+      writePref(KEY, chosen);
+    }
+    filter = "missing";
+    ctx.go("collection");
+    render();
+    main.scrollTop = 0;
+  });
 
   // Lists and the categories no list owns, by the pack's group.
   function goals({ view, summary }) {
@@ -134,7 +149,12 @@ export function mount(root, ctx) {
         el("ul", { class: withIcons ? "col-grid icons" : "col-grid" }, items.map((item) => row(item, withIcons, state))));
     }).filter(Boolean);
     const category = goal.category;
+    // Points in a closed region, or counted by the server and not placed yet.
+    const unplaced = goal.list || filter === "done" ? 0 : goal.total - sections[0].items.length;
+    if (unplaced > 0) body.push(el("p", { class: "muted" }, t("{n} more not on the map yet", { n: unplaced })));
     main.replaceChildren(
+      ...[[state.guidesError, "Recipes could not be loaded"], [state.inventoryError, "Your items could not be loaded"]]
+        .filter(([failed]) => failed).map(([, text]) => el("p", { class: "load-error muted" }, t(text))),
       el("div", { class: "col-head" },
         el("h2", {}, goal.name, " ", el("span", { class: "muted" }, t("{done} of {total}", { done: goal.done, total: goal.total }))),
         category && state.view.markers.some((m) => m.category === category.id) && el("button", {

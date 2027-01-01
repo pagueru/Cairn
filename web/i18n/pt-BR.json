@@ -441,5 +441,10 @@
   "Missing {count} × {name}": "Faltam {count} × {name}",
   "Couldn't load what you can make.": "Não foi possível carregar o que dá para fazer.",
   "Import your save to see what you can make": "Importe seu save para ver o que dá para fazer",
-  "Import save": "Importar save"
+  "Import save": "Importar save",
+  "Recipes could not be loaded": "Não foi possível carregar as receitas",
+  "Your items could not be loaded": "Não foi possível carregar seus itens",
+  "Update save": "Atualizar save",
+  "Nothing here is useful for something missing. Switch to All items.": "Nada aqui serve para algo que falta. Troque para Todos os itens.",
+  "{n} more not on the map yet": "Mais {n} ainda fora do mapa"
 }

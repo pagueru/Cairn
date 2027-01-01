@@ -2,7 +2,7 @@
 import { el } from "../dom.js";
 import { t } from "../legacy.js";
 
-const KEYS = ["screen", "view", "inventory", "inventoryError", "guides", "notes", "sources", "summary"];
+const KEYS = ["screen", "view", "inventory", "inventoryError", "guides", "guidesError", "notes", "sources", "summary"];
 
 export function mount(root, ctx) {
   ctx.addScreen({ id: "bag", label: t("Bag"), order: 3 });
@@ -12,7 +12,7 @@ export function mount(root, ctx) {
   let sections = []; // { id, name, node, count, goal, goalCount, rows: [{ node, useful }] }
   const nav = el("nav", { class: "bag-nav" });
   const title = el("h2", {});
-  const everything = el("button", { type: "button", class: "bag-goal", onclick: () => choose(null) });
+  const everything = el("button", { type: "button", class: "bag-goal", "data-goal": "bag:", onclick: () => choose(null) });
   const everythingCount = el("span", { class: "muted" });
   everything.append(el("b", {}, t("Everything")), everythingCount);
   const seg = [[false, "All items"], [true, "Useful for something missing"]].map(([value, label]) => el("button", {
@@ -21,9 +21,12 @@ export function mount(root, ctx) {
   const list = el("div", {});
   const unknown = el("p", { class: "muted" });
   const empty = el("p", { class: "muted" });
-  const main = el("div", { class: "bag-main" },
+  const errors = el("div", {});
+  const main = el("div", { class: "bag-main" }, errors,
     el("div", { class: "bag-head" }, title, el("div", { class: "seg" }, seg)), list, empty, unknown);
-  const message = el("p", { class: "bag-message muted" });
+  const message = el("p", { class: "muted" });
+  const update = el("button", { type: "button", class: "btn", onclick: () => ctx.openSave() }, t("Update save"));
+  const notice = el("div", { class: "bag-message" });
 
   function choose(id) {
     chosen = id;
@@ -55,7 +58,8 @@ export function mount(root, ctx) {
     everything.setAttribute("aria-current", String(chosen === null));
     seg.forEach((button, i) => button.setAttribute("aria-pressed", String(useful === Boolean(i))));
     title.textContent = sections.find((s) => s.id === chosen)?.name ?? t("Everything in the bag");
-    empty.textContent = total ? "" : t("No matching items.");
+    empty.textContent = total ? ""
+      : t(useful ? "Nothing here is useful for something missing. Switch to All items." : "No matching items.");
     unknown.hidden = chosen !== null || !unknown.textContent;
   }
 
@@ -83,7 +87,7 @@ export function mount(root, ctx) {
       return {
         id: group.id, name, rows, count, goalCount, heading,
         node: el("section", {}, heading, el("ul", { class: "bag-grid" }, rows.map((r) => r.node))),
-        goal: el("button", { type: "button", class: "bag-goal", onclick: () => choose(group.id) },
+        goal: el("button", { type: "button", class: "bag-goal", "data-goal": `bag:${group.id}`, onclick: () => choose(group.id) },
           el("span", {}, name), goalCount),
       };
     });
@@ -96,21 +100,28 @@ export function mount(root, ctx) {
   function render() {
     const state = ctx.store.get();
     if (state.screen !== "bag") return;
-    const { inventory, inventoryError } = state;
+    const { inventory, inventoryError, guidesError } = state;
+    errors.replaceChildren(...[[guidesError, "Recipes could not be loaded"], [inventoryError, "Your items could not be loaded"]]
+      .filter(([failed]) => failed).map(([, text]) => el("p", { class: "load-error muted" }, t(text))));
     if (!inventory?.imported) {
       builtFor = null;
-      message.textContent = inventoryError && !inventory
-        ? t("Could not load the inventory.") : t("No inventory yet: update your save in Settings.");
-      root.replaceChildren(message);
+      // Still loading (null, no error): nothing is known about the save yet.
+      message.textContent = t("No inventory yet: update your save in Settings.");
+      notice.replaceChildren(errors, ...(inventory ? [message, update] : []));
+      root.replaceChildren(notice);
       return;
     }
+    if (errors.parentNode !== main) main.prepend(errors);
     if (builtFor !== ctx.entities) {
-      const focused = main.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+      // The rebuild takes the focused row or group button with it.
+      const active = root.contains(document.activeElement) ? document.activeElement : null;
+      const { id, goal } = active?.dataset ?? {};
       build(state);
       builtFor = ctx.entities;
       if (main.parentNode !== root) root.replaceChildren(nav, main);
       apply();
-      if (focused) list.querySelector(`[data-id="${focused}"]`)?.focus({ preventScroll: true });
+      if (id) list.querySelector(`[data-id="${id}"]`)?.focus({ preventScroll: true });
+      else if (goal) nav.querySelector(`[data-goal="${CSS.escape(goal)}"]`)?.focus({ preventScroll: true });
     } else if (main.parentNode !== root) {
       root.replaceChildren(nav, main);
       apply();

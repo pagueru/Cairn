@@ -171,6 +171,16 @@ def test_recipe_rows_say_how_many_are_missing(crafted: Path, site: str, page: Pa
         page.wait_for_selector(f"#screen-collection .col-row:has-text('{name}') .col-sub:text-is('{line}')")
 
 
+def _spy_ctx(page: Page) -> None:
+    """Keep the ctx the front was given, as window.testCtx."""
+    def serve(route) -> None:
+        source = route.fetch().text()
+        head = "export function mount(root, ctx) {"
+        route.fulfill(content_type="text/javascript", body=source.replace(head, head + " window.testCtx = ctx;"))
+
+    page.route("**/js/views/collection.js", serve)
+
+
 def _bag(page: Page) -> list[str]:
     return page.locator("#screen-bag .bag-row:visible .bag-name").all_inner_texts()
 
@@ -222,3 +232,95 @@ def test_light_theme_puts_the_white_drawings_on_dark(crafted: Path, site: str, p
       return getComputedStyle(img).backgroundColor;
     }""")
     assert background == "rgb(43, 39, 37)"
+
+
+@pytest.mark.parametrize("screen", ["Collection", "Bag"])
+def test_what_failed_to_load_is_said(crafted: Path, site: str, page: Page, screen: str) -> None:
+    page.route("**/guides", lambda route: route.fulfill(status=500, json={}))
+    page.route("**/inventory", lambda route: route.fulfill(status=500, json={}))
+    _open(page, site, screen)
+    root = f"#screen-{screen.lower()}"
+    page.wait_for_selector(f"{root} :text-is('Recipes could not be loaded')")
+    page.wait_for_selector(f"{root} :text-is('Your items could not be loaded')")
+    assert "No inventory yet" not in page.locator(root).inner_text()
+
+
+def test_bag_still_loading_says_nothing_about_the_save(crafted: Path, site: str, page: Page) -> None:
+    held = []
+    page.route("**/inventory", held.append)
+    _open(page, site, "Bag")
+    assert "No inventory yet" not in page.locator("#screen-bag").inner_text()
+
+
+def test_bag_without_a_save_offers_the_update(crafted: Path, site: str, page: Page) -> None:
+    _spy_ctx(page)
+    _open(page, site, "Bag")
+    page.evaluate("window.testCtx.provide('openSave', () => { window.saveOpened = true; })")
+    page.click("#screen-bag button:text-is('Update save')")
+    assert page.evaluate("window.saveOpened")
+
+
+def test_useful_filter_with_nothing_says_which_filter_to_change(crafted: Path, site: str, page: Page) -> None:
+    _serve_inventory(page, crafted)
+    _open(page, site, "Collection")
+    _choose(page, "Crafts")
+    page.get_by_role("checkbox", name="Coat").click()
+    page.route("**/inventory", lambda route: route.fulfill(json={
+        "imported": True, "unknown": 0, "holdings": {}, "places": {},
+        "groups": [{"id": "bag", "name": "Satchel", "rows": [{"id": HARE, "name": "Antler", "qty": 1, "icon": None}]}],
+    }))
+    page.reload()
+    page.wait_for_selector('html[data-ready="true"]')
+    page.click("#top nav button:text-is('Bag')")
+    page.click("#screen-bag button:text-is('Useful for something missing')")
+    page.wait_for_selector("#screen-bag :text-is('Nothing here is useful for something missing. Switch to All items.')")
+
+
+def test_open_collection_chooses_and_shows_missing(crafted: Path, site: str, page: Page) -> None:
+    _spy_ctx(page)
+    _open(page, site, "Collection")
+    _show(page, "All")
+    page.click("#top nav button:text-is('Map')")
+    page.evaluate("window.testCtx.openCollection('relics')")
+    assert page.locator("#screen-collection").is_visible()
+    assert page.locator("#screen-collection h2").inner_text().startswith("Relics")
+    assert page.locator("#screen-collection [data-filter='missing']").get_attribute("aria-pressed") == "true"
+    page.evaluate("window.testCtx.openCollection('bones')")
+    assert page.locator("#screen-collection h2").inner_text().startswith("Bones")
+
+
+def test_bag_group_button_keeps_focus_through_a_redraw(crafted: Path, site: str, page: Page) -> None:
+    _serve_inventory(page, crafted)
+    held = []
+    page.route("**/guides", held.append)
+    _open(page, site, "Bag")
+    page.locator("#screen-bag .bag-goal:has-text('Camp')").focus()
+    page.keyboard.press("Enter")
+    page.evaluate("window.before = document.activeElement")
+    held[0].continue_()
+    page.wait_for_function("!window.before.isConnected")
+    assert page.evaluate("document.activeElement.textContent").startswith("Camp")
+
+
+def test_category_says_how_many_are_not_on_the_map(crafted: Path, site: str, page: Page) -> None:
+    _open(page, site, "Collection")
+    _choose(page, "Bones")
+    more = page.locator("#screen-collection :text-is('1 more not on the map yet')")
+    assert more.count() == 1
+    _show(page, "All")
+    assert more.count() == 1
+    _show(page, "Done")
+    assert more.count() == 0
+    _choose(page, "Relics")
+    assert "not on the map yet" not in page.locator("#screen-collection").inner_text()
+
+
+def test_hand_marked_delivery_redraws_the_rows(crafted: Path, site: str, page: Page) -> None:
+    _serve_inventory(page, crafted)
+    _spy_ctx(page)
+    _open(page, site, "Collection")
+    _choose(page, "Crafts")
+    page.wait_for_selector("#screen-collection .col-sub:text-is('2 materials missing')")
+    page.evaluate("window.row = document.querySelector('#screen-collection .col-row')")
+    page.evaluate("window.testCtx.setDelivered('check:crafts/hat', 'i000000f1', 1, 1)")
+    page.wait_for_function("!window.row.isConnected")
