@@ -53,7 +53,7 @@ let whereToken = 0; // each fetch gets one, so a late answer never draws
 let whereLoadSeq = 0; // bumped when a mode is left
 let whereQuery = ""; // the block's search, in memory only
 let whereGroupChoice = {}; // the reader's explicit group switches, { id: true|false }
-let whereDisplay = "heat"; // "heat" draws the summed heat map; "points" draws the dots
+let whereDisplay = "points"; // the dots, every time the page opens; "heat" draws the summed heat map
 let whereHeatCanvas = null; // the single canvas summing the active entries' visible points
 let whereHeatLow = null; // half-size colour canvas reused on each draw
 let whereHeatAcc = null; // float density grid, one value per low-resolution pixel
@@ -1436,25 +1436,6 @@ function saveWhereGroups() {
   } catch (_) { /* storage unavailable */ }
 }
 
-function whereDisplayKey() {
-  return `cairn:${modeRef()}:where-display`;
-}
-
-// The display the reader chose for this mode; the heat map is the default.
-function savedWhereDisplay() {
-  try {
-    return localStorage.getItem(whereDisplayKey()) === "points" ? "points" : "heat";
-  } catch (_) {
-    return "heat";
-  }
-}
-
-function saveWhereDisplay() {
-  try {
-    localStorage.setItem(whereDisplayKey(), whereDisplay);
-  } catch (_) { /* storage unavailable */ }
-}
-
 // Checklist entries with points that the reader can see now, sorted by their shown name.
 function whereLists() {
   const out = [];
@@ -1808,7 +1789,6 @@ function toggleWhereGroup(id, on) {
 // Switches this mode between the summed heat map and the point dots, remembering the choice.
 function toggleWhereDisplay() {
   whereDisplay = whereDisplay === "heat" ? "points" : "heat";
-  saveWhereDisplay();
   const button = document.querySelector("#where .where-display");
   if (button) button.textContent = whereDisplay === "heat" ? t("Show points") : t("Show heat map");
   redrawWhereLayers(whereHidden(state.where, whereGroupChoice));
@@ -3750,7 +3730,7 @@ async function loadPack(ref) {
   state.where = [];
   whereQuery = "";
   whereGroupChoice = savedWhereGroups();
-  whereDisplay = savedWhereDisplay();
+  whereDisplay = "points";
   setupMap();
   restoreWhere();
   applyView();
