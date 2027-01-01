@@ -463,5 +463,6 @@
   "Needed for {name}": "Falta para {name}",
   "and {n} more": "e mais {n}",
   "on the map": "no mapa",
-  "{done} of {total} ({percent}%)": "{done} de {total} ({percent}%)"
+  "{done} of {total} ({percent}%)": "{done} de {total} ({percent}%)",
+  "Discard what you typed?": "Descartar o que você digitou?"
 }
