@@ -106,12 +106,19 @@ def test_turning_species_on_moves_nothing_under_the_cursor(located: Path, page, 
     page.get_by_role("button", name="Escolher o que procurar").click()
     rows = page.locator("#filters .species-choice")
     expect(rows).to_have_count(2)
-    before = [rows.nth(i).bounding_box()["y"] for i in range(2)]
+
+    def tops() -> list[float]:
+        # One read for every row: a redraw between two reads would leave a detached one.
+        return rows.evaluate_all("(all) => all.map((row) => row.getBoundingClientRect().y)")
+
+    before = tops()
     for i in range(2):
         rows.nth(i).click()
         expect(rows.nth(i)).to_have_attribute("aria-checked", "true")
         expect(rows.nth(i)).to_be_focused()
-        assert [rows.nth(n).bounding_box()["y"] for n in range(2)] == before
+        assert tops() == before
+        page.wait_for_load_state("networkidle")  # and after the points arrive and redraw
+        assert tops() == before
     rows.nth(0).click()
     expect(rows.nth(0)).to_have_attribute("aria-checked", "false")
-    assert [rows.nth(n).bounding_box()["y"] for n in range(2)] == before
+    assert tops() == before
