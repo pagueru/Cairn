@@ -1,11 +1,12 @@
-// Pure logic for the Where to find layers: the limit of three, each entry's colour, its spots
+// Pure logic for the Where to find layers: the limit, each entry's colour, its spots
 // and the nearest drawn spot. Loaded as a plain browser script and by tests/where_check.mjs through node:vm.
 
 // At most this many entries are on the map at once; turning on one more turns off the oldest.
-const WHERE_LIMIT = 3;
+const WHERE_LIMIT = 20;
 
 // Readable rings on the map, apart from the pins' own colours.
-const WHERE_COLOURS = ["#ff8c1a", "#2ecc71", "#4aa3ff", "#e056c8", "#22d3ee", "#ffd23f", "#b47cff", "#ff5555"];
+const WHERE_COLOURS = ["#ff8c1a", "#2ecc71", "#4aa3ff", "#e056c8", "#22d3ee", "#ffd23f", "#b47cff", "#ff5555",
+  "#a3e635", "#f9a8d4", "#1f5fd6", "#a0522d", "#0f8f6f", "#ffffff", "#7a1fa2", "#9fb3c8", "#b8860b", "#8b1e3f", "#8fffd2", "#2b2b2b"];
 
 // The first palette colour no active entry uses.
 function freeWhereColour(active, palette = WHERE_COLOURS) {

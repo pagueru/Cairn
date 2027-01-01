@@ -22,23 +22,23 @@ const { WHERE_LIMIT, WHERE_COLOURS, addWhere, removeWhere, freeWhereColour, near
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 // Three at once; turning on a fourth drops the oldest.
-assert.equal(WHERE_LIMIT, 3);
+assert.equal(WHERE_LIMIT, 20);
 assert.ok(WHERE_COLOURS.length >= WHERE_LIMIT);
 assert.equal(new Set(WHERE_COLOURS).size, WHERE_COLOURS.length);
 
 const palette = ["#1", "#2", "#3", "#4"];
-let step = addWhere([], { key: "a" }, palette);
+let step = addWhere([], { key: "a" }, palette, 3);
 assert.deepEqual(plain(step.active.map((e) => [e.key, e.colour])), [["a", "#1"]]);
 assert.deepEqual(plain(step.dropped), []);
-step = addWhere(step.active, { key: "b" }, palette);
-step = addWhere(step.active, { key: "c" }, palette);
+step = addWhere(step.active, { key: "b" }, palette, 3);
+step = addWhere(step.active, { key: "c" }, palette, 3);
 assert.deepEqual(plain(step.active.map((e) => e.key)), ["a", "b", "c"]);
 assert.deepEqual(plain(step.dropped), []);
 // Every active entry has its own colour.
 assert.equal(new Set(step.active.map((e) => e.colour)).size, 3);
 
 const before = step.active;
-step = addWhere(step.active, { key: "d" }, palette);
+step = addWhere(step.active, { key: "d" }, palette, 3);
 assert.deepEqual(plain(step.active.map((e) => e.key)), ["b", "c", "d"]);
 assert.deepEqual(plain(step.dropped.map((e) => e.key)), ["a"]);
 // Existing entries keep their colour object; the new one takes the freed colour.
@@ -49,15 +49,15 @@ assert.equal(step.active[2].colour, before[0].colour);
 assert.deepEqual(plain(before.map((e) => e.key)), ["a", "b", "c"]);
 
 // Turning on an entry that is already on changes nothing.
-const same = addWhere(step.active, { key: "b" }, palette);
+const same = addWhere(step.active, { key: "b" }, palette, 3);
 assert.deepEqual(plain(same.active.map((e) => e.key)), ["b", "c", "d"]);
 assert.deepEqual(plain(same.dropped), []);
 assert.equal(same.active[0], step.active[0]);
 
 // A saved colour comes back when it is free; a repeated colour gets a free one.
-const restored = addWhere([], { key: "x", colour: "#3" }, palette);
+const restored = addWhere([], { key: "x", colour: "#3" }, palette, 3);
 assert.equal(restored.active[0].colour, "#3");
-const clash = addWhere([{ key: "x", colour: "#2" }], { key: "y", colour: "#2" }, palette);
+const clash = addWhere([{ key: "x", colour: "#2" }], { key: "y", colour: "#2" }, palette, 3);
 assert.deepEqual(plain(clash.active.map((e) => e.colour)), ["#2", "#1"]);
 
 // The first palette colour nobody uses.
