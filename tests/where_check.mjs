@@ -238,6 +238,7 @@ class FakeNode {
 
 context.Node = FakeNode;
 context.whereDisplay = "points";
+context.whereImageUrl = () => null; // no local images in these cases
 context.document = {
   createElement: (tag) => new FakeNode(tag),
   createTextNode: (text) => ({ text }),
@@ -602,3 +603,11 @@ assert.equal(nodeText(timedPopup.children[5]), "Hours: 20h–3h");
 assert.equal(nodeText(timedPopup.children[6]), "Persistent here");
 
 console.log("where checks passed");
+
+// An entry's local image is used only zoomed in, and only when it has one.
+const whereIcon = vm.runInContext("whereIcon", context);
+const icons = { "animals/elk": "/a/elk.png" };
+assert.equal(whereIcon(icons, { listId: "animals", itemId: "elk" }, true), "/a/elk.png");
+assert.equal(whereIcon(icons, { listId: "animals", itemId: "elk" }, false), null);
+assert.equal(whereIcon(icons, { listId: "animals", itemId: "owl" }, true), null);
+assert.equal(whereIcon(undefined, { listId: "animals", itemId: "elk" }, true), null);

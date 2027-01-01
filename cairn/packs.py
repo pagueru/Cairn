@@ -26,7 +26,7 @@ import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import yaml
 
@@ -201,6 +201,8 @@ class Checklist:
     group: str
     sections: list[ChecklistSection]
     order: int = 100  # lists are shown by order, then id
+    # False: entries are marked as usual but stay out of the mode's overall totals.
+    counted: bool = True
     # A marker category this checklist owns: the category's pins are this checklist's items
     # (marker id = item id), shown as found when the item is done, and the sidebar lists the
     # checklist in the category's place. For pins that only approximate a list of steps.
@@ -229,6 +231,7 @@ class Checklist:
             "name": self.name,
             "group": self.group,
             "markers": self.markers,
+            "counted": self.counted,
             "located": self.located,
             "guided": self.guided,
             "sections": [
@@ -693,7 +696,12 @@ def _load_checklist(path: Path, spoiler_ids: list[str], errors: list[str]) -> Ch
                 needs_raw=it.get("needs"),
             ))
         sections.append(ChecklistSection(sec["id"], str(sec.get("name") or sec["id"]), sec_spoiler, items))
+    counted = raw.get("counted", True)
+    if not isinstance(counted, bool):
+        errors.append(f"{where}: counted must be true or false")
+        counted = True
     return Checklist(
+        counted=counted,
         id=list_id, name=str(raw.get("name") or list_id), group=str(raw.get("group") or "Checklists"),
         sections=sections, order=int(raw.get("order", 100)),
         markers=str(raw["markers"]) if raw.get("markers") else None,
@@ -1226,6 +1234,46 @@ def _load_local_guide(checklist: "Checklist", mode: "Mode", path: Path) -> None:
     doc = guides_from_json(data, mode, checklist, str(path))
     checklist.guide_file = path
     checklist.guided = sorted(doc["items"])
+
+
+# ---- icons (local only) ----
+
+ICON_TYPES = (".png", ".svg")
+
+
+def local_icons(mode: "Mode") -> dict[str, str]:
+    """The mode's icons.local.json as {"category/<id>" or "<checklist>/<item>": image URL}.
+
+    Values are PNG or SVG paths inside the game's assets/. Never a pack error: a broken
+    file or entry is logged and skipped.
+    """
+    path = mode.path / "icons.local.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError) as exc:
+        log.warning("%s: %s; skipped", path, exc)
+        return {}
+    if not isinstance(data, dict):
+        log.warning("%s: must map keys to image paths; skipped", path)
+        return {}
+    base = (mode.game.path / "assets").resolve()
+    icons = {}
+    for key, value in data.items():
+        try:
+            key.encode("utf-8")
+            target = (base / value).resolve()
+            usable = (target.is_relative_to(base) and target.suffix.lower() in ICON_TYPES
+                      and target.is_file())
+            url = quote(target.relative_to(base).as_posix()) if usable else None
+        except (OSError, ValueError, TypeError):
+            url = None
+        if url is None:
+            log.warning("%s: %r is not a PNG or SVG inside assets/; skipped", path, key)
+            continue
+        icons[key] = f"/api/games/{mode.game.id}/assets/{url}"
+    return icons
 
 
 def _load_mode(game: Game, path: Path, problems: list[str]) -> Mode | None:

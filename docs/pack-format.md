@@ -162,6 +162,7 @@ Edits made in the app rewrite the whole category file, and comments in it are no
 name: Story missions
 group: Story                   # sidebar heading; default "Checklists"
 order: 10                      # optional; lists show by order (default 100), then id
+counted: false                 # optional; entries can be marked but stay out of the mode's overall totals
 markers: treasure              # optional; a category (tracked: false) whose pins are this list's items
 previous_ids: [compendium]     # optional; old checklist ids whose saved progress moves here
 sections:
@@ -251,6 +252,19 @@ entry at a time by `GET .../locations/<checklist>/<item>`). Unknown item ids are
 A profile's delivered ingredient counts are a mode setting (`PUT .../settings` with `delivered`, stored under the `delivered` key): `{item key: {ingredient id: count}}`, at most 500 items, 2000 counts and 64000 bytes, each count checked against that item's guide and quantity. Counts for an ingredient the guide no longer has are left out when the page loads. They never count towards progress or the percentage. Backups carry the setting (a backup's value is used only when the profile has none, like `reveal`); the CSV export lists entries only and carries no settings.
 
 
+## Icons (local only)
+
+A mode folder can hold `icons.local.json`, which maps `category/<category-id>` or `<checklist-id>/<item-id>` to a PNG or SVG inside the game's `assets/`:
+
+```json
+{"category/relics": "icons/relic.png", "animals/elk": "icons/elk.svg"}
+```
+
+- A category with an image shows it on its map pins instead of the drawn icon; the pin's shape, colour and faded "found" look stay.
+- An entry with an image shows it beside its name, and its "Where to find" spots show it when the map is zoomed in as far as pins appear. Further out they stay dots or the heat map.
+
+The file is read on each request for the mode. A broken file, or a value that is not a PNG or SVG inside `assets/`, is logged and skipped. Never commit it or commercial artwork: `.gitignore` covers `packs/*/*/icons.local.json` and `packs/*/assets/icons/`, and pack updates never ship or replace the file. Browsers cache `assets/` files, so give a changed image a new name.
+
 ## Translations
 
 A mode can ship its text in other languages, in an `i18n/` folder next to `mode.yaml`. English stays the source of truth: the pack files are never translated in place, and anything without a translation shows in English.
@@ -336,7 +350,7 @@ Progress is the set of done **item keys** per profile, game and mode, stored in 
 Totals are always computed from the pack:
 
 - category total = max(markers placed, `expected_total`)
-- only `tracked` categories count; every checklist entry counts
+- only `tracked` categories count; every checklist entry counts unless its checklist has `counted: false`
 - done keys whose item has been removed are ignored but kept, so an item restored under the same key gets its state back.
 
 ## Upgrading from the first release (no format version)

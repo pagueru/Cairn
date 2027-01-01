@@ -5168,3 +5168,53 @@ def test_backup_carries_delivered_ingredients(tmp_path, packs):
     # The service worker keeps the new guide script in the app shell.
     sw = src.get("/sw.js").text
     assert '"/guide.js"' in sw
+
+
+# ---- local icons and uncounted checklists ----
+
+
+def test_local_icons_keep_only_images_inside_assets(client, packs, caplog):
+    assert client.get(BASE).json()["icons"] == {}
+    assets = packs / "valley" / "assets"
+    (assets / "icons").mkdir()
+    for name in ("pin a.png", "b.svg", "c.txt"):
+        (assets / "icons" / name).write_bytes(b"fake")
+    (packs.parent / "outside.png").write_bytes(b"fake")
+    (packs / "valley" / "main" / "icons.local.json").write_text(json.dumps({
+        "category/seeds": "icons/pin a.png", "story/q1": "icons/b.svg", "story/q2": "icons/c.txt",
+        "story/q3": "../../../outside.png", "story/q4": "icons/missing.png", "story/q5": 7,
+    }), encoding="utf-8")
+    assert client.get(BASE).json()["icons"] == {
+        "category/seeds": "/api/games/valley/assets/icons/pin%20a.png",
+        "story/q1": "/api/games/valley/assets/icons/b.svg",
+    }
+    assert client.get("/api/games/valley/assets/icons/pin%20a.png").content == b"fake"
+    assert "icons.local.json" in caplog.text
+
+
+@pytest.mark.parametrize("content", ["{not json", "[]", "[" * 100000])
+def test_broken_local_icons_file_is_ignored(client, packs, content):
+    (packs / "valley" / "main" / "icons.local.json").write_text(content, encoding="utf-8")
+    assert client.get(BASE).json()["icons"] == {}
+
+
+def test_uncounted_checklist_is_markable_but_outside_the_overall_totals(tmp_path, packs):
+    extra = {"name": "Outfits", "counted": False,
+             "sections": [{"id": "all", "items": [{"id": "coat", "name": "Coat"}]}]}
+    before = TestClient(create_app(packs, tmp_path / "a.db")).get(BASE + "/progress").json()["summary"]
+    (packs / "valley" / "main" / "checklists" / "outfits.yaml").write_text(yaml.safe_dump(extra))
+    client = TestClient(create_app(packs, tmp_path / "b.db"))
+    assert client.put(BASE + "/progress", json={"item": "check:outfits/coat", "done": True}).status_code == 200
+    got = client.get(BASE + "/progress").json()
+    assert "check:outfits/coat" in got["done"]
+    assert got["summary"]["checklists"]["outfits"]["done"] == 1
+    assert (got["summary"]["done"], got["summary"]["total"]) == (before["done"], before["total"])
+    counted = {c["id"]: c["counted"] for c in client.get(BASE).json()["checklists"]}
+    assert counted["outfits"] is False and counted["story"] is True
+
+
+def test_counted_must_be_a_boolean(tmp_path, packs):
+    (packs / "valley" / "main" / "checklists" / "bad.yaml").write_text(
+        yaml.safe_dump({"counted": "no", "sections": []}))
+    with pytest.raises(PackError, match="counted"):
+        create_app(packs, tmp_path / "a.db")
