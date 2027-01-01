@@ -1,4 +1,5 @@
 // The save file: its state in the header, the panel behind it, and a save dropped on the page.
+import { askSignIn } from "./api.js";
 import { el } from "./dom.js";
 import { t, tMessage } from "./legacy.js";
 
@@ -17,6 +18,34 @@ export function dialog(id, title) {
     box.showModal();
   };
   return { box, body, open };
+}
+
+// What a save import or Steam sync ticked, by checklist or map category; null when nothing shows.
+export function tickedList(ctx, keys, box, trigger) {
+  const { view } = ctx.store.get();
+  const wanted = new Set(keys || []);
+  if (!wanted.size) return null;
+  const groups = new Map();
+  const add = (label, name, go) => {
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(el("li", {}, el("button", { type: "button", class: "link", onclick: () => { box.close(); go(); } }, name)));
+  };
+  for (const list of view.checklists) {
+    for (const item of list.sections.flatMap((s) => (s.hidden ? [] : s.items))) {
+      if (wanted.has(item.key) && item.name !== undefined) {
+        add(list.name, item.name, () => ctx.openPanel({ type: "entry", key: item.key }, trigger));
+      }
+    }
+  }
+  for (const marker of view.markers) {
+    if (!wanted.has(marker.key)) continue;
+    const category = view.categories.find((c) => c.id === marker.category);
+    add(category?.name ?? marker.category, marker.name, () => ctx.focusMarker(marker.key));
+  }
+  if (!groups.size) return null;
+  return el("details", { class: "ticked" },
+    el("summary", {}, t("Show what was ticked ({n})", { n: keys.length })),
+    [...groups].map(([label, entries]) => el("div", {}, el("h3", {}, `${label} (${entries.length})`), el("ul", {}, entries))));
 }
 
 // The same database as the current interface, so a save picked there is offered here.
@@ -39,8 +68,9 @@ function handleStore(mode, use) {
 
 export function mount(root, ctx) {
   const { box, body, open } = dialog("save-dialog", t("Save file"));
-  let message = ""; // what the last reading here said, when it says more than the server's record
-  let failed = false;
+  let reading = false;
+  let error = null; // () => the text of what went wrong here
+  let nothingNew = false;
   let handle = null;
   let me = null;
 
@@ -70,15 +100,17 @@ export function mount(root, ctx) {
     button.hidden = !save?.available;
     if (!save?.available) return;
     const problem = save.problem;
-    warning.hidden = !(problem || failed);
+    warning.hidden = !(problem || error);
     const last = save.last_import;
-    status.textContent = message || (problem
+    const record = problem
       ? t("Save import isn't set up yet: {problem}", { problem: tMessage(problem) })
       : last ? t("Last import {when}: {found} done in the save, {added} newly ticked.", {
         when: new Date(last.at).toLocaleString(language === "en" ? undefined : language), found: last.found, added: last.added,
       })
-      : t("Pick your save file to tick off what it shows as done. Nothing is ever unticked."));
-    status.className = problem || failed ? "error" : "";
+      : t("Pick your save file to tick off what it shows as done. Nothing is ever unticked.");
+    status.textContent = reading ? t("Reading the save…")
+      : error ? error() : nothingNew ? `${record} ${t("Nothing new.")}` : record;
+    status.className = !reading && (problem || error) ? "error" : "";
     again.hidden = !handle || Boolean(problem);
     if (handle) again.textContent = t("Update from {name}", { name: handle.name });
     browse.hidden = drop.hidden = Boolean(problem);
@@ -86,59 +118,40 @@ export function mount(root, ctx) {
     browse.classList.toggle("main", again.hidden);
   }
 
-  // What the last import ticked, by checklist or map category.
   function renderTicked() {
-    const { save, view } = ctx.store.get();
-    const keys = save?.last_import?.ticked || [];
-    const groups = new Map();
-    const add = (label, name, go) => {
-      if (!groups.has(label)) groups.set(label, []);
-      groups.get(label).push(el("li", {}, el("button", { type: "button", class: "link", onclick: () => { box.close(); go(); } }, name)));
-    };
-    const wanted = new Set(keys);
-    for (const list of view.checklists) {
-      for (const item of list.sections.flatMap((s) => (s.hidden ? [] : s.items))) {
-        if (wanted.has(item.key) && item.name !== undefined) {
-          add(list.name, item.name, () => ctx.openPanel({ type: "entry", key: item.key }, button));
-        }
-      }
-    }
-    for (const marker of view.markers) {
-      if (!wanted.has(marker.key)) continue;
-      const category = view.categories.find((c) => c.id === marker.category);
-      add(category?.name ?? marker.category, marker.name, () => ctx.focusMarker(marker.key));
-    }
-    ticked.replaceChildren(...(groups.size ? [el("details", { class: "ticked" },
-      el("summary", {}, t("Show what was ticked ({n})", { n: keys.length })),
-      [...groups].map(([label, entries]) => el("div", {}, el("h3", {}, `${label} (${entries.length})`), el("ul", {}, entries))))] : []));
+    const keys = ctx.store.get().save?.last_import?.ticked;
+    const list = tickedList(ctx, keys, box, button);
+    ticked.replaceChildren(...(list ? [list] : []));
   }
 
-  function say(text, error = false) {
-    message = text;
-    failed = error;
+  function fail(text) {
+    reading = false;
+    error = text;
     render();
   }
 
   // Imports a save; true when it worked.
   async function upload(chosen) {
     open(button); // a save can be dropped with the panel closed
-    say(t("Reading the save…"));
+    reading = true;
+    error = null;
+    render();
     try {
       const tz = new Date().getTimezoneOffset();
       const res = await fetch(`${ctx.modeUrl()}/sync/save?name=${encodeURIComponent(chosen.name)}&tz=${tz}`, {
         method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Save-Name": chosen.name }, body: chosen,
       });
+      if (res.status === 401) askSignIn();
       if (res.status === 401) throw new Error(t("Please sign in."));
       const r = await res.json();
       if (!res.ok) throw new Error(typeof r.detail === "string" ? r.detail : res.statusText);
-      message = "";
-      failed = false;
       await ctx.reload();
+      reading = false;
+      nothingNew = !r.added.length;
       render();
-      if (!r.added.length) say(`${status.textContent} ${t("Nothing new.")}`);
       return true;
     } catch (err) {
-      say(t("Import failed: {error}", { error: tMessage(err.message) }), true);
+      fail(() => t("Import failed: {error}", { error: tMessage(err.message) }));
       return false;
     }
   }
@@ -166,12 +179,12 @@ export function mount(root, ctx) {
     let chosen;
     try {
       if (await handle.requestPermission({ mode: "read" }) !== "granted") {
-        say(t("The browser wasn't allowed to read the save. Press the button again and allow it."), true);
+        fail(() => t("The browser wasn't allowed to read the save. Press the button again and allow it."));
         return;
       }
       chosen = await handle.getFile();
     } catch (_) {
-      say(t("Couldn't read {name}. It may have been moved: choose the file again.", { name: handle.name }), true);
+      fail(() => t("Couldn't read {name}. It may have been moved: choose the file again.", { name: handle.name }));
       return;
     }
     await upload(chosen);
@@ -220,7 +233,10 @@ export function mount(root, ctx) {
     if (chosen) { renderTicked(); upload(chosen); }
   });
 
+  // A new record (import, reset, restore) outdates what was said about the one before.
+  ctx.store.subscribe(["save"], () => { error = null; nothingNew = false; });
   ctx.store.subscribe(["save", "view"], () => { render(); renderTicked(); });
+  ctx.provide("openSave", () => show(document.activeElement));
   render();
   loadHandle();
 }

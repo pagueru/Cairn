@@ -256,3 +256,105 @@ def test_install_only_when_the_browser_offers_it(page: Page, site: str) -> None:
     expect(button).to_be_hidden()
     page.evaluate("window.dispatchEvent(new Event('beforeinstallprompt', { cancelable: true }))")
     expect(button).to_be_visible()
+
+
+@pytest.mark.parametrize("width", [1100, 960])
+def test_save_button_stays_in_a_narrow_window(page: Page, site: str, width: int) -> None:  # noqa: F811
+    assert page.request.post(f"{site}{MODE_API}/sync/save", data=SAVE).ok
+    page.set_viewport_size({"width": width, "height": 800})
+    open_next(page, site)
+    expect(page.locator("#save-button .save-label")).to_be_visible()
+    expect(page.locator("#save-status")).to_be_hidden()
+    open_save(page)
+
+
+def test_a_failed_save_shows_over_the_dialog(page: Page, site: str) -> None:  # noqa: F811
+    page.route("**/main/settings", lambda r: r.fulfill(status=500, json={"detail": "boom"}))
+    open_next(page, site)
+    open_settings(page)
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_label("Revealed up to (Chapter)").select_option("c2")
+    notice = page.locator("#settings-dialog #notice")
+    expect(notice).to_have_text("Could not save: boom")
+    notice.click(trial=True)
+
+
+def test_steam_lists_what_it_ticked(page: Page, site: str) -> None:  # noqa: F811
+    sync = {"at": "2027-01-01T10:00:00Z", "unlocked": 1, "added": 1}
+    sync["ticked"] = ["check:relics/map-piece"]
+
+    def with_steam(route: Route) -> None:
+        response = route.fetch()
+        steam = {"available": True, "last_sync": sync}
+        route.fulfill(response=response, json={**response.json(), "steam": steam})
+
+    def with_key(route: Route) -> None:
+        response = route.fetch()
+        route.fulfill(response=response, json={**response.json(), "steam": True})
+
+    page.route("**/api/config", with_key)
+    page.route("**/main/progress", with_steam)
+    open_next(page, site)
+    open_settings(page)
+    dialog = page.locator("#settings-dialog")
+    dialog.get_by_text("Show what was ticked (1)").click()
+    dialog.get_by_role("button", name="Map piece").click()
+    expect(dialog).to_be_hidden()
+
+
+def test_nothing_new_is_forgotten_after_a_reset(page: Page, site: str) -> None:  # noqa: F811
+    assert page.request.post(f"{site}{MODE_API}/sync/save", data=SAVE).ok
+    open_next(page, site)
+    open_save(page)
+    page.locator(SAVE_INPUT).set_input_files(PAYLOAD)
+    expect(page.locator("#save-dialog")).to_contain_text("Nothing new.")
+    page.keyboard.press("Escape")
+    open_settings(page)
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Reset progress").click()
+    expect(page.locator("#progress")).to_contain_text("0 of")
+    page.keyboard.press("Escape")
+    open_save(page)
+    expect(page.locator("#save-dialog")).not_to_contain_text("Nothing new.")
+
+
+@pytest.mark.parametrize(
+    ("url", "dialog", "field"),
+    [("**/sync/save?*", "save", SAVE_INPUT), ("**/api/backup", "settings", "[accept*=json]")],
+)
+def test_a_refused_upload_asks_to_sign_in(
+    page: Page,  # noqa: F811
+    site: str,  # noqa: F811
+    url: str,
+    dialog: str,
+    field: str,
+) -> None:
+    page.route(url, lambda r: r.fulfill(status=401, json={"detail": "no"}))
+    open_next(page, site)
+    (open_save if dialog == "save" else open_settings)(page)
+    page.locator(field).set_input_files(PAYLOAD)
+    expect(page.get_by_role("link", name="Sign in on the current page")).to_be_visible()
+
+
+def test_other_screens_can_open_the_save_panel(page: Page, site: str) -> None:  # noqa: F811
+    open_next(page, site)
+    page.evaluate(
+        """async () => {
+            const { mount } = await import("/next/js/save.js");
+            const state = { save: null, view: { checklists: [], markers: [] }, config: {} };
+            const store = { get: () => state, subscribe() {} };
+            const provided = {};
+            const ctx = { store, provide: (name, fn) => { provided[name] = fn; } };
+            mount(document.body.appendChild(document.createElement("div")), ctx);
+            provided.openSave();
+        }"""
+    )
+    expect(page.locator("dialog[open]")).to_have_count(1)
+
+
+def test_room_for_point_editing(page: Page, site: str) -> None:  # noqa: F811
+    open_next(page, site)
+    open_settings(page)
+    slot = page.locator('[role="switch"] + #settings-edit')
+    expect(slot).to_be_attached()
+    expect(slot).to_be_hidden()

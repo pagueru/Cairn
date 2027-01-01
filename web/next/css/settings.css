@@ -34,3 +34,10 @@ body.dropping::after { content: ""; position: fixed; inset: 8px; z-index: 1300; 
 #save-dialog .dialog-body { gap: 12px; padding-top: 14px; }
 .ticked summary { cursor: pointer; }
 .ticked h3 { margin-top: 10px; }
+#settings-edit:empty { display: none; }
+
+/* base.css hides the save's date in a narrow window: the button keeps its label. */
+@media (max-width: 1100px) {
+  #save-button #save-status { display: none; }
+  #save-button #save-status ~ .save-label { display: inline; }
+}
