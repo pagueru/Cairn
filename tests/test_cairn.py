@@ -5239,6 +5239,11 @@ def test_broken_item_guide_never_breaks_the_pack(tmp_path, caplog):
         assert c.get(f"{BASE}/{path}").status_code == 404
 
 
+def test_the_whole_delivered_map_of_an_old_tab_is_refused(client):
+    r = client.put(BASE + "/settings", json={"delivered": {}})
+    assert r.status_code == 409 and "Reload" in r.json()["detail"]
+
+
 def test_guide_delivered_settings_are_validated_and_per_profile(tmp_path, packs):
     checklists = packs / "valley" / "main" / "checklists"
     (checklists / "story.guide.local.json").write_text(json.dumps({
@@ -5255,7 +5260,7 @@ def test_guide_delivered_settings_are_validated_and_per_profile(tmp_path, packs)
     assert c.get("/api/config", headers=owner).json()["editing"] is True
     key = "check:story/move-in"
     before = c.get(BASE + "/progress", headers=ann).json()
-    r = c.put(BASE + "/settings", json={"delivered": {key: {"pelt": 1}}}, headers=ann)
+    r = c.put(BASE + "/settings", json={"deliver": {key: {"pelt": 1}}}, headers=ann)
     assert r.status_code == 200 and r.json() == {"delivered": {key: {"pelt": 1}}}
     after = c.get(BASE + "/progress", headers=ann).json()
     assert after["delivered"] == {key: {"pelt": 1}}
@@ -5263,12 +5268,12 @@ def test_guide_delivered_settings_are_validated_and_per_profile(tmp_path, packs)
     assert after["done"] == before["done"] and after["summary"] == before["summary"]
     # Each profile keeps its own delivered ingredients.
     assert c.get(BASE + "/progress", headers=owner).json()["delivered"] == {}
-    assert c.put(BASE + "/settings", json={"delivered": {key: {"pelt": 2}}}, headers=owner).status_code == 200
+    assert c.put(BASE + "/settings", json={"deliver": {key: {"pelt": 2}}}, headers=owner).status_code == 200
     assert c.get(BASE + "/progress", headers=ann).json()["delivered"] == {key: {"pelt": 1}}
     assert c.get(BASE + "/progress", headers=owner).json()["delivered"] == {key: {"pelt": 2}}
     # Bad shapes, unknown items or ingredients, out-of-range counts and oversized maps are refused.
     for bad in ("nope", {key: "nope"}):
-        assert c.put(BASE + "/settings", json={"delivered": bad}, headers=ann).status_code == 422
+        assert c.put(BASE + "/settings", json={"deliver": bad}, headers=ann).status_code == 422
     for bad in [
         {"check:story/twist": {"pelt": 1}},
         {key: {"nope": 1}},
@@ -5278,14 +5283,14 @@ def test_guide_delivered_settings_are_validated_and_per_profile(tmp_path, packs)
         {f"check:story/item{i}": {"pelt": 1} for i in range(501)},
         {key: {f"{'x' * 96}-{i:03d}": 1 for i in range(700)}},
     ]:
-        rr = c.put(BASE + "/settings", json={"delivered": bad}, headers=ann)
+        rr = c.put(BASE + "/settings", json={"deliver": bad}, headers=ann)
         assert rr.status_code == 400, (bad, rr.text)
-    assert c.put(BASE + "/settings", json={"delivered": {key: {"pelt": "x"}}}, headers=ann).status_code == 422
+    assert c.put(BASE + "/settings", json={"deliver": {key: {"pelt": "x"}}}, headers=ann).status_code == 422
     assert c.put(BASE + "/settings", json={}, headers=ann).status_code == 400
     # Zero clears one ingredient; an empty map clears the whole setting.
-    assert c.put(BASE + "/settings", json={"delivered": {key: {"pelt": 0}}}, headers=ann).json() == {"delivered": {}}
+    assert c.put(BASE + "/settings", json={"deliver": {key: {"pelt": 0}}}, headers=ann).json() == {"delivered": {}}
     assert c.get(BASE + "/progress", headers=ann).json()["delivered"] == {}
-    assert c.put(BASE + "/settings", json={"delivered": {key: {"hide": 1}}}, headers=ann).status_code == 200
+    assert c.put(BASE + "/settings", json={"deliver": {key: {"hide": 1}}}, headers=ann).status_code == 200
     assert c.delete(BASE + "/progress", headers=ann).status_code == 200
     assert c.get(BASE + "/progress", headers=ann).json()["delivered"] == {}
 
@@ -5299,14 +5304,14 @@ def test_delivered_counts_survive_a_changed_guide(tmp_path, packs):
     write({"id": "pelt", "qty": 3}, {"id": "hide", "qty": 1})
     client = TestClient(create_app(packs, tmp_path / "cairn.db", editing=True))
     key = "check:story/move-in"
-    assert client.put(BASE + "/settings", json={"delivered": {key: {"pelt": 3, "hide": 1}}}).status_code == 200
+    assert client.put(BASE + "/settings", json={"deliver": {key: {"pelt": 3, "hide": 1}}}).status_code == 200
     write({"id": "pelt", "qty": 2}, {"id": "antler", "qty": 1})
     os.utime(guide, (1, 1))
     served = client.get(BASE + "/progress").json()["delivered"]
     assert served == {key: {"pelt": 2}}
     # What the page got back can be saved again, with a new mark on top.
     served[key]["antler"] = 1
-    assert client.put(BASE + "/settings", json={"delivered": served}).status_code == 200
+    assert client.put(BASE + "/settings", json={"deliver": served}).status_code == 200
 
 
 def test_backup_carries_delivered_ingredients(tmp_path, packs):
@@ -5316,7 +5321,7 @@ def test_backup_carries_delivered_ingredients(tmp_path, packs):
     }), encoding="utf-8")
     src = TestClient(create_app(packs, tmp_path / "a.sqlite"))
     key = "check:story/move-in"
-    assert src.put(BASE + "/settings", json={"delivered": {key: {"pelt": 1}}}).status_code == 200
+    assert src.put(BASE + "/settings", json={"deliver": {key: {"pelt": 1}}}).status_code == 200
     backup = src.get("/api/backup").json()
     rows = [s for s in backup["settings"] if s["key"] == "delivered"]
     assert len(rows) == 1 and json.loads(rows[0]["value"]) == {key: {"pelt": 1}}

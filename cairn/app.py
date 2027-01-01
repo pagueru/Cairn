@@ -170,7 +170,7 @@ class NoteIn(BaseModel):
 
 class SettingsIn(BaseModel):
     reveal: str | None = None
-    delivered: dict[str, dict[str, int]] | None = None  # replaces the whole map
+    delivered: dict[str, dict[str, int]] | None = None  # the whole map: refused
     deliver: dict[str, dict[str, int]] | None = None  # only these counts; zero removes one
 
 
@@ -1039,14 +1039,14 @@ def create_app(
         mode = get_mode(game_id, mode_id)
         profile = user.profile
         out: dict[str, Any] = {}
+        # Only a tab from before an upgrade sends this, and its whole map would undo newer counts.
+        if body.delivered is not None:
+            raise HTTPException(409, "This page is out of date. Reload it and try again.")
         if body.reveal is not None:
             if body.reveal not in mode.spoiler_ids():
                 raise HTTPException(400, f"unknown spoiler level {body.reveal!r}")
             progress.set_setting(profile, mode, "reveal", body.reveal)
             out["reveal"] = progress.reveal(profile, mode)
-        if body.delivered is not None:
-            out["delivered"] = validate_delivered(mode, body.delivered)
-            progress.set_delivered(profile, mode, out["delivered"])
         if body.deliver is not None:
             validate_delivered(mode, body.deliver)
             try:
