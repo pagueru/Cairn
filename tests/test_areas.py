@@ -145,3 +145,29 @@ def test_a_mode_without_guides_has_an_empty_batch(tmp_path, root):
     (root / "valley" / "main" / "checklists" / "gear.guide.local.json").unlink()
     client = TestClient(create_app(root, tmp_path / "cairn.db"))
     assert client.get(f"{BASE}/guides").json() == {"items": {}, "groups": []}
+
+
+def test_counts_in_a_box_include_its_edges(client):
+    assert counts(client, "?south=-10&west=5&north=-5&east=10") == {"beasts/deer": 1, "beasts/crow": 2}
+
+
+def test_a_box_leaves_hidden_regions_out(client):
+    everything = "south=-100&west=0&north=0&east=100"
+    assert counts(client, f"?{everything}")["beasts/deer"] == 3
+    assert counts(client, f"?{everything}&hide=two")["beasts/deer"] == 2
+
+
+def test_region_and_circle_win_over_a_box(client):
+    box = "south=-90&west=10&north=-90&east=10"
+    assert counts(client, f"?region=north&{box}") == counts(client, "?region=north")
+    assert counts(client, f"?lat=-10&lng=10&radius=1&{box}") == {"beasts/deer": 1}
+
+
+@pytest.mark.parametrize("query", [
+    "south=-10", "south=-10&west=5&north=-5", "south=nan&west=5&north=-5&east=10",
+    "south=-10&west=5&north=inf&east=10", "south=-5&west=5&north=-10&east=10",
+    "south=-10&west=10&north=-5&east=5",
+])
+def test_a_bad_box_is_refused(client, query):
+    r = client.get(f"{BASE}/lives-here?{query}")
+    assert (r.status_code, r.json()["detail"]) == (422, "a box needs south, west, north and east")
