@@ -82,16 +82,16 @@ export function mount(root, ctx) {
   }
   const mapButton = (focus, go, cls = "btn") => (go ? button(focus, t("Show on the map"), go, { class: cls }) : null);
 
-  // Where a mission starts; nothing while the region around it is still closed.
-  function startOf({ mission }) {
-    if (mission?.lat == null) return null;
+  // Where a mission starts or a thing lies; nothing while the region around it is still closed.
+  function placeOf({ mission, place }) {
+    if (place?.lat == null) return null;
     const { view } = store.get();
-    const at = [mission.lat, mission.lng];
+    const at = [place.lat, place.lng];
     if (view.closedAreas.some((a) => a.map === view.maps[0]?.id && whereInPolygon(at, a.polygon))) return null;
-    return section("start", t("Starts at"),
-      mission.approx ? para(t("Approximate place")) : null,
-      mission.camp ? para(t("At the camp, which moves as the story goes on.")) : null,
-      mapButton("start", () => ctx.showPlace({ lat: mission.lat, lng: mission.lng })));
+    return section("place", mission ? t("Starts at") : t("Where to find"),
+      place.approx ? para(t("Approximate place")) : null,
+      place.camp ? para(t("At the camp, which moves as the story goes on.")) : null,
+      mapButton("place", () => ctx.showPlace({ lat: place.lat, lng: place.lng })));
   }
 
   function unlockedBy({ mission }) {
@@ -409,8 +409,8 @@ export function mount(root, ctx) {
     return [
       ...top,
       section("mission", t("Mission"), para(mission?.chapter), para(mission?.type && t("Type: {type}", { type: mission.type })),
-        para(mission?.giver && t("Given by: {name}", { name: mission.giver }))),
-      startOf(entity),
+        para(mission && entity.place?.giver && t("Given by: {name}", { name: entity.place.giver }))),
+      placeOf(entity),
       unlockedBy(entity),
       section("where", t("Where"), spotDetails(panel.point), entity.located ? commonRegions() : null,
         rowWhere ? mapButton("row-where", onMap(rowWhere)) : null, marker ? nearest(marker) : null),
@@ -510,6 +510,6 @@ export function mount(root, ctx) {
     ctx.closePanel();
   });
   store.subscribe(["panel", "view", "found", "delivered", "notes", "inventory", "inventoryError", "guides",
-    "guidesError", "areas", "areasError", "sources", "summary", "starts", "unlocks"], render);
+    "guidesError", "areas", "areasError", "sources", "summary", "places", "unlocks"], render);
   render();
 }

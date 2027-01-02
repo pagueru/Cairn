@@ -1,7 +1,8 @@
-"""The mode's missions.local.json: where a mission starts and who gives it.
+"""The mode's places.local.json: where an entry is on the map (a mission's start, a piece to
+pick up) and, for a mission, who gives it.
 
 Local-only game data, never committed. Keyed by "<checklist>/<item>"; without the file the
-mission sheet says nothing about either.
+sheets say nothing about either.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from .packs import Mode, _is_pos
 
 log = logging.getLogger(__name__)
 
-FILE = "missions.local.json"
+FILE = "places.local.json"
 
 
 def load(mode: Mode) -> dict[str, dict[str, Any]]:
