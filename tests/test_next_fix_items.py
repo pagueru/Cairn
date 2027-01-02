@@ -44,7 +44,9 @@ def unlocked(jobs: None, extras: None, frontier: Path) -> None:  # noqa: ARG001 
     }
     (mode / unlocks.FILE).write_text(json.dumps({"missions": missions}), encoding="utf-8")
     # Present when the pack loads; a test may rewrite it.
-    (mode / "checklists" / "guns.guide.local.json").write_text('{"items": {}}', encoding="utf-8")
+    (mode / "checklists" / "guns.guide.local.json").write_text(
+        json.dumps({"items": {"old-rifle": {"how": "Buy it."}}}), encoding="utf-8"
+    )
 
 
 @pytest.mark.usefixtures("unlocked")
