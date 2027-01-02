@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .inventory import _text
-from .packs import Mode
+
+if TYPE_CHECKING:
+    from .packs import Mode
 
 log = logging.getLogger(__name__)
 
@@ -81,7 +83,10 @@ def _level_from_marks(levels: list[dict], done: set[str], sources: dict[str, str
 
 
 def view(
-    local: dict[str, Any], stored: str | None, done: set[str], sources: dict[str, str],
+    local: dict[str, Any],
+    stored: str | None,
+    done: set[str],
+    sources: dict[str, str],
 ) -> dict[str, Any]:
     """What the page shows. Only the current level's text and the next one's mission go out."""
     out: dict[str, Any] = {"ability": None, "missions": local["missions"]}
@@ -97,7 +102,9 @@ def view(
             level = None
     if type(level) is int and 1 <= level <= len(levels):
         out["ability"] = {
-            "name": ability["name"], "level": level, "about": levels[level - 1]["about"],
+            "name": ability["name"],
+            "level": level,
+            "about": levels[level - 1]["about"],
             "next": levels[level]["mission"] if level < len(levels) else None,
         }
     return out

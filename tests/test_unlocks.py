@@ -1,4 +1,4 @@
-# ruff: noqa: INP001 (tests/ is not a package)
+# ruff: noqa: INP001, RUF100 (tests/ is not a package; seen only from outside it)
 """What missions unlock, and the ability level a save records."""
 
 import json
@@ -8,10 +8,14 @@ from http import HTTPStatus
 from pathlib import Path
 
 import pytest
-from cairn import saves, unlocks
-from cairn.app import create_app
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from fastapi.testclient import TestClient
+
+# isort: split
+from cairn import saves, unlocks
+from cairn.app import create_app
+
+# isort: split
 from test_cairn import make_rdr2_save, write_game
 
 KEY = bytes(range(32))
