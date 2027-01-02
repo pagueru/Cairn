@@ -59,7 +59,7 @@ def host_of(value: str) -> str:
         if netloc.endswith(default):
             netloc = netloc[: -len(default)]
     return netloc
-from . import areas, inventory
+from . import areas, inventory, missions
 from . import onedrive as od
 from . import saves
 from .steam import STEAM_ID_RE, Fetcher, SteamError, can_sync, fetch_summary, fetch_unlocked, sync_mode
@@ -721,6 +721,12 @@ def create_app(
             raise HTTPException(404, "this mode has no inventory")
         stored = progress.get_setting(user.profile, mode, inventory.SETTING)
         return inventory.view(local, stored, local_icons(mode))
+
+    @app.get(base + "/missions")
+    def get_missions(game_id: str, mode_id: str) -> dict:
+        """Where each mission starts and who gives it, from missions.local.json. The page shows
+        it only on the sheet of an entry that is open at the player's reveal level."""
+        return missions.load(get_mode(game_id, mode_id))
 
     @app.get(base + "/progress")
     def get_progress(game_id: str, mode_id: str, user: User = Depends(current_user)) -> dict:

@@ -11,7 +11,7 @@ function countBy(values) {
   return out;
 }
 
-export function createEntities({ view, guides, inventory, notes, sources, needs, found = new Set(), delivered = {}, text = plain }) {
+export function createEntities({ view, guides, inventory, notes, sources, needs, found = new Set(), delivered = {}, starts, text = plain }) {
   const byKey = new Map(); // every key that opens a sheet, aliases included
   const byRef = new Map(); // "<list>/<item>" -> entry entity
   const inSave = new Set(); // refs the pack ties to the save
@@ -65,6 +65,7 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
           byRef.set(ref, add(item.key, item.key, { ...fields, secret: true, note: null }));
           continue;
         }
+        if (fields.mission) fields.mission = { ...fields.mission, ...starts?.[ref] };
         const guide = recipes[ref] ?? null;
         const entity = add(item.key, item.key, {
           ...fields, ...fromData(item), guide, located: located.has(id), icon: view.icons?.[ref] ?? null,

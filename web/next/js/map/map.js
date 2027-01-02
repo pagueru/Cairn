@@ -27,6 +27,7 @@ export function mount(root, ctx) {
   const pins = L.layerGroup();
   const area = L.layerGroup();
   const tints = L.layerGroup();
+  const mark = L.layerGroup(); // a place being shown: not a pin, gone with the sheet
   let tinted = null; // the regions being picked from
   let areaPolygons = null;
   let areaRenderer = null;
@@ -128,11 +129,14 @@ export function mount(root, ctx) {
     area.addTo(map);
     tints.clearLayers();
     tints.addTo(map);
+    mark.clearLayers();
+    mark.addTo(map);
     pins.addTo(map);
     map.on("moveend zoomend resize", draw);
     map.on("moveend", () => moveListeners.forEach((fn) => fn()));
     map.on("dragstart", () => visited.clear());
     map.on("click", (e) => {
+      mark.clearLayers();
       const at = { lat: e.latlng.lat, lng: e.latlng.lng, map: def.id };
       clickListeners.forEach((fn) => fn(at));
     });
@@ -355,6 +359,19 @@ export function mount(root, ctx) {
     centreOn(marker);
   }
 
+  // Places come from local files that give positions on the game's first map.
+  function showPlace({ lat, lng }) {
+    ctx.go("map");
+    setMap(maps[0].id);
+    resize();
+    mark.clearLayers();
+    mark.addLayer(L.marker([lat, lng], {
+      interactive: false, keyboard: false, zIndexOffset: 1000,
+      icon: L.divIcon({ className: "place-mark", iconSize: [36, 36] }),
+    }));
+    map.setView([lat, lng], Math.max(map.getZoom(), closeZoom()), { animate: false });
+  }
+
   function nearest() {
     const list = shown();
     const canBeFound = (m) => completable(category(m.category) || {});
@@ -437,6 +454,7 @@ export function mount(root, ctx) {
     .append(el("button", { id: "nearest", class: "btn", type: "button", onclick: nearest }, t("Go to the nearest")));
 
   ctx.provide("focusMarker", focusMarker);
+  ctx.provide("showPlace", showPlace);
   ctx.provide("showSpecies", species.show);
   ctx.provide("hideSpecies", species.hide);
   ctx.provide("mapView", () => ({ map: def.id, centre: map.getCenter(), zoom: map.getZoom(), bounds: map.getBounds() }));
@@ -460,6 +478,7 @@ export function mount(root, ctx) {
   });
 
   store.subscribe(["panel"], ({ panel }) => {
+    mark.clearLayers();
     if (!opened) return;
     if (!panel) backToPin();
     else if (panel.type !== "point" || panel.key !== opened) opened = null; // another sheet took its place

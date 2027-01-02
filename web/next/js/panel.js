@@ -3,6 +3,7 @@ import { bearing } from "./area.js";
 import {
   t, guideDeliveredCount, guideGroupNeeds, guideHeld, guideLabel, guideWithSave, wherePointTime,
   wherePopupHabitat, whereDots, whereRegionAt,
+  whereInPolygon,
 } from "./legacy.js";
 import { dollars, el, safeUrl } from "./dom.js";
 import { backToList, cameFromList } from "./list.js";
@@ -80,6 +81,18 @@ export function mount(root, ctx) {
     return key ? () => ctx.focusMarker(key) : null;
   }
   const mapButton = (focus, go, cls = "btn") => (go ? button(focus, t("Show on the map"), go, { class: cls }) : null);
+
+  // Where a mission starts; nothing while the region around it is still closed.
+  function startOf({ mission }) {
+    if (mission?.lat == null) return null;
+    const { view } = store.get();
+    const at = [mission.lat, mission.lng];
+    if (view.closedAreas.some((a) => a.map === view.maps[0]?.id && whereInPolygon(at, a.polygon))) return null;
+    return section("start", t("Starts at"),
+      mission.approx ? para(t("Approximate place")) : null,
+      mission.camp ? para(t("At the camp, which moves as the story goes on.")) : null,
+      mapButton("start", () => ctx.showPlace({ lat: mission.lat, lng: mission.lng })));
+  }
 
   // The recipe's group in the shape web/guide.js reads.
   function groupOf(ref) {
@@ -388,7 +401,9 @@ export function mount(root, ctx) {
     const { mission } = entity;
     return [
       ...top,
-      section("mission", t("Mission"), para(mission?.chapter), para(mission?.type && t("Type: {type}", { type: mission.type }))),
+      section("mission", t("Mission"), para(mission?.chapter), para(mission?.type && t("Type: {type}", { type: mission.type })),
+        para(mission?.giver && t("Given by: {name}", { name: mission.giver }))),
+      startOf(entity),
       section("where", t("Where"), spotDetails(panel.point), entity.located ? commonRegions() : null,
         rowWhere ? mapButton("row-where", onMap(rowWhere)) : null, marker ? nearest(marker) : null),
       entity.kind === "entry" ? materials(entity) : null,
@@ -487,6 +502,6 @@ export function mount(root, ctx) {
     ctx.closePanel();
   });
   store.subscribe(["panel", "view", "found", "delivered", "notes", "inventory", "inventoryError", "guides",
-    "guidesError", "areas", "areasError", "sources", "summary"], render);
+    "guidesError", "areas", "areasError", "sources", "summary", "starts"], render);
   render();
 }
