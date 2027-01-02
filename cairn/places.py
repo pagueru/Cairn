@@ -1,5 +1,6 @@
-"""The mode's places.local.json: where an entry is on the map (a mission's start, a piece to
-pick up) and, for a mission, who gives it.
+"""The mode's places.local.json: where an entry is on the map and who gives a mission.
+
+A place is a mission's start or a piece to pick up.
 
 Local-only game data, never committed. Keyed by "<checklist>/<item>"; without the file the
 sheets say nothing about either.
@@ -40,8 +41,12 @@ def load(mode: Mode) -> dict[str, dict[str, Any]]:
             continue
         entry: dict[str, Any] = {}
         if _is_pos([raw.get("lat"), raw.get("lng")]):
-            entry = {"lat": raw["lat"], "lng": raw["lng"],
-                     "approx": raw.get("approx") is True, "camp": raw.get("camp") is True}
+            entry = {
+                "lat": raw["lat"],
+                "lng": raw["lng"],
+                "approx": raw.get("approx") is True,
+                "camp": raw.get("camp") is True,
+            }
         if isinstance(raw.get("giver"), str) and raw["giver"].strip():
             entry["giver"] = raw["giver"].strip()
         if entry:
