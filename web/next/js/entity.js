@@ -16,6 +16,7 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
   const byRef = new Map(); // "<list>/<item>" -> entry entity
   const inSave = new Set(); // refs the pack ties to the save
   const implying = []; // entries that imply exactly one map point
+  const saveCodes = new Map(); // entry entity -> the item code its save key names
   const things = [];
   const lists = new Map(view.checklists.map((list) => [list.id, list]));
   // A closed entry reaches the view without a key, so a missing one in such a list may be closed.
@@ -75,6 +76,8 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
           owned: Boolean(guide?.owned) && qtyHeld(guide.owned) > 0,
         });
         byRef.set(ref, entity);
+        const code = /^compendium:0x([0-9a-f]{8})$/i.exec(item.save ?? "")?.[1];
+        if (code) saveCodes.set(entity, code.toLowerCase());
         const [implied, ...others] = item.implies ?? [];
         if (implied?.startsWith("marker:") && !others.length) implying.push([entity, implied]);
       }
@@ -113,7 +116,7 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
   for (const group of inventory?.groups ?? []) {
     for (const row of group.rows) {
       const seen = rows.get(row.id);
-      if (seen) seen.row = { ...seen.row, qty: seen.row.qty + row.qty };
+      if (seen) seen.row = { ...seen.row, qty: seen.row.qty + row.qty, also: [...(seen.row.also ?? []), ...(row.also ?? [])] };
       else rows.set(row.id, { row, group: text(group.name) });
     }
   }
@@ -164,6 +167,26 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
       kind: "item", name, english: typeof row.name === "string" ? row.name : row.name?.en ?? name,
       group, owned: row.qty > 0, icon: row.icon ?? null, item: row,
     });
+  }
+
+  // "Unlocked by": the missions whose unlocks carry one of the thing's codes. Names prove nothing.
+  // Only missions already given their unlocks count, so a closed or unrevealed one leaves no trace.
+  const unlockers = new Map(); // item code -> [group, mission]
+  for (const mission of byRef.values()) {
+    for (const [group, codes] of Object.entries(mission.mission?.unlocks?.codes ?? {})) {
+      for (const code of codes) {
+        if (!unlockers.has(code)) unlockers.set(code, []);
+        unlockers.get(code).push([group, mission]);
+      }
+    }
+  }
+  for (const entity of things) {
+    const codes = [saveCodes.get(entity), entity.item?.id, ...(entity.item?.also ?? []),
+      entity.guide?.owned?.replace(/^0x/i, "").toLowerCase()];
+    const found = codes.flatMap((code) => unlockers.get(code) ?? []);
+    if (!found.length) continue;
+    const of = (group) => [...new Set(found.filter(([g]) => g === group).map(([, mission]) => mission))];
+    entity.unlockedBy = { sold: of("sold"), given: of("given") };
   }
 
   // "Used in": recipes first (by hunting place and by item code), then what the bag row says.

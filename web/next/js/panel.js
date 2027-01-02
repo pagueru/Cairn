@@ -102,6 +102,16 @@ export function mount(root, ctx) {
       given ? [el("h4", {}, t("You receive")), list(given)] : null);
   }
 
+  function unlockedFrom({ unlockedBy }) {
+    const { sold = [], given = [] } = unlockedBy ?? {};
+    const missions = (group, all) => el("ul", {}, all.map((m) => line(
+      `${group}:${m.key}`, m.name, null, null, (e) => ctx.openPanel({ type: "entry", key: m.key }, e.currentTarget))));
+    return section("unlocked-by", t("Unlocked by"),
+      sold.length ? [el("h4", {}, t("For sale after")), missions("sold", sold),
+        sold.some((m) => m.mission.unlocks.limited) ? para(t("Some only in certain shops or regions."), "muted") : null] : null,
+      given.length ? [el("h4", {}, t("You receive in")), missions("given", given)] : null);
+  }
+
   // The recipe's group in the shape web/guide.js reads.
   function groupOf(ref) {
     const { guides } = store.get();
@@ -413,6 +423,7 @@ export function mount(root, ctx) {
         para(mission && entity.place?.giver && t("Given by: {name}", { name: entity.place.giver }))),
       placeOf(entity),
       unlockedBy(entity),
+      unlockedFrom(entity),
       section("where", t("Where"), spotDetails(panel.point), entity.located ? commonRegions() : null,
         rowWhere ? mapButton("row-where", onMap(rowWhere)) : null, marker ? nearest(marker) : null),
       entity.kind === "entry" ? materials(entity) : null,

@@ -116,6 +116,8 @@ def view(local: dict[str, Any], stored: str | None, icons: dict[str, str]) -> di
         row = found.setdefault(group, {}).setdefault(
             key, {"id": item_hash, "name": name, "qty": 0, "icon": icon, **_details(item)})
         row["qty"] += qty
+        if item_hash != row["id"] and item_hash not in row.get("also", []):
+            row.setdefault("also", []).append(item_hash)
     out["groups"] = [
         {"id": g["id"], "name": _text(g.get("name")) or g["id"], "rows": list(found[g["id"]].values())}
         for g in local["groups"] if g["id"] in found

@@ -6,13 +6,15 @@ Local-only game data, never committed; without the file the page shows neither.
                                 "from": level}},
  "ability": {"name": name, "levels": [{"about": name, "mission": "<checklist>/<item>"}]}}
 
-A name is a string or {language: string}. The player's level comes from the last imported save.
+A name is a string or {language: string}; the latter may carry "item": [item code], which goes
+out as "codes": {"sold": [code], "given": [code]} so that an item's sheet can name the mission. The player's level comes from the last imported save.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
 from .inventory import _text
@@ -24,6 +26,18 @@ log = logging.getLogger(__name__)
 
 FILE = "unlocks.local.json"
 SETTING = "save_ability"  # {"level": n}, or "" when the last save did not say
+CODE = re.compile(r"0x([0-9a-fA-F]{1,8})")
+
+
+def _codes(rows: list) -> list[str]:
+    """The item codes beside the usable names, as the bag spells them (8 hex digits)."""
+    out: dict[str, None] = {}
+    for row in rows:
+        items = row.get("item") if isinstance(row, dict) and _text(row) else None
+        for code in items if isinstance(items, list) else []:
+            if isinstance(code, str) and (m := CODE.fullmatch(code)):
+                out[m[1].lower().zfill(8)] = None
+    return list(out)
 
 
 def _missions(raw: Any) -> dict[str, dict[str, Any]]:
@@ -33,9 +47,11 @@ def _missions(raw: Any) -> dict[str, dict[str, Any]]:
             continue
         entry: dict[str, Any] = {}
         for group in ("sold", "given"):
-            rows = groups.get(group)
-            if names := [n for n in map(_text, rows if isinstance(rows, list) else []) if n]:
+            rows = groups.get(group) if isinstance(groups.get(group), list) else []
+            if names := [n for n in map(_text, rows) if n]:
                 entry[group] = names
+            if codes := _codes(rows):
+                entry.setdefault("codes", {})[group] = codes
         if "sold" in entry and groups.get("limited") is True:
             entry["limited"] = True
         if entry:
