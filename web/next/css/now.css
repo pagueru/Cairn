@@ -1,13 +1,15 @@
 /* Styles of the now front: the now screen and the history. */
-.now { display: grid; grid-template-columns: repeat(2, minmax(0, 667px)); align-items: start; gap: 56px; padding: 32px; }
+/* One column when two would be too narrow to read, as with the sheet open in a small window. */
+.now { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); align-items: start; gap: 56px; max-width: 1454px; padding: 32px; }
 .now section { margin-bottom: 44px; }
 .now .note { margin: 4px 0 14px; }
 .now .more { margin-top: 10px; }
-.now-row { display: grid; align-items: center; gap: 2px 14px; width: 100%; min-height: 44px; padding: 6px 4px; border-top: 1px solid var(--border); }
+.now-row { display: grid; align-items: center; gap: 2px 14px; width: 100%; min-height: 44px; padding: 6px 4px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 button.now-row:hover { background: var(--panel-2); }
-.now-row.entry { grid-template-columns: 68px minmax(0, 1fr) auto; }
-.now-row.recipe, .now-row.goal { grid-template-columns: minmax(0, 1fr) auto; }
-.now-row.recipe.iconed { grid-template-columns: 36px minmax(0, 1fr) auto; }
+/* What is beside a name takes half the row at most: a long one wraps instead of squeezing the name. */
+.now-row.entry { grid-template-columns: 68px minmax(0, 1fr) fit-content(50%); }
+.now-row.recipe, .now-row.goal { grid-template-columns: minmax(0, 1fr) fit-content(50%); }
+.now-row.recipe.iconed { grid-template-columns: 36px minmax(0, 1fr) fit-content(50%); }
 .now-row .sub { display: block; }
 .now-row .bar { grid-column: 1 / -1; }
 
