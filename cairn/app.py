@@ -59,7 +59,7 @@ def host_of(value: str) -> str:
         if netloc.endswith(default):
             netloc = netloc[: -len(default)]
     return netloc
-from . import areas, inventory, places, unlocks
+from . import areas, camp, inventory, places, unlocks
 from . import onedrive as od
 from . import saves
 from .steam import STEAM_ID_RE, Fetcher, SteamError, can_sync, fetch_summary, fetch_unlocked, sync_mode
@@ -730,12 +730,18 @@ def create_app(
 
     @app.get(base + "/unlocks")
     def get_unlocks(game_id: str, mode_id: str, user: User = Depends(current_user)) -> dict:
-        """What each mission unlocks, from unlocks.local.json, and the ability level in the
-        profile's last imported save. The page shows only what is open at the reveal level."""
+        """What each mission unlocks, from unlocks.local.json, and the ability level and camp
+        upgrades in the profile's last imported save. The page shows only what is open at the
+        reveal level."""
         mode = get_mode(game_id, mode_id)
         stored = progress.get_setting(user.profile, mode, unlocks.SETTING)
-        return unlocks.view(unlocks.load(mode), stored, progress.done(user.profile, mode),
-                            progress.sources(user.profile, mode))
+        done = progress.done(user.profile, mode)
+        out = unlocks.view(unlocks.load(mode), stored, done, progress.sources(user.profile, mode))
+        if ledger := camp.load(mode):
+            out["missions"].setdefault(ledger["mission"], {})["camp"] = ledger["name"]
+            if upgrades := camp.view(ledger, progress.get_setting(user.profile, mode, camp.SETTING), done):
+                out["camp"] = upgrades
+        return out
 
     @app.get(base + "/progress")
     def get_progress(game_id: str, mode_id: str, user: User = Depends(current_user)) -> dict:

@@ -210,6 +210,16 @@ offset and size last). Its root struct has a field `0x1806E28A` (a struct) whose
 bits for rewards already granted; bits 1 to 5 are the five Dead Eye levels. Checked against the finished missions of 20
 saves from two players, at levels 1, 2, 4 and 5.
 
+## Camp upgrades (used)
+
+In the same root struct as the Dead Eye level, the field `0xA08031A2` (a struct) has one u32 per upgrade of the camp's
+ledger; the field names are in `RDR2_CAMP_UPGRADES`. 1 is "not bought". The wagons, the ammunition and the lodging go up
+by 1 to 4, the horse station goes to 2, and the coop, the boat and the leather tools go straight to 4. Checked against
+23 saves from two players and, for one of them, against the ledger's own list of expenses; the boat was never seen bought.
+
+The values only tell what was bought in chapters 2 to 4. The camp of chapter 6 sets every one back to 1, the leather
+tools to 2 and the lodging to 3, and the epilogue's camps set the horse station to 2.
+
 ## Legendary animals (used)
 
 A save from just after killing and skinning the Legendary White Bison (2026-12-03) differs from

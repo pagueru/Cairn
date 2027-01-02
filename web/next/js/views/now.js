@@ -96,6 +96,21 @@ export function mount(root, ctx) {
         el("span", {}, mission.name), side) : null);
   }
 
+  // What the camp's ledger still sells, then what is bought, as of the last save.
+  function camp({ unlocks, view }) {
+    const shown = (unlocks?.camp ?? []).filter((upgrade) => view.reached(upgrade.from));
+    if (!shown.length) return null;
+    const names = shown.filter((u) => !u.next).map((u) => ctx.localText(u.name));
+    return block("camp", t("Camp"), t("Bought at the ledger with the camp's money. As of your last save."),
+      ...shown.filter((u) => u.next).map(({ name, bought, steps, next }) => el("div", { class: "now-row goal" },
+        el("span", {}, ctx.localText(name),
+          steps > 1 ? el("span", { class: "muted" }, ` · ${t("level {n} of {total}", { n: bought + 1, total: steps + 1 })}`) : null,
+          el("span", { class: "muted sub" }, ctx.localText(next.about))),
+        el("span", { class: "muted price" }, ctx.localText(next.price),
+          steps > 1 ? el("span", { class: "sub" }, t("for level {n}", { n: bought + 2 })) : null))),
+      names.length ? el("p", { class: "muted bought" }, t("Already bought: {names}", { names: names.join(", ") })) : null);
+  }
+
   function render(state) {
     const { view, summary } = state;
     const close = almostDone(view, summary);
@@ -106,6 +121,7 @@ export function mount(root, ctx) {
         making(state)),
       el("div", {},
         ability(state),
+        camp(state),
         close.length ? block("almost", t("Almost done"), t("The collections closest to the end"),
           ...close.map((c) => goal(
             { "data-goal": `${c.kind === "list" ? "list" : "cat"}:${c.id}`,
