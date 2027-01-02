@@ -65,8 +65,10 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
           byRef.set(ref, add(item.key, item.key, { ...fields, secret: true, note: null }));
           continue;
         }
-        fields.place = placed?.[ref];
-        if (fields.mission) fields.mission.unlocks = unlocks?.missions[ref];
+        // A side mission has no chapter section: its details name their own level.
+        const shows = (detail) => (detail && (item.done || view.reached(detail.from)) ? detail : undefined);
+        fields.place = shows(placed?.[ref]);
+        if (fields.mission) fields.mission.unlocks = shows(unlocks?.missions[ref]);
         const guide = recipes[ref] ?? null;
         const entity = add(item.key, item.key, {
           ...fields, ...fromData(item), guide, located: located.has(id), icon: view.icons?.[ref] ?? null,

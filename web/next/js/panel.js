@@ -90,7 +90,7 @@ export function mount(root, ctx) {
     if (view.closedAreas.some((a) => a.map === view.maps[0]?.id && whereInPolygon(at, a.polygon))) return null;
     return section("place", mission ? t("Starts at") : t("Where to find"),
       place.approx ? para(t("Approximate place")) : null,
-      place.camp ? para(t("At the camp, which moves as the story goes on.")) : null,
+      place.camp ? para(t("At the camp")) : null,
       mapButton("place", () => ctx.showPlace({ lat: place.lat, lng: place.lng })));
   }
 

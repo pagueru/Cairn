@@ -19,7 +19,10 @@ FILE = "places.local.json"
 
 
 def load(mode: Mode) -> dict[str, dict[str, Any]]:
-    """{ref: {lat, lng, approx, camp, giver}}, each entry with only what it has."""
+    """{ref: {lat, lng, approx, camp, giver, from}}, each entry with only what it has.
+
+    `from` is the spoiler level the page waits for before showing the entry, unless it is done.
+    """
     path = mode.path / FILE
     if not path.is_file():
         return {}
@@ -42,5 +45,7 @@ def load(mode: Mode) -> dict[str, dict[str, Any]]:
         if isinstance(raw.get("giver"), str) and raw["giver"].strip():
             entry["giver"] = raw["giver"].strip()
         if entry:
+            if "from" in raw:  # an unreadable level stays unknown, which the page keeps closed
+                entry["from"] = raw["from"] if isinstance(raw["from"], str) else ""
             out[ref] = entry
     return out

@@ -2,7 +2,8 @@
 
 Local-only game data, never committed; without the file the page shows neither.
 
-{"missions": {"<checklist>/<item>": {"sold": [name], "given": [name], "limited": bool}},
+{"missions": {"<checklist>/<item>": {"sold": [name], "given": [name], "limited": bool,
+                                "from": level}},
  "ability": {"name": name, "levels": [{"about": name, "mission": "<checklist>/<item>"}]}}
 
 A name is a string or {language: string}. The player's level comes from the last imported save.
@@ -38,6 +39,8 @@ def _missions(raw: Any) -> dict[str, dict[str, Any]]:
         if "sold" in entry and groups.get("limited") is True:
             entry["limited"] = True
         if entry:
+            if "from" in groups:  # as in places.py: unknown stays closed
+                entry["from"] = groups["from"] if isinstance(groups["from"], str) else ""
             out[ref] = entry
     return out
 

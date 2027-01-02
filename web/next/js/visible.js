@@ -54,6 +54,8 @@ export function visiblePack(pack, { reveal, found, hideLater }) {
     icons: pack.icons || {},
     sources: pack.sources,
     levels,
+    // For details kept outside the pack that name the level they wait for; an unknown one waits.
+    reached: (level) => level === undefined || (indexOf(level) >= 0 && !isClosed(level)),
     categories: pack.categories.map((category) => ({ ...category, list: owners.get(category.id) ?? null })),
     maps: pack.maps,
     markers,

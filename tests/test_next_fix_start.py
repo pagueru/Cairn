@@ -38,7 +38,7 @@ def test_a_mission_shows_where_it_starts_without_adding_a_pin(starts, page, site
     sheet = _sheet(page, "entry", "check:jobs/ride")
     start = sheet.locator('[data-section="place"]')
     expect(start.locator("p")).to_have_text(
-        ["Approximate place", "At the camp, which moves as the story goes on."])
+        ["Approximate place", "At the camp"])
     expect(sheet.locator('[data-section="mission"]')).to_contain_text("Given by: Ann")
     pins = page.evaluate("testCtx.store.get().view.markers.length")
     start.get_by_role("button", name="Show on the map").click()
