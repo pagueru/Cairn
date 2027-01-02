@@ -32,7 +32,7 @@
 html, body { margin: 0; height: 100%; }
 body {
   display: grid;
-  grid-template: 42px auto minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: 42px auto minmax(0, 1fr) auto / minmax(0, 1fr);
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
@@ -69,13 +69,12 @@ h3 { font-size: var(--md); font-weight: 750; }
 #map { position: absolute; inset: 0; }
 #map-tools { position: absolute; top: 14px; left: 14px; z-index: 1000; display: flex; gap: 8px; }
 #panel { grid-area: 1 / 2; width: 372px; min-height: 0; overflow: auto; background: var(--panel); border-left: 1px solid var(--border); }
+/* A row of its own under the screens, so it covers no control; in a dialog, part of its sticky head. */
 #notice {
-  position: fixed;
-  left: 50%;
-  bottom: var(--gap);
-  transform: translateX(-50%);
-  z-index: 1200;
+  grid-row: 4;
+  justify-self: center;
   max-width: min(560px, calc(100% - 32px));
+  margin: 8px 0;
   padding: 8px 14px;
   background: var(--panel-2);
   border: 1px solid var(--border);
@@ -93,6 +92,7 @@ h3 { font-size: var(--md); font-weight: 750; }
   background: var(--panel-2);
   border-bottom: 1px solid var(--accent);
 }
+.dialog-head #notice { flex-basis: 100%; max-width: none; margin: 10px 0 0; }
 .dialog-head #connection { flex-basis: 100%; margin-top: 10px; border: 1px solid var(--accent); border-radius: var(--radius); }
 
 /* Header */
