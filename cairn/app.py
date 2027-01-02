@@ -915,6 +915,7 @@ def create_app(
         mode = get_mode(game_id, mode_id)
         items: dict[str, dict] = {}
         groups: list[dict] = []
+        levels = unlocks.load(mode)["guide_levels"] if mode.spoilers else None
         for checklist in mode.checklists.values():
             doc = guide_doc(mode, checklist)
             if not doc:
@@ -926,6 +927,9 @@ def create_app(
             }
             if not found:
                 continue
+            if levels is not None:
+                last = mode.spoiler_ids()[-1]
+                found = {ref: unlocks.gate(entry, levels.get(ref), last) for ref, entry in found.items()}
             items.update(found)
             groups += [
                 {

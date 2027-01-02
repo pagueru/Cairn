@@ -4,7 +4,8 @@ Local-only game data, never committed; without the file the page shows neither.
 
 {"missions": {"<checklist>/<item>": {"sold": [name], "given": [name], "limited": bool,
                                 "from": level}},
- "ability": {"name": name, "levels": [{"about": name, "mission": "<checklist>/<item>"}]}}
+ "ability": {"name": name, "levels": [{"about": name, "mission": "<checklist>/<item>"}]},
+ "guide_levels": {"<checklist>/<item>": {field: [[mark, level or null]]}}}
 
 A name is a string or {language: string}; the latter may carry "item": [item code], which goes
 out as "codes": {"sold": [code], "given": [code]} so that an item's sheet can name the mission,
@@ -13,6 +14,7 @@ and "ref": ["<checklist>/<item>"] for an entry without a code, sent the same way
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -28,6 +30,10 @@ log = logging.getLogger(__name__)
 FILE = "unlocks.local.json"
 SETTING = "save_ability"  # {"level": n}, or "" when the last save did not say
 CODE = re.compile(r"0x([0-9a-fA-F]{1,8})")
+# The guide texts that can tell the story ahead. A list is levelled line by line, a string
+# sentence by sentence.
+GUIDE_TEXTS = ("unlock", "places", "how", "available", "missable")
+SENTENCE = re.compile(r"""(?<=[.!?])\s+(?=["'A-ZÀ-Ý])""")
 
 
 def _codes(rows: list) -> list[str]:
@@ -99,7 +105,39 @@ def load(mode: Mode) -> dict[str, Any]:
     if not isinstance(data, dict):
         log.warning("%s: must be an object; ignored", path)
         data = {}
-    return {"ability": _ability(data.get("ability")), "missions": _missions(data.get("missions"))}
+    levels = data.get("guide_levels")
+    return {
+        "ability": _ability(data.get("ability")),
+        "missions": _missions(data.get("missions")),
+        "guide_levels": levels if isinstance(levels, dict) else None,
+    }
+
+
+def mark(text: str) -> str:
+    """Ties a level to the sentence it was worked out from."""
+    return hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()[:10]
+
+
+def gate(entry: dict[str, Any], levels: Any, last: str) -> dict[str, Any]:
+    """The guide entry plus {"gated": {field: [[sentence, level]]}} for the fields that wait.
+
+    A sentence whose mark is not in the table was never levelled, so it waits for the last level.
+    """
+    gated = {}
+    for field in GUIDE_TEXTS:
+        if not (value := entry.get(field)):
+            continue
+        units = value if isinstance(value, list) else SENTENCE.split(value)
+        rows = levels.get(field) if isinstance(levels, dict) else None
+        out = []
+        for i, unit in enumerate(units):
+            row = rows[i] if isinstance(rows, list) and i < len(rows) else None
+            known = isinstance(row, list) and len(row) == 2 and row[0] == mark(unit)
+            level = row[1] if known else last
+            out.append([unit, level if level is None or isinstance(level, str) else last])
+        if any(level is not None for _, level in out):
+            gated[field] = out
+    return {**entry, "gated": gated} if gated else entry
 
 
 def _level_from_marks(levels: list[dict], done: set[str], sources: dict[str, str]) -> int | None:

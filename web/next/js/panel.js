@@ -112,6 +112,22 @@ export function mount(root, ctx) {
       given.length ? [el("h4", {}, t("You receive in")), missions("given", given)] : null);
   }
 
+  // Guide sentences that name a later part of the story wait for it, unless the thing is done.
+  // Says which fields lost some, so each section can say so once.
+  function revealed({ done }, guide, view) {
+    const out = { ...guide, later: new Set() };
+    for (const [field, units] of done ? [] : Object.entries(guide.gated ?? {})) {
+      const open = units.filter(([, from]) => view.reached(from ?? undefined)).map(([sentence]) => sentence);
+      if (open.length === units.length) continue;
+      out[field] = Array.isArray(guide[field]) ? open : open.join(" ");
+      out.later.add(field);
+    }
+    return out;
+  }
+
+  const laterLine = ({ later }, ...fields) => (fields.some((field) => later.has(field))
+    ? para(t("Later in the story."), "muted") : null);
+
   // A requirement that only names a mission "Unlocked by" already names: whole lines, never a part.
   function saidAbove({ unlockedBy }, lines) {
     const missions = [...(unlockedBy?.sold ?? []), ...(unlockedBy?.given ?? [])];
@@ -412,7 +428,7 @@ export function mount(root, ctx) {
       : entity.kind === "marker" ? entity.markers[0] : null));
     const top = [head(entity, marker), tools(), actions(entity, marker)];
     if (entity.secret) return top;
-    const guide = entity.guide ?? {};
+    const guide = revealed(entity, entity.guide ?? {}, view);
     const row = entity.item ?? {};
     const rowWhere = entity.kind === "item" && row.where ? entityOf(`${row.where.checklist}/${row.where.item}`) : null;
     const category = view.categories.find((c) => c.id === (marker?.category));
@@ -449,13 +465,14 @@ export function mount(root, ctx) {
       section("uses", t("Used in"), usedIn(entity)),
       section("how", t("How to get it"),
         guide.confirmed === false ? para([t("Not confirmed"), guide.conflict].filter(Boolean).join(" — "), "sheet-warning") : null,
-        para(guide.how), list(guide.places)),
+        para(guide.how), list(guide.places), laterLine(guide, "how", "places")),
       section("needs", t("Requirements"),
         entity.need ? para(t("{done} of {total}", { done: entity.need.have, total: entity.need.want })) : null,
-        saidAbove(entity, guide.unlock) ? null : list(guide.unlock)),
+        saidAbove(entity, guide.unlock) ? null : list(guide.unlock), laterLine(guide, "unlock")),
       section("when", t("When"),
         guide.available ? [el("h4", {}, t("Available")), para(guide.available)] : null,
-        guide.missable ? [el("h4", {}, t("Can be missed")), para(guide.missable, "sheet-warning")] : null),
+        guide.missable ? [el("h4", {}, t("Can be missed")), para(guide.missable, "sheet-warning")] : null,
+        laterLine(guide, "available", "missable")),
       section("effect", t("Effect"), para(guide.effect)),
       section("price", t("Price"), para(guide.price), para(row.value)),
       section("about", t("About"),
