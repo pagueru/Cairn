@@ -66,7 +66,7 @@ import struct
 import zlib
 from typing import Callable
 
-from . import inventory, unlocks
+from . import camp, inventory, unlocks
 
 MAX_SAVE_BYTES = 2 * 1024 * 1024
 TICKED_KEPT = 1000  # how many newly ticked keys an import remembers for the panel
@@ -740,9 +740,9 @@ def rdr2_stat_goals(data: bytes, key: bytes) -> set[str]:
     return facts
 
 
-def rdr2_dead_eye(data: bytes, key: bytes) -> int | None:
-    """The Dead Eye level: bits 1 to 5 of the word of rewards the story's script keeps. None when
-    the save has no such word, or has a level without the ones before it."""
+def _rdr2_script_words(data: bytes, key: bytes, holder: int, names: set[int]) -> dict[int, int] | None:
+    """{field: value} of the u32 fields with these names in the struct `holder` of the scripts' own
+    save data. None when a script section has no such struct or it lacks one of the fields."""
     plain, _ = rdr2_code(data, key)
     try:
         (count,) = struct.unpack_from("<I", plain, 16)
@@ -753,19 +753,51 @@ def rdr2_dead_eye(data: bytes, key: bytes) -> int | None:
                 continue
             pso = _Pso(data, key, (plain, parts))
             for name, (_size, fields) in pso.structs.items():
-                outer = next((f for f in fields if f[0] == RDR2_REWARDS and f[1] == RDR2_STRUCT), None)
+                outer = next((f for f in fields if f[0] == holder and f[1] == RDR2_STRUCT), None)
                 _, inner = pso.structs.get(outer[3], (0, [])) if outer else (0, [])
-                word = next((f for f in inner if f[0] == RDR2_REWARD_WORD and f[1] == RDR2_INT), None)
-                if word is None:
+                words = {f[0]: f[2] for f in inner if f[0] in names and f[1] == RDR2_INT}
+                if not outer or words.keys() != names:
                     continue
                 for at in pso.records(name):
-                    (value,) = struct.unpack_from(">I", plain, at + outer[2] + word[2])
-                    bits = value >> 1 & 0b11111
-                    level = bits.bit_count()
-                    return level if bits == (1 << level) - 1 else None
+                    return {n: struct.unpack_from(">I", plain, at + outer[2] + w)[0] for n, w in words.items()}
     except struct.error as e:
         raise SaveError("the save file is damaged or incomplete") from e
     return None
+
+
+def rdr2_dead_eye(data: bytes, key: bytes) -> int | None:
+    """The Dead Eye level: bits 1 to 5 of the word of rewards the story's script keeps. None when
+    the save has no such word, or has a level without the ones before it."""
+    words = _rdr2_script_words(data, key, RDR2_REWARDS, {RDR2_REWARD_WORD})
+    if words is None:
+        return None
+    bits = words[RDR2_REWARD_WORD] >> 1 & 0b11111
+    level = bits.bit_count()
+    return level if bits == (1 << level) - 1 else None
+
+
+# The camp ledger's upgrades (docs/research/rdr2-save-format.md): our name -> the field and the values
+# it takes as they are bought, the first being "not bought".
+RDR2_CAMP = 0xA08031A2
+RDR2_CAMP_UPGRADES = {
+    "provisions": (0x8E799020, (1, 2, 3, 4)),
+    "medicine": (0x63C74E66, (1, 2, 3, 4)),
+    "ammunition": (0xFE635F5B, (1, 2, 3, 4)),
+    "lodging": (0x1230A87F, (1, 2, 3, 4)),
+    "coop": (0xCCD083B7, (1, 4)),
+    "boat": (0x08D70C5F, (1, 4)),
+    "leather-tools": (0x3155C2A7, (1, 4)),
+    "horse-station": (0x5A465C87, (1, 2)),
+}
+
+
+def rdr2_camp(data: bytes, key: bytes) -> dict[str, int] | None:
+    """{upgrade: times bought}. None when a field is missing or holds a value no purchase gives: the
+    later camps fill some in by themselves, and then none of them tells what the player bought."""
+    words = _rdr2_script_words(data, key, RDR2_CAMP, {field for field, _ in RDR2_CAMP_UPGRADES.values()})
+    if words is None or any(words[field] not in values for field, values in RDR2_CAMP_UPGRADES.values()):
+        return None
+    return {name: values.index(words[field]) for name, (field, values) in RDR2_CAMP_UPGRADES.items()}
 
 
 def rdr2_facts(data: bytes, key: bytes, name: str = "") -> set[str]:
@@ -1234,6 +1266,10 @@ INVENTORY_READERS: dict[str, tuple[Callable[[bytes, bytes], list], Callable[[], 
 ABILITY_READERS: dict[str, tuple[Callable[[bytes, bytes], int | None], Callable[[], bytes | None]]] = {
     "rdr2": (rdr2_dead_eye, rdr2_key),
 }
+# Formats whose saves record the upgrades in camp.local.json.
+CAMP_READERS: dict[str, tuple[Callable[[bytes, bytes], dict[str, int] | None], Callable[[], bytes | None]]] = {
+    "rdr2": (rdr2_camp, rdr2_key),
+}
 # How a pack's save: value is turned into what the reader produces, where the two differ.
 FACT_KEYS: dict[str, Callable[[str], str]] = {"rdr2": rdr2_fact_key, "skyrim": skyrim_fact_key}
 
@@ -1355,6 +1391,7 @@ def import_save(progress, profile: str, mode, data: bytes, name: str = "", tz_of
     added = progress.apply_sync(profile, mode, keys, "save", when)
     _keep_inventory(progress, profile, mode, fmt, data, when_saved)
     _keep_ability(progress, profile, mode, fmt, data)
+    _keep_camp(progress, profile, mode, fmt, data)
     items = mode.checklist_items()
     for k in added:
         if k in items:
@@ -1396,6 +1433,21 @@ def _keep_ability(progress, profile: str, mode, fmt: str, data: bytes) -> None:
         log.warning("ability level not read: %s", exc)
         level = None
     progress.set_setting(profile, mode, unlocks.SETTING, "" if level is None else json.dumps({"level": level}))
+
+
+def _keep_camp(progress, profile: str, mode, fmt: str, data: bytes) -> None:
+    """Replaces the profile's stored camp upgrades, on the same terms as the ability level."""
+    import json
+
+    if fmt not in CAMP_READERS:
+        return
+    reader, key_for = CAMP_READERS[fmt]
+    try:
+        bought = reader(data, key_for())
+    except Exception as exc:  # noqa: BLE001 - it must not lose the marks
+        log.warning("camp upgrades not read: %s", exc)
+        bought = None
+    progress.set_setting(profile, mode, camp.SETTING, "" if bought is None else json.dumps(bought))
 
 
 def read_facts(fmt: str, data: bytes, name: str = "") -> set[str]:

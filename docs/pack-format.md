@@ -266,6 +266,19 @@ A profile's delivered ingredient counts are a mode setting (`PUT .../settings` w
 - `ability`: its name and levels in order, each with what it does and the mission that gives it. One unusable level drops the whole ability.
 - `GET /api/games/<game>/modes/<mode>/unlocks` serves the missions and, when the profile's last save records it, `{name, level, about, next}`. For a save imported before the level was kept, it is counted from the missions that save ticked; no level is given when one of them was ticked another way. The page names a mission only when it is open at the reveal level.
 
+## Camp upgrades (local only)
+
+`<mode>/camp.local.json` feeds the "Camp" block of the Now screen and a line in the "Unlocks" part of the mission that opens the ledger. Never commit it.
+
+```json
+{"name": {"en": "Camp ledger"}, "mission": "story/first-job", "until": ["story/last-job"],
+ "upgrades": [{"id": "coop", "name": "Chicken coop", "from": "ch2", "steps": [{"price": "$10", "about": "Better stew."}]}]}
+```
+
+- `mission` opens the ledger. Once a mission in `until` is done, the save no longer tells what was bought and the block goes away.
+- `upgrades`: each with its steps in order, and optionally the reveal level it shows from (`from`). `id` is the save reader's name for it (`RDR2_CAMP_UPGRADES`). Names, prices and `about` are text or `{language: text}`. One unusable part drops the whole file.
+- The `unlocks` route above carries the upgrades as `camp`, `[{name, bought, steps, next, from}]`, only when the profile's last save records all of them. A save imported before this was kept shows nothing until the next import.
+
 ## Species types and regions (local only)
 
 `<mode>/areas.local.json` groups the animals and plants shown on the map and feeds "What's here". Never commit it.
