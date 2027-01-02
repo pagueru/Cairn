@@ -84,6 +84,7 @@ export function mount(root, ctx) {
 
   // Where a mission starts or a thing lies; nothing while the region around it is still closed.
   function placeOf({ mission, place }) {
+    if (place?.after) return startsAfter(place.after);
     if (place?.lat == null) return null;
     const { view } = store.get();
     const at = [place.lat, place.lng];
@@ -92,6 +93,15 @@ export function mount(root, ctx) {
       place.approx ? para(t("Approximate place")) : null,
       place.camp ? para(t("At the camp")) : null,
       mapButton("place", () => ctx.showPlace({ lat: place.lat, lng: place.lng })));
+  }
+
+  // A mission with no place starts by itself. The one it follows is named only while it shows.
+  function startsAfter(after) {
+    if (after === "new-game") return section("place", null, para(t("Starts with the game")));
+    const before = entityOf(`check:${after}`);
+    if (!before || before.secret) return null;
+    return section("place", null, el("p", {}, t("Starts right after"), " ",
+      button("after", before.name, () => ctx.openPanel({ type: "entry", key: before.key }), { class: "link" })));
   }
 
   function unlockedBy({ mission }) {
