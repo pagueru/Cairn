@@ -43,6 +43,8 @@ def unlocked(jobs: None, extras: None, frontier: Path) -> None:  # noqa: ARG001 
         "jobs/later": {"sold": [COIN, RIFLE]},
     }
     (mode / unlocks.FILE).write_text(json.dumps({"missions": missions}), encoding="utf-8")
+    # Present when the pack loads; a test may rewrite it.
+    (mode / "checklists" / "guns.guide.local.json").write_text('{"items": {}}', encoding="utf-8")
 
 
 @pytest.mark.usefixtures("unlocked")
@@ -99,3 +101,44 @@ def test_the_same_name_without_a_code_is_not_a_link(page: "sync_api.Page", site:
     sheet = _sheet(page, "entry", "check:guns/bare")
     expect(sheet.locator("h2")).to_have_text("Coin")
     expect(sheet.locator(UNLOCKED)).to_have_count(0)
+
+
+@pytest.mark.usefixtures("unlocked")
+def test_a_reference_links_an_entry_without_a_code(
+    page: "sync_api.Page", site: str, frontier: Path
+) -> None:
+    """The generator's "<list>/<item>" reaches that entry; a closed chapter says nothing."""
+    path = frontier / "frontier" / "main" / unlocks.FILE
+    bare = {"en": "Coat", "ref": ["guns/bare"]}
+    missions = {"jobs/ride": {"given": [bare]}, "jobs/later": {"sold": [bare]}}
+    path.write_text(json.dumps({"missions": missions}), encoding="utf-8")
+    _open(page, site)
+    page.wait_for_function("testCtx.store.get().unlocks")
+    block = _sheet(page, "entry", "check:guns/bare").locator(UNLOCKED)
+    expect(block.locator("h4")).to_have_text(["You receive in"])
+    expect(block.locator("button")).to_have_text(["Ride out"])
+
+
+@pytest.mark.usefixtures("unlocked")
+@pytest.mark.parametrize(
+    ("lines", "shown"),
+    [
+        (['Complete the mission "Ride out" (Chapter 1).'], 0),
+        (["Complete the mission 'Ride out'."], 0),
+        (['Complete the mission "Ride out" (Chapter 2).'], 1),
+        (['Complete the mission "Ride out" and pay $5.'], 1),
+        (['Complete the mission "Ride out".', "Have the hat."], 2),
+        (['Complete the mission "Later ride".'], 1),
+    ],
+)
+def test_a_requirement_that_only_repeats_the_mission_is_left_out(
+    page: "sync_api.Page", site: str, frontier: Path, lines: list[str], shown: int
+) -> None:
+    """Only when every line says nothing but a mission already named above."""
+    guide = frontier / "frontier" / "main" / "checklists" / "guns.guide.local.json"
+    guide.write_text(json.dumps({"items": {"old-rifle": {"unlock": lines}}}), encoding="utf-8")
+    _open(page, site)
+    page.wait_for_function("testCtx.store.get().unlocks && testCtx.store.get().guides")
+    sheet = _sheet(page, "entry", "check:guns/old-rifle")
+    expect(sheet.locator(UNLOCKED + " button")).to_have_text(["Ride out"])
+    expect(sheet.locator('[data-section="needs"] li')).to_have_count(shown)

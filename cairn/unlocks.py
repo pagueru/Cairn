@@ -7,7 +7,8 @@ Local-only game data, never committed; without the file the page shows neither.
  "ability": {"name": name, "levels": [{"about": name, "mission": "<checklist>/<item>"}]}}
 
 A name is a string or {language: string}; the latter may carry "item": [item code], which goes
-out as "codes": {"sold": [code], "given": [code]} so that an item's sheet can name the mission. The player's level comes from the last imported save.
+out as "codes": {"sold": [code], "given": [code]} so that an item's sheet can name the mission,
+and "ref": ["<checklist>/<item>"] for an entry without a code, sent the same way as "refs". The player's level comes from the last imported save.
 """
 
 from __future__ import annotations
@@ -40,6 +41,15 @@ def _codes(rows: list) -> list[str]:
     return list(out)
 
 
+def _refs(rows: list) -> list[str]:
+    """The entries named beside the usable names."""
+    out: dict[str, None] = {}
+    for row in rows:
+        refs = row.get("ref") if isinstance(row, dict) and _text(row) else None
+        out.update(dict.fromkeys(r for r in refs if isinstance(r, str)) if isinstance(refs, list) else {})
+    return list(out)
+
+
 def _missions(raw: Any) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for ref, groups in raw.items() if isinstance(raw, dict) else ():
@@ -52,6 +62,8 @@ def _missions(raw: Any) -> dict[str, dict[str, Any]]:
                 entry[group] = names
             if codes := _codes(rows):
                 entry.setdefault("codes", {})[group] = codes
+            if refs := _refs(rows):
+                entry.setdefault("refs", {})[group] = refs
         if "sold" in entry and groups.get("limited") is True:
             entry["limited"] = True
         if entry:

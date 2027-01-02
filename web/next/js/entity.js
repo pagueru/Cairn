@@ -171,9 +171,10 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
 
   // "Unlocked by": the missions whose unlocks carry one of the thing's codes. Names prove nothing.
   // Only missions already given their unlocks count, so a closed or unrevealed one leaves no trace.
-  const unlockers = new Map(); // item code -> [group, mission]
+  const unlockers = new Map(); // item code or "<list>/<item>" -> [group, mission]
   for (const mission of byRef.values()) {
-    for (const [group, codes] of Object.entries(mission.mission?.unlocks?.codes ?? {})) {
+    const { codes: byCode, refs } = mission.mission?.unlocks ?? {};
+    for (const [group, codes] of [...Object.entries(byCode ?? {}), ...Object.entries(refs ?? {})]) {
       for (const code of codes) {
         if (!unlockers.has(code)) unlockers.set(code, []);
         unlockers.get(code).push([group, mission]);
@@ -182,7 +183,7 @@ export function createEntities({ view, guides, inventory, notes, sources, needs,
   }
   for (const entity of things) {
     const codes = [saveCodes.get(entity), entity.item?.id, ...(entity.item?.also ?? []),
-      entity.guide?.owned?.replace(/^0x/i, "").toLowerCase()];
+      entity.guide?.owned?.replace(/^0x/i, "").toLowerCase(), entity.kind === "entry" ? refOf(entity.key) : null];
     const found = codes.flatMap((code) => unlockers.get(code) ?? []);
     if (!found.length) continue;
     const of = (group) => [...new Set(found.filter(([g]) => g === group).map(([, mission]) => mission))];

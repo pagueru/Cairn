@@ -112,6 +112,24 @@ export function mount(root, ctx) {
       given.length ? [el("h4", {}, t("You receive in")), missions("given", given)] : null);
   }
 
+  // A requirement that only names a mission "Unlocked by" already names: whole lines, never a part.
+  function saidAbove({ unlockedBy }, lines) {
+    const missions = [...(unlockedBy?.sold ?? []), ...(unlockedBy?.given ?? [])];
+    const said = missions.flatMap(({ name, mission }) => {
+      const chapter = mission.chapter ? text(mission.chapter) : "";
+      const n = /\d+/.exec(chapter)?.[0];
+      return [
+        t('Complete the mission "{name}".', { name }),
+        n ? t('Complete the mission "{name}" (Chapter {n}).', { name, n }) : null,
+        n ? t('Mission "{name}" (Chapter {n}).', { name, n }) : null,
+        /epilog|epílog/i.test(chapter) ? t('Complete the mission "{name}" (epilogue).', { name }) : null,
+      ];
+    });
+    const quoted = (line) => String(line ?? "").replaceAll("'", '"').trim();
+    const known = new Set(said.filter(Boolean).map(quoted));
+    return Boolean(lines?.length) && lines.every((line) => known.has(quoted(text(line))));
+  }
+
   // The recipe's group in the shape web/guide.js reads.
   function groupOf(ref) {
     const { guides } = store.get();
@@ -434,7 +452,7 @@ export function mount(root, ctx) {
         para(guide.how), list(guide.places)),
       section("needs", t("Requirements"),
         entity.need ? para(t("{done} of {total}", { done: entity.need.have, total: entity.need.want })) : null,
-        list(guide.unlock)),
+        saidAbove(entity, guide.unlock) ? null : list(guide.unlock)),
       section("when", t("When"),
         guide.available ? [el("h4", {}, t("Available")), para(guide.available)] : null,
         guide.missable ? [el("h4", {}, t("Can be missed")), para(guide.missable, "sheet-warning")] : null),
