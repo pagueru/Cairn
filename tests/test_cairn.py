@@ -5464,3 +5464,68 @@ def test_counted_must_be_a_boolean(tmp_path, packs):
         yaml.safe_dump({"counted": "no", "sections": []}))
     with pytest.raises(PackError, match="counted"):
         create_app(packs, tmp_path / "a.db")
+
+
+def _delivered_moves_store(tmp_path):
+    mode = PackStore(tmp_path / "packs").get_mode("valley", "main")
+    return ProgressStore(tmp_path / "a.sqlite"), mode
+
+
+def test_moving_items_carries_delivered_ingredients(tmp_path, packs):
+    store, mode = _delivered_moves_store(tmp_path)
+    old, new, other = "check:old/a", "check:new/a", "check:story/b"
+    for profile in ("ann", "bob"):
+        store.set_delivered(profile, mode, {old: {"x": 2}, other: {"y": 1}})
+    assert store.move_items(mode, {old: new}) == 2
+    for profile in ("ann", "bob"):
+        assert store.delivered(profile, mode) == {new: {"x": 2}, other: {"y": 1}}
+    assert store.move_items(mode, {old: new}) == 0
+
+
+def test_moving_items_keeps_the_larger_delivered_count(tmp_path, packs):
+    store, mode = _delivered_moves_store(tmp_path)
+    old, new = "check:old/a", "check:new/a"
+    store.set_delivered("ann", mode, {old: {"x": 5, "y": 1, "only": 2}, new: {"x": 3, "y": 4, "kept": 1}})
+    store.move_items(mode, {old: new})
+    assert store.delivered("ann", mode) == {new: {"x": 5, "y": 4, "only": 2, "kept": 1}}
+
+
+def test_moving_items_follows_a_chain_of_delivered_renames(tmp_path, packs):
+    for order in (("a", "b"), ("b", "a")):
+        store, mode = _delivered_moves_store(tmp_path)
+        moves = {"a": ("check:a/i", "check:b/i"), "b": ("check:b/i", "check:c/i")}
+        moves = dict(moves[k] for k in order)
+        store.set_delivered("ann", mode, {"check:a/i": {"x": 2}, "check:b/i": {"x": 1, "y": 1}})
+        for _ in range(2):
+            store.move_items(mode, moves)
+            assert store.delivered("ann", mode) == {"check:c/i": {"x": 2, "y": 1}}
+        store.set_delivered("ann", mode, {})
+
+
+def test_moving_items_leaves_other_delivered_maps_alone(tmp_path, packs):
+    store, mode = _delivered_moves_store(tmp_path)
+    old, new = "check:old/a", "check:new/a"
+    value = '{"check:old/a":{"x":1}}'
+    rows = [("ann", "valley", "other", value), ("ann", "else", "main", value),
+            ("bad", "valley", "main", "{not json"), ("odd", "valley", "main", '{"check:old/a":3}')]
+    with store._lock, store._conn:
+        store._conn.executemany("INSERT INTO settings VALUES (?, ?, ?, 'delivered', ?)", [r[:3] + r[3:] for r in rows])
+    assert store.move_items(mode, {old: new}) == 0
+    # A cycle has no final key, so nothing moves.
+    store.set_delivered("ann", mode, {old: {"x": 1}})
+    store.move_items(mode, {old: new, new: old})
+    assert store.delivered("ann", mode) == {old: {"x": 1}}
+    stored = store._conn.execute("SELECT profile, game, mode, value FROM settings WHERE profile != 'ann' OR mode != 'main'"
+                                 " OR game != 'valley'").fetchall()
+    assert sorted(stored) == sorted(rows)
+
+
+def test_restoring_an_old_backup_moves_its_delivered_ingredients(tmp_path, packs):
+    checklists = packs / "valley" / "main" / "checklists"
+    story = checklists / "story.yaml"
+    story.write_text(story.read_text(encoding="utf-8") + "\nprevious_ids: [tale]\n", encoding="utf-8")
+    client = TestClient(create_app(packs, tmp_path / "a.sqlite"))
+    body = {"cairn_backup": 1, **_delivered_backup(("main", {"check:tale/move-in": {"pelt": 1}}))}
+    assert client.post("/api/backup", content=json.dumps(body)).status_code == 200
+    stored = client.get("/api/backup").json()["settings"]
+    assert [json.loads(s["value"]) for s in stored] == [{"check:story/move-in": {"pelt": 1}}]

@@ -205,10 +205,12 @@ class ProgressStore:
 
     def move_items(self, mode: Mode, moves: dict[str, str]) -> int:
         """Re-key saved progress for items a pack moved ({old key: new key}): done marks,
-        unticks and notes, for every profile. Where both keys have a row the new one
-        stays and the old goes. Returns the number of rows moved."""
+        unticks, notes and delivered ingredients, for every profile. Where both keys have
+        a row the new one stays and the old goes, except delivered counts: the larger of
+        each ingredient stays. Returns the number of rows moved."""
         moved = 0
         with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")  # delivered maps are read, then written
             for table in ("done", "dismissed", "notes"):
                 for old, new in moves.items():
                     ids = (mode.game.id, mode.id)
@@ -217,7 +219,44 @@ class ProgressStore:
                         (new, *ids, old),
                     ).rowcount
                     self._conn.execute(f"DELETE FROM {table} WHERE game = ? AND mode = ? AND item = ?", (*ids, old))
+            moved += self._move_delivered(mode, moves)
         return moved
+
+    def _move_delivered(self, mode: Mode, moves: dict[str, str]) -> int:
+        """move_items for the delivered maps, inside its transaction: how many maps changed.
+        A map that can't be read, or would be over the limits once re-keyed, stays as it is."""
+        final = {}
+        for old, new in moves.items():  # follow chains to their end; a cycle has none
+            seen = {old}
+            while new in moves and new not in seen:
+                seen.add(new)
+                new = moves[new]
+            if new not in seen:
+                final[old] = new
+        changed = 0
+        rows = self._conn.execute(
+            "SELECT profile, value FROM settings WHERE game = ? AND mode = ? AND key = ?",
+            (mode.game.id, mode.id, DELIVERED_KEY),
+        ).fetchall()
+        for profile, value in rows:
+            try:
+                data = check_delivered(json.loads(value))
+                if not final.keys() & data.keys():
+                    continue
+                merged: dict[str, dict[str, int]] = {}
+                for item_key, marks in data.items():
+                    into = merged.setdefault(final.get(item_key, item_key), {})
+                    for ingredient_id, count in marks.items():
+                        into[ingredient_id] = max(count, into.get(ingredient_id, 0))
+                merged = check_delivered(merged)
+            except (ValueError, RecursionError):
+                continue
+            self._conn.execute(
+                "UPDATE settings SET value = ? WHERE profile = ? AND game = ? AND mode = ? AND key = ?",
+                (delivered_json(merged), profile, mode.game.id, mode.id, DELIVERED_KEY),
+            )
+            changed += 1
+        return changed
 
     # ---- backup ----
 
