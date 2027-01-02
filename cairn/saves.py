@@ -66,7 +66,7 @@ import struct
 import zlib
 from typing import Callable
 
-from . import inventory
+from . import inventory, unlocks
 
 MAX_SAVE_BYTES = 2 * 1024 * 1024
 TICKED_KEPT = 1000  # how many newly ticked keys an import remembers for the panel
@@ -216,6 +216,9 @@ RDR2_DONE = 2
 RDR2_ARRAY = 13            # PSO field type of an array, whose item type is another field of the same struct
 RDR2_HASH = 11             # PSO field type of a name hash
 RDR2_ENUM = 14
+RDR2_INT, RDR2_STRUCT = 5, 12
+RDR2_REWARDS, RDR2_REWARD_WORD = 0x1806E28A, 0x5BFE3278  # a struct field and its first word
+RDR2_MAX_SECTIONS = 1000
 
 
 def joaat(text: str) -> int:
@@ -308,6 +311,19 @@ def rdr2_saved_at(data: bytes):
         return None
 
 
+def _rdr2_parts(plain: bytes, section: int) -> dict[bytes, int]:
+    """{part tag: offset} of the section that starts there."""
+    parts: dict[bytes, int] = {}
+    off = section + 16
+    while plain[off:off + 4] in RDR2_PARTS:
+        parts[plain[off:off + 4]] = off
+        size = struct.unpack_from(">I", plain, off + 4)[0]
+        if size < 8:
+            raise SaveError("the save file is damaged or incomplete")
+        off += size
+    return parts
+
+
 def rdr2_code(data: bytes, key: bytes) -> tuple[bytes, dict[bytes, int]]:
     """Decrypt an RDR2 PC save and find its CODE section: (decrypted bytes, {part tag: offset})."""
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -323,11 +339,7 @@ def rdr2_code(data: bytes, key: bytes) -> tuple[bytes, dict[bytes, int]]:
         version, header_size = struct.unpack_from("<II", plain, 4)
         if version != 3 or plain[header_size:header_size + 4] != b"CODE":
             raise SaveError("this Red Dead Redemption 2 save has a layout Cairn doesn't know")
-        parts: dict[bytes, int] = {}
-        off = header_size + 16
-        while plain[off:off + 4] in RDR2_PARTS:
-            parts[plain[off:off + 4]] = off
-            off += struct.unpack_from(">I", plain, off + 4)[0]
+        parts = _rdr2_parts(plain, header_size)
     except struct.error as e:
         raise SaveError("the save file is damaged or incomplete") from e
     if not {b"PSIN", b"PMAP", b"PSCH"} <= parts.keys():
@@ -336,10 +348,11 @@ def rdr2_code(data: bytes, key: bytes) -> tuple[bytes, dict[bytes, int]]:
 
 
 class _Pso:
-    """The schema and data blocks of a save's CODE section (Rockstar's PSO format, big-endian)."""
+    """The schema and data blocks of a save's CODE section, or of the one whose parts are given
+    (Rockstar's PSO format, big-endian)."""
 
-    def __init__(self, data: bytes, key: bytes):
-        p, parts = rdr2_code(data, key)
+    def __init__(self, data: bytes, key: bytes, section: tuple[bytes, dict[bytes, int]] | None = None):
+        p, parts = section or rdr2_code(data, key)
         self.p = p
         psin, pmap, psch = parts[b"PSIN"], parts[b"PMAP"], parts[b"PSCH"]
         try:
@@ -725,6 +738,34 @@ def rdr2_stat_goals(data: bytes, key: bytes) -> set[str]:
         value = values.get((joaat(stat), joaat(subject)), 0)
         facts |= {f"stat:{name}:{goal}" for goal in goals if value >= goal}
     return facts
+
+
+def rdr2_dead_eye(data: bytes, key: bytes) -> int | None:
+    """The Dead Eye level: bits 1 to 5 of the word of rewards the story's script keeps. None when
+    the save has no such word, or has a level without the ones before it."""
+    plain, _ = rdr2_code(data, key)
+    try:
+        (count,) = struct.unpack_from("<I", plain, 16)
+        for i in range(min(count, RDR2_MAX_SECTIONS)):
+            (start,) = struct.unpack_from("<I", plain, 20 + i * 16 + 8)
+            parts = _rdr2_parts(plain, start)
+            if not {b"PSIN", b"PMAP", b"PSCH"} <= parts.keys():
+                continue
+            pso = _Pso(data, key, (plain, parts))
+            for name, (_size, fields) in pso.structs.items():
+                outer = next((f for f in fields if f[0] == RDR2_REWARDS and f[1] == RDR2_STRUCT), None)
+                _, inner = pso.structs.get(outer[3], (0, [])) if outer else (0, [])
+                word = next((f for f in inner if f[0] == RDR2_REWARD_WORD and f[1] == RDR2_INT), None)
+                if word is None:
+                    continue
+                for at in pso.records(name):
+                    (value,) = struct.unpack_from(">I", plain, at + outer[2] + word[2])
+                    bits = value >> 1 & 0b11111
+                    level = bits.bit_count()
+                    return level if bits == (1 << level) - 1 else None
+    except struct.error as e:
+        raise SaveError("the save file is damaged or incomplete") from e
+    return None
 
 
 def rdr2_facts(data: bytes, key: bytes, name: str = "") -> set[str]:
@@ -1189,6 +1230,10 @@ SAVED_AT: dict[str, Callable[[bytes], object]] = {"rdr2": rdr2_saved_at}
 INVENTORY_READERS: dict[str, tuple[Callable[[bytes, bytes], list], Callable[[], bytes | None]]] = {
     "rdr2": (rdr2_inventory_places, rdr2_key),
 }
+# Formats whose saves record the level of the ability in unlocks.local.json.
+ABILITY_READERS: dict[str, tuple[Callable[[bytes, bytes], int | None], Callable[[], bytes | None]]] = {
+    "rdr2": (rdr2_dead_eye, rdr2_key),
+}
 # How a pack's save: value is turned into what the reader produces, where the two differ.
 FACT_KEYS: dict[str, Callable[[str], str]] = {"rdr2": rdr2_fact_key, "skyrim": skyrim_fact_key}
 
@@ -1309,6 +1354,7 @@ def import_save(progress, profile: str, mode, data: bytes, name: str = "", tz_of
             when = dict.fromkeys(keys, when_saved)
     added = progress.apply_sync(profile, mode, keys, "save", when)
     _keep_inventory(progress, profile, mode, fmt, data, when_saved)
+    _keep_ability(progress, profile, mode, fmt, data)
     items = mode.checklist_items()
     for k in added:
         if k in items:
@@ -1334,6 +1380,22 @@ def _keep_inventory(progress, profile: str, mode, fmt: str, data: bytes, saved_a
         log.warning("inventory not read: %s", exc)
         value = ""
     progress.set_setting(profile, mode, inventory.SETTING, value)
+
+
+def _keep_ability(progress, profile: str, mode, fmt: str, data: bytes) -> None:
+    """Replaces the profile's stored ability level; like the inventory, it never stops an import
+    and a level that can't be read clears the old one."""
+    import json
+
+    if fmt not in ABILITY_READERS:
+        return
+    reader, key_for = ABILITY_READERS[fmt]
+    try:
+        level = reader(data, key_for())
+    except Exception as exc:  # noqa: BLE001 - it must not lose the marks
+        log.warning("ability level not read: %s", exc)
+        level = None
+    progress.set_setting(profile, mode, unlocks.SETTING, "" if level is None else json.dumps({"level": level}))
 
 
 def read_facts(fmt: str, data: bytes, name: str = "") -> set[str]:

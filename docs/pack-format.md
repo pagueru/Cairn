@@ -253,6 +253,19 @@ entry at a time by `GET .../locations/<checklist>/<item>`). Unknown item ids are
 A profile's delivered ingredient counts are a mode setting (`PUT .../settings` with `delivered`, stored under the `delivered` key): `{item key: {ingredient id: count}}`, at most 500 items, 2000 counts and 64000 bytes, each count checked against that item's guide and quantity. Counts for an ingredient the guide no longer has are left out when the page loads. They never count towards progress or the percentage. Backups carry the setting (a backup's value is used only when the profile has none, like `reveal`); the CSV export lists entries only and carries no settings.
 
 
+## What missions unlock (local only)
+
+`<mode>/unlocks.local.json` feeds the "Unlocks" part of a mission's sheet and the ability level on the Now screen. Never commit it.
+
+```json
+{"missions": {"story/first-job": {"sold": [{"en": "Long rifle"}], "given": ["Rope"]}},
+ "ability": {"name": {"en": "Sharp eye"}, "levels": [{"about": "text", "mission": "story/first-job"}]}}
+```
+
+- `missions`: what shops sell only after the mission (`sold`) and what the mission hands over (`given`), keyed by `<checklist>/<item>`. Names are text or `{language: text}`.
+- `ability`: its name and levels in order, each with what it does and the mission that gives it. One unusable level drops the whole ability.
+- `GET /api/games/<game>/modes/<mode>/unlocks` serves the missions and, when the profile's last save records it, `{name, level, about, next}`. For a save imported before the level was kept, it is counted from the missions that save ticked; no level is given when one of them was ticked another way. The page names a mission only when it is open at the reveal level.
+
 ## Species types and regions (local only)
 
 `<mode>/areas.local.json` groups the animals and plants shown on the map and feeds "What's here". Never commit it.

@@ -59,7 +59,7 @@ def host_of(value: str) -> str:
         if netloc.endswith(default):
             netloc = netloc[: -len(default)]
     return netloc
-from . import areas, inventory, missions
+from . import areas, inventory, missions, unlocks
 from . import onedrive as od
 from . import saves
 from .steam import STEAM_ID_RE, Fetcher, SteamError, can_sync, fetch_summary, fetch_unlocked, sync_mode
@@ -727,6 +727,15 @@ def create_app(
         """Where each mission starts and who gives it, from missions.local.json. The page shows
         it only on the sheet of an entry that is open at the player's reveal level."""
         return missions.load(get_mode(game_id, mode_id))
+
+    @app.get(base + "/unlocks")
+    def get_unlocks(game_id: str, mode_id: str, user: User = Depends(current_user)) -> dict:
+        """What each mission unlocks, from unlocks.local.json, and the ability level in the
+        profile's last imported save. The page shows only what is open at the reveal level."""
+        mode = get_mode(game_id, mode_id)
+        stored = progress.get_setting(user.profile, mode, unlocks.SETTING)
+        return unlocks.view(unlocks.load(mode), stored, progress.done(user.profile, mode),
+                            progress.sources(user.profile, mode))
 
     @app.get(base + "/progress")
     def get_progress(game_id: str, mode_id: str, user: User = Depends(current_user)) -> dict:

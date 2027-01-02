@@ -203,6 +203,13 @@ with `band`, `expl`, `gamb`, `herb`, `horse`, `hunt`, `shot`, `surv` and `weap`.
 - Cairn reports `challenge:<set>:<step>` for each completed step (`rdr2_challenges`). Gambler 1 keeps its link to
   the poker counter (below).
 
+## Dead Eye level (used)
+
+Not in the `CODE` section but in the first script section (`S000`; the table of sections is at 0x14, 16 bytes each,
+offset and size last). Its root struct has a field `0x1806E28A` (a struct) whose first word, `0x5BFE3278`, is a set of
+bits for rewards already granted; bits 1 to 5 are the five Dead Eye levels. Checked against the finished missions of 20
+saves from two players, at levels 1, 2, 4 and 5.
+
 ## Legendary animals (used)
 
 A save from just after killing and skinning the Legendary White Bison (2026-12-03) differs from

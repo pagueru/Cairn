@@ -172,7 +172,7 @@ export function liveScreen(ctx, id, render) {
     }
   };
   ctx.store.subscribe(["view", "guides", "guidesError", "inventory", "inventoryError", "history", "historyError", "summary", "sources", "save",
-    "delivered"], draw);
+    "delivered", "unlocks"], draw);
   ctx.store.subscribe(["screen"], (state) => { draw(state); refresh(); });
   ctx.store.subscribe(["summary"], refresh);
 }

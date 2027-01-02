@@ -82,6 +82,20 @@ export function mount(root, ctx) {
       total ? el("span", { class: "bar" }, el("i", { style: `width:${Math.min(100, (done / total) * 100)}%` })) : null);
   }
 
+  // The ability missions raise: its level in the last save and the mission of the next one.
+  function ability({ unlocks, view }) {
+    if (!unlocks?.ability) return null;
+    const { name, level, about, next } = unlocks.ability;
+    const mission = next && ctx.entities.get(`check:${next}`);
+    const closed = next && (mission?.secret || view.closedEntries.has(`check:${next}`));
+    const side = el("span", { class: "muted" }, t("Next level"));
+    return block("ability", t("{name}: level {n}", { name: ctx.localText(name), n: level }), ctx.localText(about),
+      closed ? el("div", { class: "now-row goal" }, el("span", {}, t("In a later chapter")), side) : null,
+      mission && !closed ? el("button", { type: "button", class: "now-row goal", "data-key": mission.key,
+        onclick: (e) => ctx.openPanel({ type: "entry", key: mission.key }, e.currentTarget) },
+        el("span", {}, mission.name), side) : null);
+  }
+
   function render(state) {
     const { view, summary } = state;
     const close = almostDone(view, summary);
@@ -91,6 +105,7 @@ export function mount(root, ctx) {
         changed(state),
         making(state)),
       el("div", {},
+        ability(state),
         close.length ? block("almost", t("Almost done"), t("The collections closest to the end"),
           ...close.map((c) => goal(
             { "data-goal": `${c.kind === "list" ? "list" : "cat"}:${c.id}`,

@@ -94,6 +94,13 @@ export function mount(root, ctx) {
       mapButton("start", () => ctx.showPlace({ lat: mission.lat, lng: mission.lng })));
   }
 
+  function unlockedBy({ mission }) {
+    const { sold, given } = mission?.unlocks ?? {};
+    return section("unlocks", t("Unlocks"),
+      sold ? [el("h4", {}, t("For sale after this mission")), list(sold)] : null,
+      given ? [el("h4", {}, t("You receive")), list(given)] : null);
+  }
+
   // The recipe's group in the shape web/guide.js reads.
   function groupOf(ref) {
     const { guides } = store.get();
@@ -404,6 +411,7 @@ export function mount(root, ctx) {
       section("mission", t("Mission"), para(mission?.chapter), para(mission?.type && t("Type: {type}", { type: mission.type })),
         para(mission?.giver && t("Given by: {name}", { name: mission.giver }))),
       startOf(entity),
+      unlockedBy(entity),
       section("where", t("Where"), spotDetails(panel.point), entity.located ? commonRegions() : null,
         rowWhere ? mapButton("row-where", onMap(rowWhere)) : null, marker ? nearest(marker) : null),
       entity.kind === "entry" ? materials(entity) : null,
@@ -502,6 +510,6 @@ export function mount(root, ctx) {
     ctx.closePanel();
   });
   store.subscribe(["panel", "view", "found", "delivered", "notes", "inventory", "inventoryError", "guides",
-    "guidesError", "areas", "areasError", "sources", "summary", "starts"], render);
+    "guidesError", "areas", "areasError", "sources", "summary", "starts", "unlocks"], render);
   render();
 }
