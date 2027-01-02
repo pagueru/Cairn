@@ -20,9 +20,23 @@ const LOST = {
 };
 let warning = null;
 
+// The warning takes room from the page, and the map only measures itself again on a window resize.
+const resized = () => window.dispatchEvent(new Event("resize"));
+
+// In the page's own row; a modal dialog makes the page inert, so there it goes in the dialog's head.
+function place(node) {
+  const dialog = document.querySelector("dialog[open]");
+  if (dialog) (dialog.querySelector(".dialog-head") || dialog).append(node);
+  else document.getElementById("stage").before(node);
+  resized();
+  dialog?.addEventListener("close", () => { if (warning === node) place(node); }, { once: true });
+}
+
 function clearWarning() {
-  warning?.remove();
+  if (!warning) return;
+  warning.remove();
   warning = null;
+  resized();
 }
 
 // Stays until a request gets through or it is closed; the page is never reloaded by itself.
@@ -32,11 +46,7 @@ function warn(why) {
     ? el("button", { type: "button", class: "btn main", onclick: () => location.reload() }, t("Reload page"))
     : el("button", { type: "button", class: "close", "aria-label": t("Close"), onclick: clearWarning }, "×");
   warning = el("div", { id: "connection", role: "alert" }, el("span", {}, LOST[why]()), button);
-  // A modal dialog makes the rest of the page inert, so the warning goes inside it.
-  const dialog = document.querySelector("dialog[open]");
-  const mine = warning;
-  (dialog || document.body).append(mine);
-  dialog?.addEventListener("close", () => { if (warning === mine) document.body.append(mine); }, { once: true });
+  place(warning);
 }
 
 const isPage = (res) => Boolean(res.headers.get("content-type")?.includes("text/html"));

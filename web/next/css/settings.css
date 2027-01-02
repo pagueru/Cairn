@@ -17,7 +17,7 @@ body.dropping::after { content: ""; position: fixed; inset: 8px; z-index: 1300; 
 
 .sheet { width: min(460px, calc(100% - 32px)); max-height: min(760px, calc(100% - 48px)); padding: 0; overflow: auto; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); white-space: normal; }
 .sheet::backdrop { background: #0009; }
-.sheet .dialog-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; padding: 12px var(--gap); background: var(--panel); border-bottom: 1px solid var(--border); }
+.sheet .dialog-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; position: sticky; top: 0; padding: 12px var(--gap); background: var(--panel); border-bottom: 1px solid var(--border); }
 .sheet .dialog-body { display: flex; flex-direction: column; padding: 0 var(--gap) var(--gap); }
 .sheet section { display: flex; flex-direction: column; gap: 10px; padding-block: 14px; border-bottom: 1px solid var(--border); }
 .sheet section:last-child { border: 0; padding-bottom: 0; }
