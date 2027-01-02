@@ -1,10 +1,12 @@
-# ruff: noqa: INP001 (tests/ is not a package; fixtures are imported)
+# ruff: noqa: INP001, RUF100 (tests/ is not a package; seen only from outside it)
 """Browser tests of what a mission unlocks and of the ability level in /next/."""
 
 import json
 from pathlib import Path
 
 import pytest
+
+# isort: split
 from next_ui import frontier, page, site
 from test_next_fix_mission import jobs
 from test_next_panel import _open, _sheet, extras
@@ -24,6 +26,7 @@ def unlocked(jobs: None, frontier: Path) -> None:  # noqa: ARG001 (written after
         "jobs/ride": {
             "sold": [{"en": "Long rifle", "pt-BR": "Rifle longo"}, "Rope"],
             "given": ["Hat"],
+            "limited": True,
         },
         "jobs/later": {"sold": ["Secret horse"]},
         "favours/help": {"given": ["Coin"]},
@@ -61,8 +64,10 @@ def test_a_mission_says_what_it_unlocks(page: "sync_api.Page", site: str) -> Non
     expect(block.locator("h3")).to_have_text("Unlocks")
     expect(block.locator("h4")).to_have_text(["For sale after this mission", "You receive"])
     expect(block.locator("li")).to_have_text(["Long rifle", "Rope", "Hat"])
+    expect(block.locator("p")).to_have_text("Some only in certain shops or regions.")
     block = _sheet(page, "entry", "check:favours/help").locator('[data-section="unlocks"]')
     expect(block.locator("h4")).to_have_text(["You receive"])
+    expect(block.locator("p")).to_have_count(0)
     sheet = _sheet(page, "entry", "check:relics/lost-ring")
     expect(sheet.locator('[data-section="unlocks"]')).to_have_count(0)
 

@@ -91,8 +91,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         checklists={"main": {"jobs": jobs}},
     )
     missions = {
-        "jobs/m1": {"sold": ["Rope", ""], "given": [{"en": "Hat"}], "x": ["y"]},
-        "jobs/m2": {"sold": []},
+        "jobs/m1": {"sold": ["Rope", ""], "given": [{"en": "Hat"}], "limited": True},
+        "jobs/m2": {"sold": [], "limited": True},
         "jobs/m3": 1,
     }
     ability = {"name": {"en": "Eye"}, "levels": LEVELS}
@@ -118,7 +118,7 @@ def test_the_level_follows_each_import(client: TestClient) -> None:
     """Each save replaces the level, also when it has none to give."""
     assert client.get(f"{BASE}/unlocks").json() == {
         "ability": None,
-        "missions": {"jobs/m1": {"sold": ["Rope"], "given": [{"en": "Hat"}]}},
+        "missions": {"jobs/m1": {"sold": ["Rope"], "given": [{"en": "Hat"}], "limited": True}},
     }
     send(client, 0b10)
     first = {"name": {"en": "Eye"}, "level": 1, "about": "Does 1", "next": "jobs/m2"}

@@ -262,7 +262,7 @@ A profile's delivered ingredient counts are a mode setting (`PUT .../settings` w
  "ability": {"name": {"en": "Sharp eye"}, "levels": [{"about": "text", "mission": "story/first-job"}]}}
 ```
 
-- `missions`: what shops sell only after the mission (`sold`) and what the mission hands over (`given`), keyed by `<checklist>/<item>`. Names are text or `{language: text}`.
+- `missions`: what shops sell only after the mission (`sold`) and what the mission hands over (`given`), keyed by `<checklist>/<item>`. `limited: true` says that some of what is sold is only in certain shops or regions. Names are text or `{language: text}`.
 - `ability`: its name and levels in order, each with what it does and the mission that gives it. One unusable level drops the whole ability.
 - `GET /api/games/<game>/modes/<mode>/unlocks` serves the missions and, when the profile's last save records it, `{name, level, about, next}`. For a save imported before the level was kept, it is counted from the missions that save ticked; no level is given when one of them was ticked another way. The page names a mission only when it is open at the reveal level.
 

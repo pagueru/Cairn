@@ -95,9 +95,10 @@ export function mount(root, ctx) {
   }
 
   function unlockedBy({ mission }) {
-    const { sold, given } = mission?.unlocks ?? {};
+    const { sold, given, limited } = mission?.unlocks ?? {};
     return section("unlocks", t("Unlocks"),
-      sold ? [el("h4", {}, t("For sale after this mission")), list(sold)] : null,
+      sold ? [el("h4", {}, t("For sale after this mission")), list(sold),
+        limited ? para(t("Some only in certain shops or regions."), "muted") : null] : null,
       given ? [el("h4", {}, t("You receive")), list(given)] : null);
   }
 

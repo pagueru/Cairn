@@ -2,7 +2,7 @@
 
 Local-only game data, never committed; without the file the page shows neither.
 
-{"missions": {"<checklist>/<item>": {"sold": [name], "given": [name]}},
+{"missions": {"<checklist>/<item>": {"sold": [name], "given": [name], "limited": bool}},
  "ability": {"name": name, "levels": [{"about": name, "mission": "<checklist>/<item>"}]}}
 
 A name is a string or {language: string}. The player's level comes from the last imported save.
@@ -25,16 +25,18 @@ FILE = "unlocks.local.json"
 SETTING = "save_ability"  # {"level": n}, or "" when the last save did not say
 
 
-def _missions(raw: Any) -> dict[str, dict[str, list]]:
-    out: dict[str, dict[str, list]] = {}
+def _missions(raw: Any) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
     for ref, groups in raw.items() if isinstance(raw, dict) else ():
         if not isinstance(groups, dict):
             continue
-        entry = {}
+        entry: dict[str, Any] = {}
         for group in ("sold", "given"):
             rows = groups.get(group)
             if names := [n for n in map(_text, rows if isinstance(rows, list) else []) if n]:
                 entry[group] = names
+        if "sold" in entry and groups.get("limited") is True:
+            entry["limited"] = True
         if entry:
             out[ref] = entry
     return out
