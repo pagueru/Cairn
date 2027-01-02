@@ -82,7 +82,7 @@ async function start() {
     steam: null, notes: {}, delivered: {}, hideLater: saved?.hideLater !== false,
     layers: new Set(mergeLayers(saved, pack.categories)), onlyMissing: saved?.onlyMissing !== false,
     filtersOpen: saved?.filtersOpen !== false, panel: null, screen: "map", screens: [{ id: "map", label: t("Map"), order: 0 }],
-    inventory: null, inventoryError: false, guides: null, guidesError: false, areas: null, areasError: false, starts: null,
+    inventory: null, inventoryError: false, guides: null, guidesError: false, areas: null, areasError: false, places: null,
     history: null, historyError: false, species: new Map(), speciesMode: "points", speciesGroups: {},
   });
   const modeUrl = () => packUrl(store.get().ref);
@@ -188,11 +188,11 @@ async function start() {
   ctx.localText = localText;
   // Subscribed before any front, so a front that hears one of these keys finds the new entities.
   const buildEntities = () => {
-    const { view, guides, inventory, notes, sources, summary, delivered, found, starts } = store.get();
-    ctx.entities = createEntities({ view, guides, inventory, notes, sources, delivered, found, starts, needs: summary.needs || {}, text: localText });
+    const { view, guides, inventory, notes, sources, summary, delivered, found, places } = store.get();
+    ctx.entities = createEntities({ view, guides, inventory, notes, sources, delivered, found, places, needs: summary.needs || {}, text: localText });
   };
   buildEntities();
-  store.subscribe(["view", "guides", "inventory", "notes", "sources", "summary", "delivered", "starts"], buildEntities);
+  store.subscribe(["view", "guides", "inventory", "notes", "sources", "summary", "delivered", "places"], buildEntities);
 
   for (const [selector, mount] of fronts) mount(document.querySelector(selector), ctx);
 
@@ -210,7 +210,7 @@ async function start() {
 
   loadInventory();
   loadExtra("guides", "guides");
-  loadExtra("starts", "missions");
+  loadExtra("places", "places");
   loadExtra("areas", "areas", (data) => { areas = data; return shownAreas(); });
   loadHistory();
 }
